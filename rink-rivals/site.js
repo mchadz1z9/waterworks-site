@@ -306,7 +306,7 @@ body.rrHasBanner #rrTourBtn{top:48px}
     const css2=document.createElement('style'); css2.textContent='html.rrArc{background:#04060e} html.rrArc body{background:transparent!important} #arena.rrBg{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;display:block}';
     (document.head||de).appendChild(css2);
     const c=document.createElement('canvas'); c.id='arena'; c.className='rrBg'; c.dataset.still='1'; c.dataset.dim='.35'; c.setAttribute('aria-hidden','true'); document.body.insertBefore(c,document.body.firstChild);
-    const sc=document.createElement('script'); sc.src='lobby3d.js'; sc.defer=true; (document.head||de).appendChild(sc); }
+    for(const f of ['scenes.js','lobby3d.js']){ const sc=document.createElement('script'); sc.src=f; sc.async=false; (document.head||de).appendChild(sc); } }
 
   /* focus mode: on game pages the floating buttons fade while you're playing (keys or taps on the game), and come back when you move the mouse */
   if(PAGE&&!['index','clips','rivalclips','tv','sports','gameday','market','avatar','league','esports','studio','code','rivalworld','pranks','marketday','remix','runway','more','free-games','messages','sports-arcade','admin','today','worlds','call','chat'].includes(PAGE)){

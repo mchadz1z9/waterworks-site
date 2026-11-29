@@ -42,7 +42,7 @@
   `:''}`;
   (document.head||document.documentElement).appendChild(css);
   /* ---------- the dock: one tidy row for all the floating buttons, bottom-left ---------- */
-  const DOCK=['rrPhotoB','rrEmoB','rrVibeB','rrpF','rrCoin','rrAcctB'];
+  const DOCK=['rrPhotoB','rrEmoB','rrSceneB','rrVibeB','rrpF','rrCoin','rrAcctB'];
   let dockOpen=false;
   function dock(){ const side=document.getElementById('rrSide'), sw=side&&getComputedStyle(side).display!=='none'&&side.getBoundingClientRect().height>300?Math.min(side.offsetWidth,80):0;
     const narrow=innerWidth<700, navH=narrow?64:0, y=12+navH;
@@ -97,6 +97,9 @@
     let paused=false; box.onmouseenter=()=>paused=true; box.onmouseleave=()=>paused=false; setInterval(()=>{ if(paused||document.hidden) return; if(++t>=7){ t=0; show(cur+1); } },1000);
     /* the old hero text and spotlight are replaced by the carousel */ for(const sel of ['.eyebrow','h1','p','#spot']){ const e=hero.querySelector(':scope > '+sel); if(e) e.style.display='none'; } }
   function feat(){ const f=document.getElementById('rrFeat'), sp=document.getElementById('rrSpot'); if(f&&sp&&f.previousElementSibling!==sp) sp.after(f); }
-  function boot(){ radioBtn(); if(HOME){ spotlight(); feat(); setInterval(feat,2000); } dock(); setInterval(dock,1500); addEventListener('resize',dock); }
+  function sceneBtn(){ if(!HUB||document.getElementById('rrSceneB')) return; const b=document.createElement('button'); b.id='rrSceneB'; b.title='Change the background vibe'; b.textContent='🌆';
+    b.style.cssText='position:fixed;z-index:2147482500;width:40px;height:40px;border:0;border-radius:999px;background:rgba(15,23,42,.82);color:#fff;font-size:18px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.45)';
+    b.onclick=()=>{ if(window.RRSCENE) RRSCENE.picker(); else { const s=document.createElement('script'); s.src='scenes.js'; s.onload=()=>RRSCENE.picker(); document.head.appendChild(s); } }; document.body.appendChild(b); }
+  function boot(){ radioBtn(); sceneBtn(); if(HOME){ spotlight(); feat(); setInterval(feat,2000); } dock(); setInterval(dock,1500); addEventListener('resize',dock); }
   if(document.readyState==='loading') addEventListener('DOMContentLoaded',()=>setTimeout(boot,300)); else setTimeout(boot,300);
 })();
