@@ -291,7 +291,7 @@ export default {
     if(url.pathname==='/ai'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); if(req.method!=='POST') return J({err:'method'},405); return rrAI(req,env,RCF); }
     if(url.pathname==='/acct'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); return env.ACCT.get(env.ACCT.idFromName('ACCT')).fetch(req); }
     if(url.pathname==='/site'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); return env.SITE.get(env.SITE.idFromName('SITE')).fetch(req); }
-    if(url.pathname==='/tourney'||url.pathname==='/play'||url.pathname==='/popular'||url.pathname==='/daily'||url.pathname==='/like'||url.pathname==='/review'||url.pathname==='/vote'||url.pathname==='/namecheck'||url.pathname.startsWith('/feed/')||url.pathname.startsWith('/net/')||url.pathname==='/glitch'||url.pathname==='/sc/pick'||url.pathname==='/sc/my'||url.pathname==='/sc/lb'||url.pathname==='/gd/vote'||url.pathname.startsWith('/mkt/')||url.pathname.startsWith('/lg/')||url.pathname.startsWith('/es/')||url.pathname.startsWith('/st/')||url.pathname.startsWith('/cd/')||url.pathname.startsWith('/md/')||url.pathname.startsWith('/rw/')){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); const cf=RCF||req.cf||{}, h=new Headers(req.headers); h.set('x-rr-asn',String(cf.asn||'')); h.set('x-rr-aso',String(cf.asOrganization||'').slice(0,80)); h.set('x-rr-cc',String(cf.country||'')); return env.SITE.get(env.SITE.idFromName('SITE')).fetch(new Request(req,{headers:h})); }
+    if(url.pathname==='/tourney'||url.pathname==='/play'||url.pathname==='/popular'||url.pathname==='/daily'||url.pathname==='/like'||url.pathname==='/review'||url.pathname==='/vote'||url.pathname==='/namecheck'||url.pathname.startsWith('/feed/')||url.pathname.startsWith('/net/')||url.pathname==='/glitch'||url.pathname==='/sc/pick'||url.pathname==='/sc/my'||url.pathname==='/sc/lb'||url.pathname==='/gd/vote'||url.pathname.startsWith('/mkt/')||url.pathname.startsWith('/lg/')||url.pathname.startsWith('/es/')||url.pathname.startsWith('/st/')||url.pathname.startsWith('/cd/')||url.pathname.startsWith('/pk/')||url.pathname.startsWith('/md/')||url.pathname.startsWith('/rw/')){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); const cf=RCF||req.cf||{}, h=new Headers(req.headers); h.set('x-rr-asn',String(cf.asn||'')); h.set('x-rr-aso',String(cf.asOrganization||'').slice(0,80)); h.set('x-rr-cc',String(cf.country||'')); return env.SITE.get(env.SITE.idFromName('SITE')).fetch(new Request(req,{headers:h})); }
     const lb=url.pathname.match(/^\/lb\/([a-z0-9]{2,16})$/);
     if(lb){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); return env.BOARDS.get(env.BOARDS.idFromName(lb[1])).fetch(req); }
     const pm=url.pathname.match(/^\/party\/([A-Z0-9]{4,8})$/);
@@ -672,6 +672,7 @@ export class Chat {
 
 /* Site config: a full-screen update announcement and admin player edits, read by every page from /site.
    Only the admin tools (with a key) can change it. */
+const PRANKS=['drunk','zoom','jelly','oldtv','tilt','neon','bigcursor','crack','bugs','duck','fart','runaway','gravity','fakeupdate','lottery','balloons','clown','scramble','flashlight','ghost','bounce','sneeze'];
 export class Site {
   useTick(kind,n){ const d=new Date().toISOString().slice(0,10); if(!this.use||this.use.d!==d) this.use={d,req:0,beat:0,wr:0,saved:0}; this.use[kind]=(this.use[kind]||0)+(n||1); }
   constructor(ctx){ this.ctx=ctx; this.s=ctx.storage; const raw=ctx.storage.sql; this.sql={exec:(q,...a)=>{ if(/^\s*(INSERT|UPDATE|DELETE|REPLACE)/i.test(q)) this.useTick('wr'); return raw.exec(q,...a); }};   /* counts database writes for the admin usage card */
@@ -705,6 +706,8 @@ export class Site {
   nameTaken(name,pid,set){ const k=String(name||'').toLowerCase().trim(); if(!k||/^player\d*$/.test(k)) return false;  const r=(set.reserved||[]).find(x=>nameKey(name).startsWith(x.n)); if(r&&(r.pids||[]).includes(pid)) return false;
     /* the earliest accounts to use a name keep it — 1 per name, except "Aiden" which up to 10 people can share */ const cap=k==='aiden'?10:1, n=this.sql.exec('SELECT COUNT(*) n FROM pl WHERE lower(name)=? AND pid<>? AND first<COALESCE((SELECT first FROM pl WHERE pid=? AND lower(name)=?),9e15)',k,pid,pid,k).one().n; return n>=cap; }
   pollRes(p){ const r=p.opts.map(()=>0); for(const v of this.sql.exec('SELECT opt FROM vote WHERE poll=?',p.id).toArray()) if(r[v.opt]!=null) r[v.opt]++; return r; }
+  pkInit(){ if(this.pkOk) return; for(const q of ['CREATE TABLE IF NOT EXISTS pkok(pid TEXT PRIMARY KEY, name TEXT, ts INTEGER)','CREATE TABLE IF NOT EXISTS pkreq(pid TEXT PRIMARY KEY, name TEXT, note TEXT, ts INTEGER, st TEXT)','CREATE TABLE IF NOT EXISTS pkask(pid TEXT PRIMARY KEY, name TEXT)','CREATE TABLE IF NOT EXISTS pkshield(pid TEXT PRIMARY KEY)','CREATE TABLE IF NOT EXISTS pklog(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, fpid TEXT, fname TEXT, tpid TEXT, tname TEXT, type TEXT)']) this.sql.exec(q); this.pkOk=1; }
+  pkTid(pid){ let h1=0x811c9dc5, h2=0x1b873593; const s='pk:'+pid; for(let i=0;i<s.length;i++){ const c=s.charCodeAt(i); h1=Math.imul(h1^c,16777619)>>>0; h2=Math.imul(h2^c,2246822507)>>>0; } return h1.toString(36)+h2.toString(36); }
   queue(pid,kind,data,ts){ this.sql.exec('INSERT INTO cmd(pid,kind,data,ts) VALUES(?,?,?,?)',pid,kind,JSON.stringify(data||{}),ts||Date.now()); }
   banFor(pid,iph,name,fp){ const now=Date.now(); for(const k of ['p:'+pid,'n:'+String(name||'').toLowerCase(),...(fp?['f:'+fp]:[])]){ const r=this.sql.exec('SELECT reason,until FROM sban WHERE k=?',k).toArray()[0]; if(r&&(r.until===0||r.until>now)) return {reason:r.reason||'',until:r.until}; } return null; }
   async state(){ const poll=await this.s.get('poll'); return { poll: poll&&poll.open?{id:poll.id,q:poll.q,opts:poll.opts}:null, ann: await this.s.get('ann')||null, ov: await this.s.get('ov')||[], settings: await this.s.get('settings')||{}, tourneys: await this.s.get('tourneys')||[] }; }
@@ -835,6 +838,29 @@ export class Site {
         const recent=this.sql.exec("SELECT COUNT(*) n FROM stg WHERE pid=? AND ts>?",pid,now-864e5).one().n; if(recent>=5) return J({err:'many'},429);
         const id=Array.from({length:10},()=>'abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(Math.random()*31)]).join('');
         this.sql.exec("INSERT INTO stg(id,pid,name,title,kind,st,data,ts) VALUES(?,?,?,?,?,'wait',?,?)",id,pid,cleanName(m.name),title,kind,raw,now); return J({ok:true,id}); }
+      return J({err:'nf'},404); }
+    /* Pranks: harmless screen pranks between players. Only people the owner allows can prank; the owner controls who may ask. */
+    if(url.pathname.startsWith('/pk/')){ const now=Date.now(); this.pkInit();
+      let m={}; try{ m=await req.json(); }catch(e){} const pid=cleanPid(m.pid); if(pid.length<8) return J({err:'bad'},400); const nm=cleanName(m.name);
+      const cfg=(await this.s.get('pkcfg'))||{ask:'anyone'};
+      const allowed=!!this.sql.exec('SELECT 1 FROM pkok WHERE pid=?',pid).toArray().length, shield=!!this.sql.exec('SELECT 1 FROM pkshield WHERE pid=?',pid).toArray().length;
+      const canAsk=cfg.ask==='anyone'||(cfg.ask==='invited'&&!!this.sql.exec('SELECT 1 FROM pkask WHERE pid=?',pid).toArray().length);
+      if(url.pathname==='/pk/state'){ const rq=this.sql.exec('SELECT st FROM pkreq WHERE pid=?',pid).toArray()[0]; let players=[];
+        if(allowed){ const sh=new Set(this.sql.exec('SELECT pid FROM pkshield').toArray().map(r=>r.pid)); players=this.sql.exec('SELECT pid,name,game FROM pl WHERE last>? AND pid<>? ORDER BY name LIMIT 200',now-100000,pid).toArray().filter(r=>!sh.has(r.pid)).map(r=>({t:this.pkTid(r.pid),name:r.name,game:r.game})); }
+        const last=this.sql.exec('SELECT MAX(ts) t FROM pklog WHERE fpid=?',pid).one().t||0;
+        return J({allowed,shield,canAsk,req:rq?rq.st:null,players,wait:Math.max(0,Math.ceil((last+45000-now)/1000)),got:this.sql.exec('SELECT fname,type,ts FROM pklog WHERE tpid=? ORDER BY id DESC LIMIT 10',pid).toArray()}); }
+      if(url.pathname==='/pk/shield'){ if(m.on) this.sql.exec('INSERT OR IGNORE INTO pkshield(pid) VALUES(?)',pid); else this.sql.exec('DELETE FROM pkshield WHERE pid=?',pid); return J({ok:true}); }
+      if(url.pathname==='/pk/ask'){ if(allowed) return J({ok:true}); if(!canAsk) return J({err:'closed'},403); const note=String(m.note||'').replace(/[<>]/g,'').slice(0,140);
+        if(CHAT_BAD.some(x=>{ x.lastIndex=0; return x.test(note); })) return J({err:'note'},400);
+        const ex=this.sql.exec('SELECT st,ts FROM pkreq WHERE pid=?',pid).toArray()[0]; if(ex&&ex.st==='no'&&now-ex.ts<86400000) return J({err:'denied'},429);
+        this.sql.exec('INSERT OR REPLACE INTO pkreq(pid,name,note,ts,st) VALUES(?,?,?,?,?)',pid,nm,note,now,'wait'); return J({ok:true}); }
+      if(url.pathname==='/pk/send'){ if(!allowed) return J({err:'no'},403); const type=String(m.type||''); if(!PRANKS.includes(type)) return J({err:'bad'},400);
+        const last=this.sql.exec('SELECT MAX(ts) t FROM pklog WHERE fpid=?',pid).one().t||0; if(now-last<45000) return J({err:'wait',wait:Math.ceil((last+45000-now)/1000)},429);
+        const tgt=this.sql.exec('SELECT pid,name FROM pl WHERE last>? AND pid<>?',now-100000,pid).toArray().find(r=>this.pkTid(r.pid)===String(m.t||'')); if(!tgt) return J({err:'gone'},404);
+        if(this.sql.exec('SELECT 1 FROM pkshield WHERE pid=?',tgt.pid).toArray().length) return J({err:'shield'},403);
+        if(this.sql.exec('SELECT COUNT(*) n FROM pklog WHERE tpid=? AND ts>?',tgt.pid,now-300000).one().n>=2) return J({err:'full'},429);
+        this.queue(tgt.pid,type,{secs:10,from:nm}); this.sql.exec('INSERT INTO pklog(ts,fpid,fname,tpid,tname,type) VALUES(?,?,?,?,?,?)',now,pid,nm,tgt.pid,tgt.name,type);
+        if(Math.random()<.05) this.sql.exec('DELETE FROM pklog WHERE ts<?',now-14*86400000); return J({ok:true,to:tgt.name}); }
       return J({err:'nf'},404); }
     /* Rival Code: games written by players, live only after owner approval */
     if(url.pathname.startsWith('/cd/')){ const now=Date.now();
@@ -1227,6 +1253,16 @@ export class Site {
       if(m.op==='feedComDel'){ this.sql.exec('DELETE FROM fcom WHERE cid=?',+m.cid); return J({ok:true}); }
       if(m.op==='feedBan'){ const pid=cleanPid(m.pid); if(m.on){ this.sql.exec('INSERT OR REPLACE INTO fban(pid,ts) VALUES(?,?)',pid,Date.now()); if(m.wipe){ for(const r of this.sql.exec("SELECT id FROM fpost WHERE pid=? AND st<>'gone'",pid).toArray()){ this.sql.exec('DELETE FROM fblob WHERE post=?',r.id); this.sql.exec("UPDATE fpost SET st='gone',size=0 WHERE id=?",r.id); } this.sql.exec('DELETE FROM fcom WHERE pid=?',pid); } } else this.sql.exec('DELETE FROM fban WHERE pid=?',pid); return J({ok:true}); }
       if(m.op==='feedHide'){ const set=(await this.s.get('settings'))||{}, id=String(m.cid||'').slice(0,40); let h=set.feedHide||[]; h=m.on?[...new Set([...h,id])]:h.filter(x=>x!==id); set.feedHide=h.slice(-1000); if(!m.on) this.sql.exec('DELETE FROM frep WHERE id=?',id); await this.s.put('settings',set); return J({ok:true,hide:set.feedHide}); }
+      if(m.op&&m.op.startsWith('pk')){ if(role!=='full') return J({err:'owner only'},403); this.pkInit(); const now=Date.now(), P=String(m.pid||'').slice(0,64);
+        if(m.op==='pkAdmin'){ const cfg=(await this.s.get('pkcfg'))||{ask:'anyone'}; return J({cfg,ok:this.sql.exec('SELECT pid,name,ts FROM pkok ORDER BY name').toArray(),reqs:this.sql.exec("SELECT pid,name,note,ts FROM pkreq WHERE st='wait' ORDER BY ts").toArray(),ask:this.sql.exec('SELECT pid,name FROM pkask ORDER BY name').toArray(),log:this.sql.exec('SELECT ts,fname,tname,type FROM pklog ORDER BY id DESC LIMIT 60').toArray(),players:this.sql.exec('SELECT pid,name,last FROM pl WHERE last>? ORDER BY last DESC LIMIT 300',now-14*86400000).toArray()}); }
+        if(m.op==='pkCfg'){ const a=['anyone','invited','nobody'].includes(m.ask)?m.ask:'anyone'; await this.s.put('pkcfg',{ask:a}); return J({ok:true}); }
+        const who=P&&this.sql.exec('SELECT name FROM pl WHERE pid=?',P).toArray()[0]; const wn=who?who.name:String(m.name||'?').slice(0,40);
+        if(m.op==='pkGrant'){ this.sql.exec('INSERT OR REPLACE INTO pkok(pid,name,ts) VALUES(?,?,?)',P,wn,now); this.sql.exec('DELETE FROM pkreq WHERE pid=?',P); this.queue(P,'msg',{title:'😂 You can prank now!',text:'The owner gave you prank power. Go to /pranks to use it. Keep it fun and friendly!'}); return J({ok:true}); }
+        if(m.op==='pkRevoke'){ this.sql.exec('DELETE FROM pkok WHERE pid=?',P); return J({ok:true}); }
+        if(m.op==='pkDeny'){ this.sql.exec("UPDATE pkreq SET st='no',ts=? WHERE pid=?",now,P); return J({ok:true}); }
+        if(m.op==='pkAskAdd'){ this.sql.exec('INSERT OR REPLACE INTO pkask(pid,name) VALUES(?,?)',P,wn); return J({ok:true}); }
+        if(m.op==='pkAskDel'){ this.sql.exec('DELETE FROM pkask WHERE pid=?',P); return J({ok:true}); }
+        return J({err:'bad'},400); }
       if(m.op==='stPending'){ try{ this.sql.exec('CREATE TABLE IF NOT EXISTS stg(id TEXT PRIMARY KEY, pid TEXT, name TEXT, title TEXT, kind TEXT, st TEXT, data TEXT, ts INTEGER, plays INTEGER DEFAULT 0, likes INTEGER DEFAULT 0)'); }catch(e){} return J({wait:this.sql.exec("SELECT id,name,title,kind,ts FROM stg WHERE st='wait' ORDER BY ts LIMIT 100").toArray(),live:this.sql.exec("SELECT id,name,title,kind,plays,likes FROM stg WHERE st='ok' ORDER BY ts DESC LIMIT 100").toArray()}); }
       if(m.op==='cdPending'){ try{ this.sql.exec('CREATE TABLE IF NOT EXISTS cdg(id TEXT PRIMARY KEY, pid TEXT, name TEXT, title TEXT, emoji TEXT, descr TEXT, st TEXT, code TEXT, remix TEXT, ts INTEGER, plays INTEGER DEFAULT 0, likes INTEGER DEFAULT 0)'); }catch(e){} return J({wait:this.sql.exec("SELECT id,name,title,emoji,descr,remix,length(code) size,ts FROM cdg WHERE st='wait' ORDER BY ts LIMIT 100").toArray(),live:this.sql.exec("SELECT id,name,title,emoji,plays,likes FROM cdg WHERE st='ok' ORDER BY ts DESC LIMIT 100").toArray()}); }
       if(m.op==='cdSet'){ const st=m.st==='ok'?'ok':m.st==='no'?'no':''; if(!st) return J({err:'bad'},400); this.sql.exec('UPDATE cdg SET st=? WHERE id=?',st,String(m.id||'').slice(0,12)); return J({ok:true}); }

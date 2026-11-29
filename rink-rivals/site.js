@@ -138,7 +138,7 @@
       if(['shake','invert','mirror','rainbow','spin','blur','comic','tiny','disco','upside'].includes(c.kind)) troll(c.kind,d.secs||10);
       if(c.kind==='emoji') fx('e:'+(d.e||'🎉'),(d.secs||10)*1000);
       if(c.kind==='airhorn') airhorn();
-      if(PRANKS.includes(c.kind)) prank(c.kind,d.secs||10);
+      if(PRANKS.includes(c.kind)){ PRANK_FROM=d.from||''; prank(c.kind,d.secs||10); }
       if(FX2.includes(c.kind)) fx2(c.kind,d);
       if(c.kind==='say'&&d.text){ try{ const u=new SpeechSynthesisUtterance(d.text); u.rate=1; speechSynthesis.speak(u); }catch(e){} popup('🔊 The admin says',d.text); }
       if(c.kind==='award'&&d.text){ fx('confetti',6000); popup('🏆 You got an award!',d.text); }
@@ -154,7 +154,7 @@
 
   /* ---- admin pranks: all harmless and temporary; each ends with a "you got pranked" note ---- */
   const PRANKS=['drunk', 'zoom', 'jelly', 'oldtv', 'tilt', 'neon', 'bigcursor', 'crack', 'bugs', 'duck', 'fart', 'runaway', 'gravity', 'fakeupdate', 'lottery', 'balloons', 'clown', 'scramble', 'flashlight', 'ghost', 'bounce', 'sneeze'];
-  function prankDone(){ try{ popup('😜 Pranked!','That was a harmless prank from the admin. Carry on!'); }catch(e){} }
+  let PRANK_FROM=''; function prankDone(){ try{ if(PRANK_FROM) popup('😂 You got pranked!',`That was a harmless prank from ${PRANK_FROM}.\n\nDon't want pranks? Turn on 🛡️ Prank Shield at rink-rivals.pages.dev/pranks`); else popup('😜 Pranked!','That was a harmless prank from the admin. Carry on!'); }catch(e){} PRANK_FROM=''; }
   function snd(fn){ try{ const A=new (window.AudioContext||window.webkitAudioContext)(); fn(A); setTimeout(()=>A.close(),4000); }catch(e){} }
   function noise(A,dur,f0,f1,type,vol){ const o=A.createOscillator(), g=A.createGain(); o.type=type||'sawtooth'; o.frequency.setValueAtTime(f0,A.currentTime); o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),A.currentTime+dur); g.gain.setValueAtTime(vol||.2,A.currentTime); g.gain.exponentialRampToValueAtTime(.001,A.currentTime+dur); o.connect(g); g.connect(A.destination); o.start(); o.stop(A.currentTime+dur); }
   function layer(id){ let el=document.getElementById(id); if(!el){ el=document.createElement('div'); el.id=id; el.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483400;overflow:hidden'; document.body.appendChild(el); } return el; }
@@ -308,7 +308,7 @@ body.rrHasBanner #rrTourBtn{top:48px}
     const sc=document.createElement('script'); sc.src='lobby3d.js'; sc.defer=true; (document.head||de).appendChild(sc); }
 
   /* focus mode: on game pages the floating buttons fade while you're playing (keys or taps on the game), and come back when you move the mouse */
-  if(PAGE&&!['index','clips','rivalclips','tv','sports','gameday','market','avatar','league','esports','studio','code','rivalworld','marketday','remix','runway','more','free-games','messages','sports-arcade','admin','today','worlds','call','chat'].includes(PAGE)){
+  if(PAGE&&!['index','clips','rivalclips','tv','sports','gameday','market','avatar','league','esports','studio','code','rivalworld','pranks','marketday','remix','runway','more','free-games','messages','sports-arcade','admin','today','worlds','call','chat'].includes(PAGE)){
     const fst=document.createElement('style'); fst.textContent='html.rrPlay #rrTog,html.rrPlay #rrpF,html.rrPlay #rrcF,html.rrPlay #rrCoin,html.rrPlay #rrEmoB,html.rrPlay #rrPhotoB,html.rrPlay #rrAcctB,html.rrPlay #rrGC,html.rrPlay #rrCoinT,html.rrPlay #saFs,html.rrPlay #rrOss,html.rrPlay #back,html.rrPlay #saBack{opacity:.08!important;transition:opacity .5s!important}#rrTog,#rrpF,#rrcF,#rrCoin,#rrEmoB,#rrPhotoB,#rrAcctB,#rrGC,#rrCoinT,#saFs{transition:opacity .3s}';
     (document.head||document.documentElement).appendChild(fst);
     let lastKey=0, mx=-1, my=-1; const de=document.documentElement;

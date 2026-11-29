@@ -126,6 +126,15 @@ body{background:radial-gradient(1200px 600px at 10% -10%,#1e1b4b 0,transparent 6
     <div id="stList" class="list" style="max-height:420px;overflow:auto"><span class="mut">Loading…</span></div>
   </div>
 
+  <div class="card full" id="pkCard">
+    <h2>😂 Pranks (owner only)</h2>
+    <p class="mut">Pick who can prank. Pranks are harmless screen jokes (flip, shake, frog rain…) and always say who sent them. Players use them at <b>/pranks</b>. Anyone can turn on a Prank Shield.</p>
+    <div class="row"><label style="flex:0 0 auto">Who can ask for prank power?</label><select id="pkAsk" style="flex:0 0 auto"><option value="anyone">Anyone</option><option value="invited">Only people I pick</option><option value="nobody">Nobody (I choose myself)</option></select><button id="pkGo" style="flex:0 0 auto">Refresh</button></div>
+    <div class="row"><input id="pkQ" placeholder="Find a player by name to give prank power or let them ask…" style="flex:1"></div>
+    <div id="pkFind" class="list"></div>
+    <div id="pkList" class="list" style="max-height:480px;overflow:auto"><span class="mut">Loading…</span></div>
+  </div>
+
   <div class="card full">
     <h2>💻 Rival Code: games to approve</h2>
     <p class="mut">Games players wrote with code. Nothing goes on the site until you approve it. Press ▶ Play to try it (it runs in a safe box with no internet and no access to accounts), and 👀 Code to read the code.</p>
@@ -1030,6 +1039,19 @@ function initVisits(set){ if(initVisits.done) return; initVisits.done=1; $('pxOn
         (l.length?'<div style="font-weight:800;margin:10px 0 6px">Published ('+l.length+')</div>'+l.map(g=>`<div class="item">${K[g.kind]||''} <b>${e3(g.title)}</b> by ${e3(g.name)} · ▶ ${g.plays} · ❤️ ${g.likes} <a href="studio?play=${g.id}" target="_blank">Play</a> <button data-st="${g.id}" data-v="no">Remove</button></div>`).join(''):''); }catch(e){ $('stList').innerHTML='<span class="mut">Could not load Studio games.</span>'; } };
     $('stGo').onclick=loadSt; $('stList').onclick=async e=>{ const b=e.target.closest('[data-st]'); if(!b) return; if(b.dataset.v==='no'&&!confirm('Hide this game?')) return; await api('/admin/site','stSet',{id:b.dataset.st,st:b.dataset.v}).catch(()=>{}); loadSt(); };
     loadSt(); setInterval(()=>{ if(document.visibilityState==='visible') loadSt(); },90000); }
+  /* Pranks (owner only) */
+  { const e3=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); let PK=null;
+    const loadPk=async()=>{ let d; try{ d=await api('/admin/site','pkAdmin'); }catch(e){ d=null; } if(!d||d.err){ $('pkCard').style.display='none'; return; } PK=d; $('pkAsk').value=d.cfg.ask||'anyone';
+      const T=t=>new Date(t).toLocaleString();
+      $('pkList').innerHTML=`<div style="font-weight:800;margin:6px 0">🙏 Requests (${d.reqs.length})</div>`+(d.reqs.length?d.reqs.map(r=>`<div class="item"><b>${e3(r.name)}</b> asked ${T(r.ts)}${r.note?` · "${e3(r.note)}"`:''} <button data-pk="pkGrant" data-p="${e3(r.pid)}">✅ Allow</button> <button data-pk="pkDeny" data-p="${e3(r.pid)}">❌ Say no</button></div>`).join(''):'<span class="mut">No requests.</span>')+
+        `<div style="font-weight:800;margin:12px 0 6px">😈 Can prank (${d.ok.length})</div>`+(d.ok.length?d.ok.map(r=>`<div class="item"><b>${e3(r.name)}</b> <button data-pk="pkRevoke" data-p="${e3(r.pid)}">Take away</button></div>`).join(''):'<span class="mut">Nobody yet.</span>')+
+        (d.cfg.ask==='invited'?`<div style="font-weight:800;margin:12px 0 6px">✋ Allowed to ask (${d.ask.length})</div>`+(d.ask.length?d.ask.map(r=>`<div class="item"><b>${e3(r.name)}</b> <button data-pk="pkAskDel" data-p="${e3(r.pid)}">Remove</button></div>`).join(''):'<span class="mut">Nobody yet. Search a player above.</span>'):'')+
+        `<div style="font-weight:800;margin:12px 0 6px">📜 Recent pranks</div>`+(d.log.length?d.log.map(l=>`<div class="item">${T(l.ts)} · <b>${e3(l.fname)}</b> → ${e3(l.tname)} · ${e3(l.type)}</div>`).join(''):'<span class="mut">No pranks yet.</span>'); findPk(); };
+    const findPk=()=>{ const q=$('pkQ').value.trim().toLowerCase(); if(!PK||q.length<2){ $('pkFind').innerHTML=''; return; } const ok=new Set(PK.ok.map(r=>r.pid)), ask=new Set(PK.ask.map(r=>r.pid));
+      $('pkFind').innerHTML=PK.players.filter(p=>String(p.name).toLowerCase().includes(q)).slice(0,12).map(p=>`<div class="item"><b>${e3(p.name)}</b> <span class="mut">seen ${new Date(p.last).toLocaleDateString()}</span> ${ok.has(p.pid)?'<span class="mut">can prank</span>':`<button data-pk="pkGrant" data-p="${e3(p.pid)}">😈 Give prank power</button>`} ${ask.has(p.pid)?'':`<button data-pk="pkAskAdd" data-p="${e3(p.pid)}">✋ Let them ask</button>`}</div>`).join('')||'<span class="mut">No players with that name.</span>'; };
+    $('pkQ').oninput=findPk; $('pkGo').onclick=loadPk; $('pkAsk').onchange=async()=>{ await api('/admin/site','pkCfg',{ask:$('pkAsk').value}).catch(()=>{}); loadPk(); };
+    $('pkCard').onclick=async e=>{ const b=e.target.closest('[data-pk]'); if(!b) return; await api('/admin/site',b.dataset.pk,{pid:b.dataset.p}).catch(()=>{}); loadPk(); };
+    loadPk(); setInterval(()=>{ if(document.visibilityState==='visible') loadPk(); },60000); }
   /* Rival Code approvals */
   { const e3=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
     const loadCd=async()=>{ try{ const d=await api('/admin/site','cdPending'); const w=d.wait||[], l=d.live||[];
