@@ -107,6 +107,7 @@ button,input,select,textarea{font-family:inherit}button{cursor:pointer}
 <div id="start"></div><div id="menu"></div><div id="toast"></div>
 <input type="file" id="up" multiple hidden>
 <script src="pc-kits.js"></script>
+<script src="lang.js"></script>
 <script>
 (function(){
 'use strict';
@@ -142,7 +143,7 @@ function allFiles(dir){ const pre=dir?dir+'/':''; return Object.keys(ST.f).filte
 function projOf(p){ p=norm(p); let d=p in ST.f?dirOf(p):p; while(true){ if((d?d+'/':'')+'index.html' in ST.f) return d; if(!d) return null; d=dirOf(d); } }
 const projects=()=>[...new Set(Object.keys(ST.f).filter(k=>base(k)==='index.html').map(dirOf))].filter(Boolean).sort();
 function uniq(p){ if(!exists(p)) return p; for(let i=2;;i++){ const q=p.replace(/(\.[a-z0-9]+)?$/i,m=>' ('+i+')'+m); if(!exists(q)) return q; } }
-const icon=p=>{ if(isDir(p)) return (p+'/index.html') in ST.f?'🗂️':{Projects:'🧰',Downloads:'⬇️',Documents:'📄',Pictures:'🖼️'}[p]||'📁'; return {html:'🌐',htm:'🌐',css:'🎨',js:'⚡',json:'🔧',txt:'📝',md:'📘',svg:'✒️',png:'🖼️',jpg:'🖼️',jpeg:'🖼️',gif:'🖼️',webp:'🖼️',mp3:'🎵',wav:'🎵',ogg:'🎵'}[ext(p)]||'📄'; };
+const icon=p=>{ if(isDir(p)) return (p+'/index.html') in ST.f?'🗂️':{Projects:'🧰',Downloads:'⬇️',Documents:'📄',Pictures:'🖼️'}[p]||'📁'; return {html:'🌐',htm:'🌐',css:'🎨',js:'⚡',json:'🔧',txt:'📝',md:'📘',svg:'✒️',py:'🐍',c:'🇨',cpp:'➕',lua:'🌙',rb:'💎',sql:'🗃️',ts:'🔷',coffee:'☕',scm:'🧮',pl:'🦉',bas:'📟',png:'🖼️',jpg:'🖼️',jpeg:'🖼️',gif:'🖼️',webp:'🖼️',mp3:'🎵',wav:'🎵',ogg:'🎵'}[ext(p)]||'📄'; };
 const size=s=>{ const n=new Blob([s||'']).size; return n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB'; };
 const LISTEN=new Set(); const bump=()=>LISTEN.forEach(f=>{ try{ f(); }catch(e){} });
 if(fresh){ write('Documents/Welcome.txt',`Welcome to Rival PC! 💻
@@ -237,6 +238,7 @@ function fileMenu(p,x,y){ const dir=isDir(p), proj=dir&&(p+'/index.html') in ST.
     [dir?'📂 Open':'📝 Open',()=>dir?open('files',p):openFile(p)],
     !dir&&ext(p)==='html'?['🌐 Open in Browser',()=>open('browser',p)]:null,
     proj?['▶ Run',()=>open('browser',p+'/index.html')]:null,
+    !dir&&langOf(p)?['▶ Run program',()=>runFile(p)]:null,
     proj?['🤖 Ask Rival AI Code',()=>open('ai',p)]:null,
     proj?[ST.pins.includes(p)?'📌 Unpin from desktop':'📌 Pin to desktop (as an app)',()=>{ ST.pins=ST.pins.includes(p)?ST.pins.filter(x=>x!==p):[...ST.pins,p]; save(); drawIcons(); }]:null,
     ['✏️ Rename',()=>{ const n=prompt('New name:',base(p)); if(n&&n.trim()&&n!==base(p)){ const q=join(dirOf(p),n.trim().replace(/\//g,'-')); if(exists(q)) return alert('Something already has that name.'); mv(p,q); } }],
@@ -245,6 +247,15 @@ function fileMenu(p,x,y){ const dir=isDir(p), proj=dir&&(p+'/index.html') in ST.
     ['💾 Save to my real computer',()=>dir?downloadZip(p):downloadFile(p)],
     ['🗑️ Delete',()=>{ if(confirm('Delete '+base(p)+(dir?' and everything inside it':'')+'? This can\'t be undone.')) rm(p); }]]); }
 function openFile(p){ if(ext(p)==='html') return open('browser',p); open('code',p); }
+const langOf=p=>{ const e=ext(p); if(!window.RRLANG||e==='html') return null; if(e==='js'){ const r=projOf(p); if(r!=null&&(join(r,'index.html') in ST.f)) return null; } const l=RRLANG.byExt(e); return l?l.id:null; };
+function runFile(p){ p=norm(p); if(!(p in ST.f)) return toast('No file called '+esc(p)); if(ext(p)==='html') return open('browser',p); const lg=langOf(p); if(!lg){ const r=projOf(p); if(r!=null) return open('browser',join(r,'index.html')); return toast("Rival PC doesn't know how to run ."+esc(ext(p))+' files.'); } return appRun(p,lg); }
+function appRun(p,lg){ const L=RRLANG.byId(lg); const W=win({ic:L.ic,title:base(p),w:700,h:480,kind:'run'});
+  W.body.innerHTML=`<div class="tool"><button class="btn g" data-a="re">▶ Run again</button><span class="mut" style="font-size:12px;flex:1">${esc(L.name)} · ${esc(p)}</span><button class="btn" data-a="code">📝 Code</button><button class="btn p" data-a="ai">🤖 Fix with AI</button></div><div class="bv" style="background:#0b0f1a"><iframe sandbox="allow-scripts allow-modals" title="Program"></iframe></div>`;
+  const fr=W.body.querySelector('iframe'); let errs=[];
+  const go=()=>{ errs=[]; const dir=dirOf(p), files={}; for(const f of allFiles(dir)){ const k=join(dir,f); if(k!==p&&isText(f)&&!ST.f[k].startsWith('data:')&&ST.f[k].length<200000) files[f]=ST.f[k]; } fr.srcdoc=RRLANG.page(lg,ST.f[p]||'',{files,msg:{w:W.id}}); };
+  W.msg=d=>{ if(d.t==='error'){ errs.push(d.m); const r=projOf(p)??dirOf(p); ERRS[r]=(ERRS[r]||[]).concat(base(p)+': '+d.m).slice(-10); } };
+  W.body.querySelector('.tool').onclick=e=>{ const a=e.target.closest('[data-a]'); if(!a) return; const k=a.dataset.a; if(k==='re') go(); if(k==='code') open('code',p); if(k==='ai'){ const r=projOf(p)??dirOf(p); open('ai',{p:r,ask:errs.length?'Fix the errors in '+base(p)+': '+errs.slice(-3).join(' | '):'Check '+base(p)+' for bugs and fix them.'}); } };
+  go(); return W; }
 function imgSrc(p){ const c=ST.f[p]||''; return c.startsWith('data:')?c:ext(p)==='svg'?'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(c):''; }
 function upload(dir){ const inp=$('up'); inp.value=''; inp.onchange=async()=>{ for(const f of inp.files){ if(f.size>600000){ toast('⚠️ '+esc(f.name)+' is too big (max 600 KB).'); continue; }
     const p=uniq(join(dir,f.name.replace(/[\/\\]/g,'-'))); const txt=isText(f.name)||ext(f.name)==='svg';
@@ -269,7 +280,7 @@ function appCode(p){ p=norm(p||''); let root=p?projOf(p):null; if(root==null) ro
       else if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){ e.preventDefault(); run(); } };
     W.body.querySelector('.sv').textContent=size(ST.f[cur]); }
   let quiet=false;
-  const run=()=>{ const r=projOf(cur||root); if(r==null) return toast('Add an index.html to run this folder.'); open('browser',(r?r+'/':'')+(cur&&ext(cur)==='html'?cur.slice(r?r.length+1:0):'index.html')); };
+  const run=()=>{ if(cur&&langOf(cur)) return appRun(cur,langOf(cur)); const r=projOf(cur||root); if(r==null) return toast('Add an index.html to run this folder.'); open('browser',(r?r+'/':'')+(cur&&ext(cur)==='html'?cur.slice(r?r.length+1:0):'index.html')); };
   W.body.querySelector('.tool').onclick=e=>{ const a=e.target.closest('[data-a]'); if(!a) return; const k=a.dataset.a;
     if(k==='run') run(); if(k==='ai') open('ai',root);
     if(k==='nf'){ const n=prompt('File name (like about.html, style.css, game.js):','page.html'); if(n&&n.trim()){ const q=uniq(join(root,n.trim())); write(q,starter(q)); cur=q; load(); } } };
@@ -358,7 +369,10 @@ function appTerm(){ const W=win({ic:'💻',title:'Terminal',w:700,h:440,kind:'te
   touch <file>         make an empty file    rm <path>        delete
   mv <from> <to>       move or rename        cp <from> <to>   copy a file
   echo text > file     write text to a file  open <path>      open it in an app
-  run [folder]         run a project         code <file>      edit a file
+  run [folder|file]    run a project or a program    code <file>   edit a file
+  python game.py       run Python (also: g++ main.cpp, gcc, lua, ruby, node,
+                       sqlite3, ts-node, coffee, scheme, prolog, basic)
+  langs                list every language this PC can run
   ai <what to do>      ask Rival AI Code to change this project
   download <kit>       download a starter kit (try: download list)
   df                   how much space you used    neofetch   about this PC
@@ -384,7 +398,11 @@ function appTerm(){ const W=win({ic:'💻',title:'Terminal',w:700,h:440,kind:'te
       case 'cp': { if(args.length<2) return say('cp: cp <file> <to>','er'); const f=P(args[0]); let t=P(args[1]); if(!(f in ST.f)) return say('cp: no file called '+args[0],'er'); if(isDir(t)) t=join(t,base(f)); write(t,ST.f[f]); break; }
       case 'open': { const p=P(a); if(!exists(p)) return say('open: nothing called '+a,'er'); isDir(p)?open('files',p):openFile(p); break; }
       case 'code': { const p=P(a); if(a&&!(p in ST.f)) write(p,starter(p)); open('code',p); break; }
-      case 'run': { const r=projOf(P(a)); if(r==null) return say('run: no index.html here. cd into a project first.','er'); open('browser',(r?r+'/':'')+'index.html'); say('running '+(r||'/')); break; }
+      case 'python': case 'python3': case 'py': case 'node': case 'lua': case 'ruby': case 'gcc': case 'g++': case 'cc': case 'clang': case 'sqlite3': case 'ts-node': case 'tsc': case 'coffee': case 'scheme': case 'swipl': case 'prolog': case 'basic': {
+        const f=args.filter(x=>!x.startsWith('-')).pop(); if(!f) return say(cmd+': which file? For example: '+cmd+' '+({python:'game.py',python3:'game.py',py:'game.py',node:'app.js',lua:'main.lua',ruby:'main.rb',gcc:'main.c','g++':'main.cpp',cc:'main.c',clang:'main.c',sqlite3:'data.sql','ts-node':'main.ts',tsc:'main.ts',coffee:'main.coffee',scheme:'main.scm',swipl:'family.pl',prolog:'family.pl',basic:'main.bas'}[cmd]),'er');
+        const p=P(f); if(!(p in ST.f)) return say(cmd+': no file called '+f,'er'); const l=RRLANG.byExt(ext(p)); if(!l) return say(cmd+": can't run ."+ext(p)+' files','er'); appRun(p,l.id); say('▶ running '+f+' ('+l.name+') in a new window','ok'); break; }
+      case 'langs': case 'languages': say('Languages Rival PC can run:\n'+RRLANG.list.map(l=>'  '+l.ic+' '+l.name.padEnd(16)+'.'+l.ext.join(' .')).join('\n')+'\n\nRun one with:  python game.py   g++ main.cpp   lua main.lua   ruby main.rb   sqlite3 data.sql  …  or just:  run file','ok'); break;
+      case 'run': { if(a&&P(a) in ST.f){ runFile(P(a)); say('▶ running '+a,'ok'); break; } const r=projOf(P(a)); if(r==null) return say('run: no index.html here. cd into a project first.','er'); open('browser',(r?r+'/':'')+'index.html'); say('running '+(r||'/')); break; }
       case 'ai': { const r=projOf(cwd); if(r==null) return say('ai: cd into a project folder first (one with index.html), or open 🤖 Rival AI Code.','er'); open('ai',{p:r,ask:args.join(' ')}); say('🤖 Rival AI Code is working on '+r+'…','ok'); break; }
       case 'download': { if(!a||a==='list') return say(KITS.map(k=>'  '+k.id.padEnd(12)+k.ic+' '+k.name).join('\n')+'\n\nType: download website','ok'); const k=KITS.find(x=>x.id===a.toLowerCase()); if(!k) return say('download: no kit called '+a+'. Try: download list','er'); const p=uniq('Downloads/'+k.name); for(const [f,c] of Object.entries(k.files)) ST.f[p+'/'+f]=c; mkdir(p); ST.dl.unshift({id:k.id,name:k.name,ic:k.ic,p,ts:Date.now()}); save(true); bump(); say('[##########] 100%  saved to '+p,'ok'); break; }
       case 'df': { const n=new Blob([JSON.stringify(ST)]).size; say('Used '+(n/1024).toFixed(0)+' KB of about 4,000 KB  ('+Object.keys(ST.f).length+' files)'); break; }
@@ -479,7 +497,12 @@ wall(); drawIcons();
 const booted=(()=>{ try{ return sessionStorage.getItem('rrPCboot'); }catch(e){ return null; } })();
 const finishBoot=()=>{ $('boot').style.opacity=0; setTimeout(()=>$('boot').remove(),500); try{ sessionStorage.setItem('rrPCboot','1'); }catch(e){} if(fresh) open('files','Documents'), setTimeout(()=>open('code','Documents/Welcome.txt'),50); };
 if(booted){ $('boot').remove(); } else { let p=0; const msgs=['Starting up…','Loading your files…','Waking up Rival AI Code…','Ready!']; const t=setInterval(()=>{ p+=9; $('bootP').style.width=Math.min(100,p)+'%'; $('bootT').textContent=msgs[Math.min(3,Math.floor(p/30))]; if(p>=110){ clearInterval(t); finishBoot(); } },60); }
-window.__PC={ST,open,WINS,bundle};
+const take=k=>{ try{ const v=JSON.parse(localStorage.getItem(k)||'null'); localStorage.removeItem(k); return v&&Date.now()-v.ts<600000?v:null; }catch(e){ return null; } };
+setTimeout(()=>{ try{ ST=JSON.parse(localStorage.getItem(KEY)||'null')||ST; }catch(e){}
+  const o=take('rrPCopen'); if(o&&o.p in ST.f){ open('code',o.p); runFile(o.p); }
+  const t=take('rrPCtask'); if(t&&t.ask){ const nm=(t.name||t.ask).replace(/^(make|build|create|code|write)\s+(me\s+)?(an?\s+)?/i,'').replace(/[^\w '-]/g,'').trim().split(/\s+/).slice(0,4).join(' ')||'My Project'; const r=uniq('Projects/'+nm.charAt(0).toUpperCase()+nm.slice(1)); mkdir(r); save(true); bump(); open('ai',{p:r,ask:t.ask}); }
+},booted?60:1500);
+window.__PC={ST:()=>ST,open,WINS,bundle};
 })();
 </script>
 <script src="online.js"></script>
