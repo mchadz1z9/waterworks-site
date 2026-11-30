@@ -309,7 +309,7 @@ body.rrHasBanner #rrTourBtn{top:48px}
     for(const f of ['scenes.js','lobby3d.js']){ const sc=document.createElement('script'); sc.src=f; sc.async=false; (document.head||de).appendChild(sc); } }
 
   /* focus mode: on game pages the floating buttons fade while you're playing (keys or taps on the game), and come back when you move the mouse */
-  if(PAGE&&!['index','clips','rivalclips','tv','sports','gameday','market','avatar','league','esports','studio','code','rivalpc','rivalworld','pranks','live','marketday','remix','runway','more','free-games','messages','sports-arcade','admin','today','worlds','call','chat'].includes(PAGE)){
+  if(PAGE&&!['index','clips','rivalclips','tv','sports','gameday','market','avatar','league','esports','studio','code','rivalpc','updates','rivalworld','pranks','live','marketday','remix','runway','more','free-games','messages','sports-arcade','admin','today','worlds','call','chat'].includes(PAGE)){
     const fst=document.createElement('style'); fst.textContent='html.rrPlay #rrTog,html.rrPlay #rrpF,html.rrPlay #rrcF,html.rrPlay #rrCoin,html.rrPlay #rrEmoB,html.rrPlay #rrPhotoB,html.rrPlay #rrAcctB,html.rrPlay #rrGC,html.rrPlay #rrCoinT,html.rrPlay #saFs,html.rrPlay #rrOss,html.rrPlay #back,html.rrPlay #saBack{opacity:.08!important;transition:opacity .5s!important}#rrTog,#rrpF,#rrcF,#rrCoin,#rrEmoB,#rrPhotoB,#rrAcctB,#rrGC,#rrCoinT,#saFs{transition:opacity .3s}';
     (document.head||document.documentElement).appendChild(fst);
     let lastKey=0, mx=-1, my=-1; const de=document.documentElement;
@@ -351,9 +351,28 @@ body.rrHasBanner #rrTourBtn{top:48px}
   const get=()=>fetch('version.json?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>j&&j.v).catch(()=>null);
   function bar(){ if(!document.body){ addEventListener('DOMContentLoaded',bar); return; } const b=document.createElement('div'); b.id='rrUpd';
     b.style.cssText='position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:2147483400;display:flex;gap:10px;align-items:center;background:#0f172a;color:#f8fafc;border:2px solid #22c55e;border-radius:999px;padding:8px 10px 8px 16px;font:700 14px system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5);max-width:94vw';
-    b.innerHTML='<span>🔄 A new update is live!</span><button style="border:0;border-radius:999px;padding:7px 14px;font:800 14px system-ui;background:#22c55e;color:#052e16;cursor:pointer">Refresh</button><button style="border:0;background:none;color:#94a3b8;font:700 13px system-ui;cursor:pointer">Later</button>';
+    b.innerHTML='<span>🔄 A new update is live!</span><a href="updates" style="color:#86efac;font-weight:800;text-decoration:underline">What\'s new?</a><button style="border:0;border-radius:999px;padding:7px 14px;font:800 14px system-ui;background:#22c55e;color:#052e16;cursor:pointer">Refresh</button><button style="border:0;background:none;color:#94a3b8;font:700 13px system-ui;cursor:pointer">Later</button>';
     const [r,l]=b.querySelectorAll('button'); r.onclick=()=>location.reload(); l.onclick=()=>b.remove(); document.body.appendChild(b); }
   async function check(){ const v=await get(); if(!v) return; if(base==null){ base=v; return; } if(v!==base&&!shown){ shown=true; bar(); } }
   check(); setInterval(()=>{ if(!document.hidden) check(); },600000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) check(); });
   window.RRUPDATE={ check, get base(){ return base; } };
 })();
+/* Auto update reports: after a new update goes live, the home page shows "What's new" once (made automatically from the changes),
+   in the same card style as the owner's announcements (and never on top of one), and 📰 Updates lists them all. */
+(function(){ if(window.top!==window||window.RR_ADMIN) return; const pg=(location.pathname.split('/').pop()||'index').replace(/\.html$/,'')||'index';
+  if(!['index','more','free-games'].includes(pg)) return;
+  const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  setTimeout(async()=>{ let d=null; try{ d=await fetch('updates.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null); }catch(e){} if(!Array.isArray(d)||!d.length) return;
+    const top=d[0]; let seen=null; try{ seen=localStorage.getItem('rrUpdSeen'); }catch(e){ return; }
+    if(!seen){ try{ localStorage.setItem('rrUpdSeen',top.id); }catch(e){} return; }  /* first visit ever: nothing to compare with */
+    if(seen===top.id) return;
+    const news=[]; for(const u of d){ if(u.id===seen) break; news.push(...u.items); } const L=news.slice(0,7);
+    let tries=0; const show=()=>{ if(document.getElementById('rrAnn')||document.getElementById('rrTour')){ if(++tries<120) setTimeout(show,1000); return; }
+      try{ localStorage.setItem('rrUpdSeen',top.id); }catch(e){}
+      const el=document.createElement('div'); el.id='rrAnn'; el.setAttribute('role','dialog'); el.setAttribute('aria-modal','true');
+      el.innerHTML=`<div class="rra-card"><button class="rra-x" aria-label="Close">×</button><div class="rra-cover" style="background:linear-gradient(135deg,#065f46,#22c55e)"><span class="rra-ico">📰</span><span class="rra-tag">Arcade Rivals update</span></div>
+        <h2>What's new</h2><div class="rra-body" style="text-align:left">${L.map(i=>`<div style="margin:6px 0">${esc(i)}</div>`).join('')}${news.length>L.length?`<div style="opacity:.7;margin-top:6px">…and ${news.length-L.length} more</div>`:''}</div>
+        <button class="rra-go">Cool! 👍</button><div style="margin-top:10px"><a href="updates" style="color:#86efac;font-weight:800">📰 See all updates</a></div></div>`;
+      const close=()=>el.remove(); el.querySelector('.rra-x').onclick=close; el.querySelector('.rra-go').onclick=close; el.addEventListener('keydown',e=>{ if(e.key==='Escape') close(); });
+      document.body.appendChild(el); };
+    show(); },2500); })();
