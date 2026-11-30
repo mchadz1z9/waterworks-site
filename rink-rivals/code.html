@@ -29,6 +29,7 @@ input,select,textarea{border:1px solid var(--line);background:#0a1019;color:var(
 .gc{background:var(--p1);border:1px solid var(--line);border-radius:14px;padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:6px}.gc:hover{border-color:#22c55e}
 .gc .em{font-size:40px;height:70px;display:grid;place-items:center;background:var(--p2);border-radius:10px}.gc b{font-size:15px}.gc small{color:var(--mut)}
 .st{font:800 11px system-ui;border-radius:999px;padding:2px 8px}.st-wait{background:#eab30833;color:#fde047}.st-ok{background:#22c55e33;color:#86efac}.st-no{background:#ef444433;color:#fca5a5}
+.blog{max-height:420px;overflow:auto;margin-top:10px;display:flex;flex-direction:column;gap:8px}.bm{border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.5}.bm.u{background:#1e3a8a33;border:1px solid #1e3a8a;align-self:flex-end;max-width:85%}.bm.a{background:#0a1019;border:1px solid var(--line)}.bm pre{background:#020617;border:1px solid var(--line);border-radius:8px;padding:8px;overflow:auto;font:12px/1.45 ui-monospace,monospace;max-height:220px}.bm .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.bq{padding:7px 10px!important;font-size:13px!important}.typing::after{content:'…';animation:blink 1s infinite}@keyframes blink{50%{opacity:.2}}
 #player{position:fixed;inset:0;z-index:50;background:#000d;display:none;flex-direction:column}
 #player .bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#0b1220;flex-wrap:wrap}#player .bar b{flex:1;font-size:16px}
 #player iframe{flex:1;width:100%;border:0;background:#fff}
@@ -135,7 +136,12 @@ move();`},
       <div class="row" style="margin-bottom:8px"><div class="ftabs"><button data-f="html">index.html</button><button data-f="css">style.css</button><button data-f="js">game.js</button></div><div style="flex:1"></div>
         <select id="tpl" title="Start from a template"><option value="">📄 Start from…</option><option value="dodge">🟥 Dodge game (canvas)</option><option value="click">🎯 Clicker game</option><option value="blank">⬜ Blank page</option></select></div>
       <div class="code"><div class="gut" id="gut"></div><textarea id="ta" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
-      <div class="note" id="size" style="margin-top:6px"></div></div>
+      <div class="note" id="size" style="margin-top:6px"></div>
+      <div class="card bud" style="margin-top:12px"><h3>🤖 Code Buddy <span class="note" style="font-weight:600">· your AI coding helper</span></h3>
+        <div class="row" style="gap:6px"><button class="btn g bq" data-task="fix">🐞 Fix my errors</button><button class="btn g bq" data-task="explain">💡 Explain my code</button><button class="btn g bq" data-task="polish">✨ Make it look cooler</button><button class="btn g bq" data-task="idea">🧠 Ideas to add</button><button class="btn g bq" data-task="make">🎮 Make me a game</button></div>
+        <div id="bLog" class="blog"></div>
+        <div class="row" style="margin-top:8px;flex-wrap:nowrap"><textarea id="bAsk" rows="2" maxlength="1500" placeholder="Ask anything: “add a double jump”, “why doesn't my score go up?”, “make the player a rocket”…" style="flex:1;resize:vertical"></textarea><button class="btn" id="bGo">Ask</button></div>
+        <div class="note" style="margin-top:6px">Code Buddy can make mistakes. Press ▶ Run to test what it changes, and ↩ Undo if you don't like it.</div></div></div>
     <div><div class="row" style="margin-bottom:8px"><button class="btn" id="run">▶ Run</button><label class="note"><input type="checkbox" id="auto" ${LS.get('rrCodeAuto',true)?'checked':''}> Run as I type</label><div style="flex:1"></div><button class="btn g" id="full">⛶ Big</button></div>
       <div class="prev"><iframe id="pv" sandbox="allow-scripts allow-pointer-lock" title="Preview"></iframe></div>
       <div id="con"><span class="note">console.log() messages and errors show here</span></div>
@@ -164,9 +170,26 @@ move();`},
       $('send').disabled=true; $('sm').textContent='Sending…';
       const r=await post('/cd/submit',{game:{title:cur.title,emoji:cur.emoji,desc:cur.desc,html:cur.html||'',css:cur.css||'',js:cur.js||'',remixOf:cur.remixOf||''}});
       $('send').disabled=false; $('sm').textContent=r.ok?'📨 Sent! The owner will check it. See it in 📁 My games.':({title:'Please pick a friendlier name or description.',many:'You can send up to 5 games a day.',big:'Your code is too long.',bad:'Something is missing. Check the name.'}[r.err]||'Could not send it. Try again.'); };
-    sz(); run(); }
-  function run(){ const f=$('pv'); if(!f) return; $('con').innerHTML='<span class="note">Tip: click the game to use the keyboard.</span>'; f.srcdoc=build(cur); }
-  addEventListener('message',e=>{ const d=e.data; if(!d||d.rrcode!==1) return; const pv=$('pv'); if(!pv||e.source!==pv.contentWindow) return; const c=$('con'); const div=document.createElement('div'); div.className=d.t==='error'?'e':d.t==='warn'?'w':''; div.textContent=(d.t==='error'?'❌ ':d.t==='warn'?'⚠️ ':'› ')+d.m; c.appendChild(div); while(c.children.length>100) c.firstChild.remove(); c.scrollTop=c.scrollHeight; });
+    sz(); run(); buddy(); }
+  function run(){ const f=$('pv'); if(!f) return; ERRS=[]; $('con').innerHTML='<span class="note">Tip: click the game to use the keyboard.</span>'; f.srcdoc=build(cur); }
+  addEventListener('message',e=>{ const d=e.data; if(!d||d.rrcode!==1) return; const pv=$('pv'); if(!pv||e.source!==pv.contentWindow) return; if(d.t==='error') ERRS.push(d.m); const c=$('con'); const div=document.createElement('div'); div.className=d.t==='error'?'e':d.t==='warn'?'w':''; div.textContent=(d.t==='error'?'❌ ':d.t==='warn'?'⚠️ ':'› ')+d.m; c.appendChild(div); while(c.children.length>100) c.firstChild.remove(); c.scrollTop=c.scrollHeight; });
+  /* ---------- Code Buddy (AI helper) ---------- */
+  let ERRS=[], BUD=(()=>{ try{ return JSON.parse(sessionStorage.getItem('rrBud')||'[]'); }catch(e){ return []; } })(), UNDO=[], busy=false;
+  const budSave=()=>{ try{ sessionStorage.setItem('rrBud',JSON.stringify(BUD.slice(-12))); }catch(e){} };
+  const parseFiles=t=>{ const out={}; const re=/```(html|css|js|javascript)\s*\n([\s\S]*?)```/gi; let m; while((m=re.exec(t))){ const k=m[1].toLowerCase()==='javascript'?'js':m[1].toLowerCase(); out[k]=m[2].replace(/\s+$/,'')+'\n'; } if(out.html) out.html=out.html.replace(/<\/?(html|head|body)[^>]*>/gi,'').replace(/<script\s+src=[^>]*><\/script>/gi,''); return out; };
+  const md=t=>esc(t).replace(/```(\w*)\n([\s\S]*?)```/g,(a,l,c)=>`<pre>${l?`<b style="color:#93c5fd">${l}</b>\n`:''}${c}</pre>`).replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>').replace(/<pre>([\s\S]*?)<\/pre>/g,(a,c)=>'<pre>'+c.replace(/<br>/g,'\n')+'</pre>');
+  function budDraw(){ const L=$('bLog'); if(!L) return; L.innerHTML=BUD.map((m,i)=>{ if(m.role==='user') return `<div class="bm u">${esc(m.show||m.content)}</div>`; const f=parseFiles(m.content), ks=Object.keys(f);
+      return `<div class="bm a">${md(m.content)}${ks.length?`<div class="acts"><button class="btn bq" data-use="${i}">✅ Use this code (${ks.map(k=>({html:'index.html',css:'style.css',js:'game.js'})[k]).join(', ')})</button>${UNDO.length?'<button class="btn g bq" data-undo="1">↩ Undo</button>':''}</div>`:''}</div>`; }).join('')+(busy?'<div class="bm a typing">🤖 Thinking</div>':'')||'<div class="note">Ask Code Buddy for help, or tap a button above. It can see your code and your errors.</div>'; L.scrollTop=L.scrollHeight; }
+  async function budAsk(task,ask){ if(busy) return; if(task==='make'&&!ask){ ask=prompt('What game should Code Buddy make? (for example: “a car that dodges cones”, “flappy rocket”, “click the moles”)'); if(!ask) return; }
+    if(task==='fix'&&!ERRS.length&&!ask){ ask='Nothing shows in the console, but please check my game for bugs and fix them.'; }
+    const show={fix:'🐞 Fix my errors',explain:'💡 Explain my code',polish:'✨ Make it look cooler',idea:'🧠 Ideas to add',make:'🎮 Make me a game: '+ask}[task]||ask; BUD.push({role:'user',content:ask||show,show}); busy=true; budDraw();
+    let r=null; try{ r=await fetch(SRV+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'code',task,ask:task==='make'||task==='help'?ask:ask&&ask!==show?ask:'',code:{html:cur.html,css:cur.css,js:cur.js},errors:ERRS.slice(-8),history:BUD.slice(-5,-1).map(m=>({role:m.role,content:m.content.slice(0,2500)}))})}).then(x=>x.json()); }catch(e){}
+    busy=false; BUD.push({role:'assistant',content:r&&r.reply?r.reply:'😕 '+((r&&r.err)||'Code Buddy could not be reached. Try again.')}); budSave(); budDraw(); }
+  function buddy(){ budDraw(); document.querySelectorAll('.bq[data-task]').forEach(b=>b.onclick=()=>budAsk(b.dataset.task,''));
+    $('bGo').onclick=()=>{ const v=$('bAsk').value.trim(); if(!v) return; $('bAsk').value=''; budAsk('help',v); };
+    $('bAsk').onkeydown=e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); $('bGo').click(); } };
+    $('bLog').onclick=e=>{ const u=e.target.closest('[data-use]'); if(u){ const f=parseFiles(BUD[+u.dataset.use].content); if(Object.keys(f).length===3||confirm('Replace '+Object.keys(f).map(k=>({html:'index.html',css:'style.css',js:'game.js'})[k]).join(' and ')+' with Code Buddy\'s version?')){ UNDO.push(JSON.parse(JSON.stringify(cur))); Object.assign(cur,f); save(); make(); } return; }
+      if(e.target.closest('[data-undo]')&&UNDO.length){ cur=UNDO.pop(); save(); make(); } }; }
   /* ---------- gallery ---------- */
   const card=g=>`<div class="gc" data-id="${esc(g.id)}"><div class="em">${esc(g.emoji||'🎮')}</div><b>${esc(g.title)}</b><small>by ${esc(g.name)}</small><small>${esc(g.descr||'')}</small><small>▶ ${g.plays||0} · ❤️ ${g.likes||0}</small></div>`;
   async function play(){ $('main').innerHTML='<div class="card"><h3>🎮 Games made by players</h3><div class="row" style="margin-bottom:10px"><input id="gq" placeholder="Search…" style="flex:1"><select id="gs"><option value="new">Newest</option><option value="top">Most played</option><option value="like">Most liked</option></select></div><div class="gal" id="gal"><span class="note">Loading…</span></div></div>';

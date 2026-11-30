@@ -100,6 +100,11 @@
   function sceneBtn(){ if(!HUB||document.getElementById('rrSceneB')) return; const b=document.createElement('button'); b.id='rrSceneB'; b.title='Change the background vibe'; b.textContent='🌆';
     b.style.cssText='position:fixed;z-index:2147482500;width:40px;height:40px;border:0;border-radius:999px;background:rgba(15,23,42,.82);color:#fff;font-size:18px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.45)';
     b.onclick=()=>{ if(window.RRSCENE) RRSCENE.picker(); else { const s=document.createElement('script'); s.src='scenes.js'; s.onload=()=>RRSCENE.picker(); document.head.appendChild(s); } }; document.body.appendChild(b); }
-  function boot(){ radioBtn(); sceneBtn(); if(HOME){ spotlight(); feat(); setInterval(feat,2000); } dock(); setInterval(dock,1500); addEventListener('resize',dock); }
+  /* the backup address: same site on a second domain, in case the main one is ever down or blocked */
+  const BACKUP='arcade-rivals.pages.dev';
+  function backup(){ if(location.hostname===BACKUP){ if(!sessionStorage.getItem('rrBkSeen')){ sessionStorage.setItem('rrBkSeen','1'); const t=document.createElement('div'); t.style.cssText='position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:2147483000;background:#0f172a;border:1px solid #22c55e;color:#fff;border-radius:12px;padding:9px 14px;font:700 14px system-ui'; t.textContent='🔁 You are on the Arcade Rivals backup address. Everything works the same!'; document.body.appendChild(t); setTimeout(()=>t.remove(),6000); } return; }
+    if(!HOME) return; const cta=document.querySelector('.hero .cta'); if(!cta||document.getElementById('rrBkB')) return; const b=document.createElement('button'); b.id='rrBkB'; b.className='btn ghost'; b.type='button'; b.textContent='🔁 Backup address';
+    b.onclick=()=>{ const u='https://'+BACKUP; (navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>alert('Copied! Save this in case Arcade Rivals ever stops loading:\n\n'+u+'\n\nIt has all the same games. Log in with your account there to keep your progress.')).catch(()=>prompt('Save this backup address:',u)); }; cta.appendChild(b); }
+  function boot(){ radioBtn(); sceneBtn(); backup(); if(HOME){ spotlight(); feat(); setInterval(feat,2000); } dock(); setInterval(dock,1500); addEventListener('resize',dock); }
   if(document.readyState==='loading') addEventListener('DOMContentLoaded',()=>setTimeout(boot,300)); else setTimeout(boot,300);
 })();
