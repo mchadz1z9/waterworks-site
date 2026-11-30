@@ -140,7 +140,29 @@ async function ytSearch(url,env){
   return new Response(body,{headers:H});
 }
 
-/* Games page "New this week": GameMonetize's newest games, read once every 6 hours and run through the same kid filter as the main list */
+/* Rival Live: sports and esports streams that are live on YouTube right now. Official, embeddable, strict safe-search; fakes filtered out. */
+const LIVE_FAKE=/(free ?(live)? ?stream|watch ?along|watch ?party|reaction|reacts|simulation|simulated|\bsim\b|madden|\b2k\d*\b|nba ?2k|fifa ?\d|efootball|\bpes\b|mlb the show|nhl ?2\d|\bfc ?2\d|gameplay|full (game|match) replay|replay|re-?upload|live score|scoreboard|scorecard|play.?by.?play|radio|podcast|audio only|pick'?em|picks|betting|\bbets?\b|odds|parlay|prediction|fantasy|draftkings|fanduel|24\/7|lofi|lo-fi|\bmusic\b|asmr|countdown|waiting room)/i;
+const LIVE_BIG=/\b(nfl|nba|nhl|mlb|super bowl|stanley cup|world series|nba finals)\b/i, LIVE_OFFICIAL=/^(nfl|nba|nhl|mlb|espn|fox sports|nbc sports|cbs sports|tnt sports|nfl network|nba tv|mlb network|nhl network|amazon prime video sports|prime video sport|youtube tv)$/i;
+const LIVE_SPORT=[['⚽','Soccer',/soccer|football club|\bfc\b|premier|liga|serie a|bundesliga|uefa|fifa|copa|\bmls\b|ligue|eredivisie|j1|k league|a-league|super lig/i],['🏀','Basketball',/basketball|\bnba\b|g league|euroleague|\bfiba|\bwnba|\bncaa.*(hoops|basketball)|\bb\.?league/i],['🏒','Hockey',/hockey|\bnhl\b|\bahl\b|\bkhl\b|\bshl\b|\bechl|\bohl\b|\bwhl\b|\bqmjhl|\bpwhl/i],['⚾','Baseball',/baseball|\bmlb\b|\bkbo\b|\bnpb\b|milb|softball/i],['🏈','Football',/\bnfl\b|american football|\bcfl\b|\bufl\b|college football|high school football|\bxfl/i],['🎾','Tennis',/tennis|\batp\b|\bwta\b|padel|pickleball|badminton|table tennis/i],['🏏','Cricket',/cricket|\bipl\b|test match|\bt20\b|\bodi\b/i],['🏉','Rugby',/rugby/i],['🏐','Volleyball',/volleyball/i],['🏎️','Racing',/racing|motogp|formula|\bf1\b|\bf2\b|nascar|indycar|rally|supercross|motocross|karting/i],['⛳','Golf',/golf|\bpga\b|\blpga/i],['🎮','Esports',/esports|e-sports|valorant|league of legends|\blol\b|\blck\b|\blec\b|\blcs\b|counter-?strike|\bcs2\b|rocket league|overwatch|dota|fortnite|apex|rainbow six|\br6\b|call of duty|\bcdl\b|smash|street fighter|tekken|chess|speedrun/i],['🏃','More sports',/./]];
+async function liveNow(env){ const H={...CORS,'content-type':'application/json'};
+  if(!env.YT_KEY) return new Response(JSON.stringify({items:[],err:'nokey'}),{headers:H});
+  const cache=caches.default, ck=new Request('https://live.cache/v2'), hit=await cache.match(ck); if(hit) return new Response(hit.body,{headers:{...H,'x-cache':'hit'}});
+  const base='https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&eventType=live&maxResults=50&safeSearch=strict&videoEmbeddable=true&regionCode=US&relevanceLanguage=en&order=viewCount';
+  const urls=[base+'&videoCategoryId=17',base+'&videoCategoryId=20&q='+encodeURIComponent('esports tournament')];
+  let raw=[], err='';
+  for(const u of urls){ try{ const r=await fetch(u,{headers:{'X-Goog-Api-Key':env.YT_KEY}}); const d=await r.json(); if(!r.ok){ err=(((d.error||{}).errors||[])[0]||{}).reason||'api'; continue; } raw=raw.concat(d.items||[]); }catch(e){ err='net'; } }
+  const dec=t=>String(t||'').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>');
+  const seen=new Set(); let items=raw.filter(i=>i.id&&i.id.videoId&&i.snippet&&i.snippet.liveBroadcastContent==='live'&&!seen.has(i.id.videoId)&&seen.add(i.id.videoId)).map(i=>({yt:i.id.videoId,title:dec(i.snippet.title),by:dec(i.snippet.channelTitle),ch:i.snippet.channelId}));
+  items=items.filter(i=>{ const t=i.title+' '+i.by; if(YT_BAD.test(t)||LIVE_FAKE.test(t)) return false; if(LIVE_BIG.test(i.title)&&!LIVE_OFFICIAL.test(i.by.trim())) return false; return true; });
+  if(items.length){ try{ const r=await fetch('https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails,status&id='+items.slice(0,50).map(i=>i.yt).join(','),{headers:{'X-Goog-Api-Key':env.YT_KEY}}); const d=await r.json(); const V={}; for(const v of d.items||[]) V[v.id]=v;
+      items=items.filter(i=>{ const v=V[i.yt]; if(!v) return false; if(v.status&&(v.status.embeddable===false||v.status.madeForKids===true&&false)) return false; i.viewers=+((v.liveStreamingDetails||{}).concurrentViewers||0); i.since=Date.parse((v.liveStreamingDetails||{}).actualStartTime||'')||0; return true; }); }catch(e){} }
+  for(const i of items){ const t=i.title+' '+i.by; const s=LIVE_SPORT.find(x=>x[2].test(t)); i.ic=s[0]; i.sport=s[1]; i.official=LIVE_OFFICIAL.test(i.by.trim()); i.big=LIVE_BIG.test(i.title)&&i.official; }
+  items.sort((a,b)=>(b.big-a.big)||(b.viewers-a.viewers));
+  const body=JSON.stringify({items:items.slice(0,60),ts:Date.now(),err:items.length?'':err});
+  if(items.length||!err) await cache.put(ck,new Response(body,{headers:{'content-type':'application/json','cache-control':'public,max-age=1800'}}));
+  return new Response(body,{headers:H}); }
+
+/* Games page "New this week\": GameMonetize's newest games, read once every 6 hours and run through the same kid filter as the main list */
 const NET_BAD=new RegExp(String.raw`(blood|gore|gory|kiss|dating|\bdate\b|romance|romantic|girlfriend|boyfriend|crush|valentine|pregnan|sexy|\bsex|bikini|lingerie|nude|naked|drunk|beer|alcohol|vodka|casino|gambl|\bslots?\b|\bbet(ting)?\b|horror|scary|creepy|terrif|nightmare|granny|skibidi|toilet|poop|\bfart|prank|murder|\bkill(er|ing)?\b.*(people|human|civilian)|torture|serial|cigar|smok|weed|\bdrug|suicide|hell\b|devil|demon|satan|jail ?break|prison|gang|mafia|thug|hitman|assassin|sniper.*(city|people)|baby hazel|surgery|doctor game|dentist|hospital|wedding|marry|bride|tiktok|instagram|monkey mart|celebrity|princess.*(date|kiss)|squid game|backrooms|huggy|poppy|siren head|five nights|fnaf|freddy|rainbow friends|minecraft|roblox|among us|fortnite|mario|sonic|pokemon|pikachu|spongebob|disney|barbie|lego|subway surf|temple run|angry birds|cut the rope|stumble guys|fall guys|geometry dash|slither|agar|krunker|shell shock|1v1\.lol|bloxd|stickman hook)`,'i');
 const NET_SEC={"Racing":"Racing","Shooting":"Shooters","Sports":"Sports","Soccer":"Sports","Action":"Action","Stickman":"Action","Boys":"Action","Multiplayer":"Multiplayer",".IO":"Multiplayer","2 Player":"Multiplayer","Puzzle":"Puzzle","Adventure":"Adventure","3D":"Adventure","Arcade":"Arcade","Hypercasual":"Casual","Clicker":"Casual","Girls":"Casual","Cooking":"Casual"};
 async function netNew(){ const H={...CORS,'content-type':'application/json','cache-control':'public, max-age=1800'}; const ck=new Request('https://net.cache/new'), cache=caches.default; const hit=await cache.match(ck); if(hit) return new Response(hit.body,{headers:H});
@@ -295,6 +317,7 @@ export default {
       const d=url.pathname==='/sc/board'?await scBoard(lg,url.searchParams.get('d')||''):await scStand(lg); if(!d) return J({err:'espn'},502);
       return new Response(JSON.stringify(d),{headers:{...CORS,'content-type':'application/json','cache-control':'public, max-age=15'}}); }
     if(url.pathname==='/netnew'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); return netNew(); }
+    if(url.pathname==='/live'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); return liveNow(env); }
     if(url.pathname==='/yts'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); return ytSearch(url,env); }
     if(url.pathname==='/ws'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); return webSearch(url); }
     if(url.pathname==='/itch'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); return itchList(url); }

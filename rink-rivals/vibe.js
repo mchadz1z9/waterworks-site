@@ -3,7 +3,7 @@
 (function(){ if(window.__rrVibe) return; window.__rrVibe=1;
   const PAGE=(location.pathname.split('/').pop()||'index').replace(/\.html$/,'')||'index';
   const HOME=PAGE==='index'||PAGE==='';
-  const HUB=HOME||['more','free-games','market','marketday','league','esports','sports','avatar','studio','code','pranks','cards','runway'].includes(PAGE);
+  const HUB=HOME||['more','free-games','market','marketday','league','esports','sports','avatar','studio','code','pranks','cards','runway','live'].includes(PAGE);
   const ls={get(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }};
   const css=document.createElement('style'); css.id='rrVibeCss';
   css.textContent=`
