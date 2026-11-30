@@ -126,7 +126,7 @@ function setSound(){ const H=evalHW(); const on=running&&H.power&&H.i2c&&H.phone
 function onI2C(b){ if(b.length<5) return; const pll=((b[0]&0x3f)<<8)|b[1], high=!!(b[2]&0x10); const hz=high?pll*8192-225000:pll*8192+225000; const f=Math.round(hz/1e4)/100;
   let best=null, bd=9; for(const s of stations){ const d=Math.abs(s.f-f); if(d<bd){ bd=d; best=s; } }
   const H=evalHW(); let lv=bd<.05?(H.ant?11+Math.floor(Math.random()*3):5+Math.floor(Math.random()*2)):bd<.15?(H.ant?6:3):(H.ant?2:1); if(f<87.5||f>108) lv=0;
-  tuned={f,st:bd<.15?best:null,d:bd,lv,stereo:lv>=8,mute:!!(b[0]&0x80)||!!(b[3]&0x40)};
+  tuned={f,st:bd<.15?best:null,d:bd,lv,stereo:lv>=8,mute:!!(b[0]&0x80)||!!(b[3]&0x40)}; if(bd<.05&&H.ant&&H.phones) try{ window.RRXP&&RRXP.award('radio'); }catch(e){}
   post({hw:{status:[0x80|(b[0]&0x3f),b[1],(tuned.stereo?0x80:0)|0x31,lv<<4,0]}}); setSound(); }
 /* ---------------- the sandbox that runs the sketch ---------------- */
 function post(m){ try{ frame&&frame.contentWindow&&frame.contentWindow.postMessage(m,'*'); }catch(e){} }
@@ -187,7 +187,7 @@ function render(el){ root=el; root.innerHTML=`<div class="card" style="padding:1
   fillStates(); loadStations();
   $('aCC').onchange=()=>{ area={cc:$('aCC').value,st:''}; fillStates(); save(); loadStations(); };
   $('aST').onchange=()=>{ area.st=$('aST').value; save(); loadStations(); };
-  const ta=$('aCode'), gut=$('aGut'); ta.value=code;
+  const ta=$('aCode'), gut=$('aGut'); ta.value=code; ta.dataset.lang='cpp';
   const lines=()=>{ gut.textContent=Array.from({length:ta.value.split('\n').length},(_,i)=>i+1).join('\n'); gut.scrollTop=ta.scrollTop; }; lines();
   ta.oninput=()=>{ code=ta.value; save(); lines(); }; ta.onscroll=()=>{ gut.scrollTop=ta.scrollTop; };
   ta.onkeydown=e=>{ if(e.key==='Tab'){ e.preventDefault(); ta.setRangeText('  ',ta.selectionStart,ta.selectionEnd,'end'); ta.oninput(); } else if(e.key==='Enter'&&!e.ctrlKey){ const s=ta.selectionStart, ln=ta.value.slice(0,s).split('\n').pop(), ind=(ln.match(/^\s*/)||[''])[0]+(/[{(]\s*$/.test(ln)?'  ':''); e.preventDefault(); ta.setRangeText('\n'+ind,s,ta.selectionEnd,'end'); ta.oninput(); } else if(e.key==='Enter'){ e.preventDefault(); upload(); } };
@@ -238,7 +238,7 @@ function drawBoard(){ const svg=$('aSvg'); if(!svg) return; const H=evalHW(); co
     g.onpointerdown=e=>{ e.preventDefault(); on(true); }; ['pointerup','pointerleave','pointercancel'].forEach(t=>g.addEventListener(t,()=>on(false))); });
   drawChk(); }
 function changed(){ drawBoard(); sendHW(); if(tuned) setSound(); }
-function drawChk(){ const c=$('aChk'); if(!c) return; const H=evalHW(); const ok=b=>b?'✅':'⬜';
+function drawChk(){ const c=$('aChk'); if(!c) return; const H=evalHW(); const ok=b=>b?'✅':'⬜'; if(H.pw&&H.gnd&&!H.reversed&&H.i2c&&H.ant&&H.phones&&H.up&&H.dn&&H.usb&&!building) try{ window.RRXP&&RRXP.award('wired'); }catch(e){}
   let h=`${ok(H.pw&&H.gnd&&!H.reversed)} <b>Power:</b> module +5V → Arduino 5V, module GND → GND<br>${ok(H.i2c)} <b>Data:</b> SDA → A4 and SCL → A5${H.swapped?' <span style="color:#fca5a5">(SDA and SCL are swapped!)</span>':''}<br>${ok(H.ant)} <b>Antenna</b> wire → ANT<br>${ok(H.phones)} <b>Headphones</b> → the module's jack<br>${ok(H.up&&H.dn)} <b>Buttons:</b> ▲ to pin 3 and GND, ▼ to pin 2 and GND (each button has 2 legs)<br>${ok(H.usb)} <b>USB</b> plugged in (tap the USB port)<br>${ok(running)} <b>Code uploaded</b> (⬆ Upload)`;
   if(H.short) h=`<div style="color:#fca5a5;font-weight:800;margin-bottom:6px">⚡ Short circuit! 5V is wired straight to GND. A real computer would switch the USB port off to protect itself. Take that wire off.</div>`+h;
   if(H.reversed) h=`<div style="color:#fca5a5;font-weight:800;margin-bottom:6px">🔥 Power is backwards (+5V and GND swapped). In real life this can burn out the module! Swap those two wires.</div>`+h;
@@ -253,7 +253,7 @@ function upload(){ initAudio(); if(AC&&AC.state==='suspended') AC.resume(); cons
   const ser=$('aSer'); if(ser) ser.innerHTML='';
   if(!usb){ serial('Upload error: no board found. Plug in the USB cable (tap the USB port on the Arduino).\n','e'); return; }
   const H=evalHW(); if(H.short){ serial('Upload error: the USB port turned off because of a short circuit (5V touching GND).\n','e'); return; }
-  serial('Compiling sketch…\n','in'); running=false; tuned=null; setSound();
+  try{ window.RRXP&&RRXP.ran('arduino',''); }catch(e){} serial('Compiling sketch…\n','in'); running=false; tuned=null; setSound();
   frame.srcdoc=runner(); onReady=()=>{ serial('Uploading… Done uploading.\n\n','in'); sendHW(); post({hw:{pressUp:false,pressDn:false}}); post({code}); }; }
 function stop(){ running=false; tuned=null; if(frame) frame.srcdoc=''; setSound(); drawBoard(); }
 /* ---------------- Rival Code builds it for you ---------------- */
@@ -272,7 +272,7 @@ function drawBuddy(){ const g=$('aLog'); if(!g) return; const md=t=>esc(t).repla
 async function ask(task,q){ if(busy) return; if(task==='idea'&&!q){ q=prompt('What should the radio do? (for example: “save 3 favorite stations”, “scan for the next strong station”, “blink the LED on pin 13 in stereo”)'); if(!q) return; }
   const H=evalHW(); const lastSer=($('aSer')||{}).textContent||'';
   const req={explain:'Explain how this Arduino radio code works, step by step, for a beginner.',fix:'My virtual radio is not working. Wiring check: power '+(H.pw&&H.gnd?'ok':'missing')+', SDA/SCL '+(H.i2c?'ok':H.swapped?'swapped':'missing')+', antenna '+(H.ant?'ok':'missing')+', headphones '+(H.phones?'ok':'missing')+', buttons '+(H.up&&H.dn?'ok':'missing')+', USB '+(H.usb?'plugged':'unplugged')+'. Serial Monitor shows: '+lastSer.slice(-400)+'. Tell me what to fix (wiring or code).',idea:'Change the code to add this feature, and give the complete sketch: '+q}[task]||q;
-  buddyLog.push({role:'user',content:req,show:{explain:'💡 Explain this code',fix:'🐞 Why isn\'t it working?',idea:'✨ Add a feature: '+q}[task]||q}); busy=true; drawBuddy();
+  try{ window.RRXP&&RRXP.award('buddy'); }catch(e){} buddyLog.push({role:'user',content:req,show:{explain:'💡 Explain this code',fix:'🐞 Why isn\'t it working?',idea:'✨ Add a feature: '+q}[task]||q}); busy=true; drawBuddy();
   let r=null; try{ r=await fetch(SRV+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'code',task:'lang',lang:'arduino',ask:req,code:{code:$('aCode').value},history:buddyLog.slice(-5,-1).map(m=>({role:m.role,content:m.content.slice(0,3000)}))})}).then(x=>x.json()); }catch(e){}
   busy=false; const t=r&&r.reply?r.reply:'😕 '+((r&&r.err)||'Code Buddy could not be reached. Try again.'); const m=t.match(/```[\w+#-]*\s*\n([\s\S]*?)```/); buddyLog.push({role:'assistant',content:t,code:m&&/void\s+setup\s*\(/.test(m[1])?m[1].replace(/\s+$/,'')+'\n':null}); drawBuddy(); }
 window.ARDLAB={render,stop,SKETCH};

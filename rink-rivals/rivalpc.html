@@ -109,6 +109,8 @@ button,input,select,textarea{font-family:inherit}button{cursor:pointer}
 <input type="file" id="up" multiple hidden>
 <script src="pc-kits.js"></script>
 <script src="lang.js"></script>
+<script src="codexp.js"></script>
+<script src="editor.js"></script>
 <script>
 (function(){
 'use strict';
@@ -264,7 +266,7 @@ function fileMenu(p,x,y){ const dir=isDir(p), proj=dir&&(p+'/index.html') in ST.
 function openFile(p){ if(ext(p)==='html') return open('browser',p); open('code',p); }
 const langOf=p=>{ const e=ext(p); if(!window.RRLANG||e==='html') return null; if(e==='js'){ const r=projOf(p); if(r!=null&&(join(r,'index.html') in ST.f)) return null; } const l=RRLANG.byExt(e); return l?l.id:null; };
 function runFile(p){ p=norm(p); if(!(p in ST.f)) return toast('No file called '+esc(p)); if(ext(p)==='html') return open('browser',p); const lg=langOf(p); if(!lg){ const r=projOf(p); if(r!=null) return open('browser',join(r,'index.html')); return toast("Rival PC doesn't know how to run ."+esc(ext(p))+' files.'); } return appRun(p,lg); }
-function appRun(p,lg){ const L=RRLANG.byId(lg); const W=win({ic:L.ic,title:base(p),w:700,h:480,kind:'run'});
+function appRun(p,lg){ const L=RRLANG.byId(lg); try{ window.RRXP&&RRXP.ran(lg,ST.f[p]||''); }catch(e){} const W=win({ic:L.ic,title:base(p),w:700,h:480,kind:'run'});
   W.body.innerHTML=`<div class="tool"><button class="btn g" data-a="re">▶ Run again</button><span class="mut" style="font-size:12px;flex:1">${esc(L.name)} · ${esc(p)}</span><button class="btn" data-a="code">📝 Code</button><button class="btn p" data-a="ai">🤖 Fix with AI</button></div><div class="bv" style="background:#0b0f1a"><iframe sandbox="allow-scripts allow-modals" title="Program"></iframe></div>`;
   const fr=W.body.querySelector('iframe'); let errs=[];
   const go=()=>{ errs=[]; const dir=dirOf(p), files={}; for(const f of allFiles(dir)){ const k=join(dir,f); if(k!==p&&isText(f)&&!ST.f[k].startsWith('data:')&&ST.f[k].length<200000) files[f]=ST.f[k]; } fr.srcdoc=RRLANG.page(lg,ST.f[p]||'',{files,msg:{w:W.id}}); };
@@ -285,7 +287,7 @@ function appCode(p){ p=norm(p||''); let root=p?projOf(p):null; if(root==null) ro
     if(!cur){ main.innerHTML='<div class="imgv mut">Pick a file on the left.</div>'; return; }
     if(isImg(cur)&&ext(cur)!=='svg'){ main.innerHTML=`<div class="imgv"><img src="${esc(imgSrc(cur))}"></div>`; return; }
     main.innerHTML='<div class="code"><div class="gut"></div><textarea spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>';
-    const ta=main.querySelector('textarea'), gut=main.querySelector('.gut'); ta.value=ST.f[cur]||'';
+    const ta=main.querySelector('textarea'), gut=main.querySelector('.gut'); ta.value=ST.f[cur]||''; ta.dataset.lang=ext(cur);
     const lines=()=>{ gut.textContent=Array.from({length:ta.value.split('\n').length},(_,i)=>i+1).join('\n'); gut.scrollTop=ta.scrollTop; }; lines();
     let t=0; ta.oninput=()=>{ lines(); W.body.querySelector('.sv').textContent='saving…'; clearTimeout(t); t=setTimeout(()=>{ ST.f[cur]=ta.value; save(); W.body.querySelector('.sv').textContent='✓ saved'; quiet=true; bump(); quiet=false; },400); };
     ta.onscroll=()=>{ gut.scrollTop=ta.scrollTop; };
@@ -446,7 +448,7 @@ function appAI(arg){ let root=typeof arg==='object'&&arg?arg.p:arg; const first=
     alog.scrollTop=alog.scrollHeight; }
   async function ask(text,auto){ text=String(text||'').trim(); if(!text||busy) return; if(!auto) fixes=0; clearTimeout(testT);
     if(root==null){ const n=prompt('Name your new project:','My Project'); if(!n||!n.trim()) return; root=uniq('Projects/'+n.trim().replace(/\//g,'-')); mkdir(root); fillPick(); }
-    LOG.push({role:'user',content:text}); busy=true; draw();
+    LOG.push({role:'user',content:text}); busy=true; draw(); try{ window.RRXP&&RRXP.award('buddy'); }catch(e){}
     const files={}; for(const f of allFiles(root)){ const c=ST.f[join(root,f)]; files[f]=c.startsWith('data:')?'(picture file)':c; }
     let r=null; try{ r=await fetch(SRV+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'code',task:'agent',project:base(root),files,ask:text,errors:(ERRS[root]||[]).slice(-8),history:LOG.slice(-5,-1).map(m=>({role:m.role,content:m.content.replace(/```file:[^\n`]+\n[\s\S]*?```/g,'[file]').slice(0,2500)}))})}).then(x=>x.json()); }catch(e){}
     busy=false; const reply=r&&r.reply?r.reply:'😕 '+((r&&r.err)||'Rival AI Code could not be reached. Try again.');
@@ -455,7 +457,7 @@ function appAI(arg){ let root=typeof arg==='object'&&arg?arg.p:arg; const first=
       for(const o of ops){ const k=join(root,o.p); if(o.del) delete ST.f[k]; else { if(dirOf(k)) mkdir(dirOf(k)); ST.f[k]=o.c; } }
       save(true); bump(); UNDO.push(snap); msg.undo=UNDO.length-1; msg.applied=true;
       const hasIdx=join(root,'index.html') in ST.f;
-      if(inst&&hasIdx&&!ST.pins.includes(root)){ install(root); toast(`${esc(appIcon(root))} <b>${esc(base(root))}</b> is installed on your desktop!`); }
+      if(inst&&hasIdx&&!ST.pins.includes(root)){ install(root); try{ window.RRXP&&RRXP.award('app'); }catch(e){} toast(`${esc(appIcon(root))} <b>${esc(base(root))}</b> is installed on your desktop!`); }
       if(!WINS.some(w=>w.kind==='browser'&&w.title.startsWith(base(root)))&&hasIdx) appBrowser(join(root,'index.html'),!!inst);
       /* test it: wait for the page to run, then fix any errors by itself (up to 2 times) */
       if(hasIdx){ msg.testing=true; testT=setTimeout(()=>{ msg.testing=false; const errs=[...new Set(ERRS[root]||[])].slice(-5); if(errs.length&&fixes<2){ fixes++; LOG.push({role:'assistant',content:'🔧 I tested it and found '+(errs.length===1?'an error':errs.length+' errors')+'. Fixing '+(errs.length===1?'it':'them')+' now…'}); draw(); ask('Fix these errors that happened when the project ran: '+errs.join(' | ')+'. Return the complete fixed files.',true); } else { msg.tested=errs.length?'⚠️ Still has an error: '+errs[0]:'✅ Tested it: it runs with no errors.'; draw(); } },9000); } }
@@ -522,7 +524,7 @@ function appAppStore(focus){ const W=win({ic:'🛍️',title:'App Store',w:860,h
       if(size>600000) return S.querySelector('.pm').textContent='This app is too big to publish (max 600 KB). Remove big pictures.';
       b.disabled=true; S.querySelector('.pm').textContent='Sending…';
       const r=await fetch(SRV+'/ap/submit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...me(),app:{title:S.querySelector('.pt').value.trim(),icon:S.querySelector('.pic').value.trim(),cat:S.querySelector('.pc').value,desc:S.querySelector('.pd').value.trim(),files}})}).then(x=>x.json()).catch(()=>null);
-      b.disabled=false; S.querySelector('.pm').innerHTML=r&&r.ok?'📨 Sent! The owner will check it. See it in 📦 My apps.':({title:'Please pick a friendlier name or description.',many:'You can publish up to 5 apps a day.',big:'Too big (max 600 KB).',noindex:'It needs an index.html.',bad:'Give it a name first.'}[r&&r.err]||'Could not send it. Try again.'); } });
+      b.disabled=false; if(r&&r.ok) try{ window.RRXP&&RRXP.award('publish'); }catch(e){} S.querySelector('.pm').innerHTML=r&&r.ok?'📨 Sent! The owner will check it. See it in 📦 My apps.':({title:'Please pick a friendlier name or description.',many:'You can publish up to 5 apps a day.',big:'Too big (max 600 KB).',noindex:'It needs an index.html.',bad:'Give it a name first.'}[r&&r.err]||'Could not send it. Try again.'); } });
   if(focus&&/^[a-z0-9]{10}$/.test(focus)){ fetch(SRV+'/ap/get?id='+focus).then(r=>r.json()).then(a=>{ if(!a||a.err) return; S.innerHTML=`<h2 style="margin:0 0 10px">${esc(a.icon)} ${esc(a.title)}</h2><p class="mut">by ${esc(a.name)} · ${esc(a.cat)}${a.st==='wait'?' · ⏳ waiting for approval':''}</p><p>${esc(a.descr)}</p><button class="btn p" data-get="${a.id}">⬇ Get and open</button> <button class="btn" data-tab="discover">See all apps</button>`; }).catch(()=>draw()); }
   else { if(focus) tab='publish'; draw(); }
   return W; }

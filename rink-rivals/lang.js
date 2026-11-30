@@ -115,7 +115,7 @@ grandparent(X, Z) :- parent(X, Y), parent(Y, Z).
 60 PRINT "GOODBYE!"
 `}];
   const byId=id=>L.find(x=>x.id===id), byExt=e=>L.find(x=>x.ext.includes(String(e||'').toLowerCase()));
-  const CSP=`default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' ${LIB}; connect-src ${LIB}; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; worker-src blob:`;
+  const CSP=`default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' ${LIB}; connect-src ${LIB} https://pypi.org https://files.pythonhosted.org; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; worker-src blob:`;
   const J=s=>JSON.stringify(s).replace(/</g,'\\u003c');
   /* page(): the complete HTML for the sandbox frame. files: other text files in the same project (for Python imports). msg: extra fields added to every message sent to the parent page. */
   function page(id,code,opt){ opt=opt||{}; const lg=byId(id); if(!lg) return '<p>Unknown language</p>';
@@ -140,9 +140,22 @@ grandparent(X, Z) :- parent(X, Y), parent(Y, Z).
       case 'python': run=`<script src="${LIB}lang/py/pyodide.js"><\/script><script>(async function(){ setSt('🐍 Starting Python… (the first time takes a few seconds)');
   try{ window.QUIET=true; var py=await loadPyodide({indexURL:'${LIB}lang/py/'}); window.QUIET=false;
     py.setStdout({batched:function(s){ out(s+'\\n'); }}); py.setStderr({batched:function(s){ out(s+'\\n','e'); }});
-    var F=${FILES}; for(var k in F){ try{ var parts=k.split('/'); for(var i=1;i<parts.length;i++){ try{ py.FS.mkdir(parts.slice(0,i).join('/')); }catch(e){} } py.FS.writeFile(k,F[k]); }catch(e){} }
+    var F=${FILES}; for(var k in F){ try{ var parts=k.split('/'); for(var i=1;i<parts.length;i++){ try{ py.FS.mkdir(parts.slice(0,i).join('/')); }catch(e){} } var v=F[k]; if(typeof v==='string'&&v.indexOf('b64:')===0){ var bin=atob(v.slice(4)), u=new Uint8Array(bin.length); for(var j=0;j<bin.length;j++) u[j]=bin.charCodeAt(j); v=u; } py.FS.writeFile(k,v); }catch(e){} }
     py.runPython("import builtins, js\\ndef _rr_input(p=''):\\n    r = js.prompt(str(p))\\n    r = '' if r is None else str(r)\\n    print(str(p) + r)\\n    return r\\nbuiltins.input = _rr_input\\nimport sys\\nsys.path.insert(0, '.')");
-    setSt('🐍 Python · running'); await py.runPythonAsync(${C}); ${done}
+    var CODE=${C}, PIP=${J(opt.pip||[])}, ALL=CODE+'\\n'; for(var k2 in F) if(/\\.py$/.test(k2)) ALL+=F[k2]+'\\n';
+    /* packages: the ones this code imports load by themselves (numpy, pandas, matplotlib…); extra ones come from PyPI with micropip */
+    var msg=function(m){ if(/^Loading|Loaded/.test(m)) setSt('📦 '+String(m).replace(/^Loading /,'Loading ').slice(0,90)); };
+    await py.loadPackagesFromImports(ALL,{messageCallback:msg,errorCallback:function(m){ out(m+'\\n','w'); }});
+    var WH=Object.keys(F).filter(function(k){ return /\\.whl$/.test(k); });
+    if(PIP.length||WH.length||/\\bmicropip\\b/.test(ALL)){ setSt('📦 Getting packages…'); await py.loadPackage('micropip',{messageCallback:msg}); var mp=py.pyimport('micropip');
+      for(var w=0;w<WH.length;w++){ try{ await mp.install('emfs:'+WH[w]); }catch(e){ out('Could not install '+WH[w]+': '+String(e.message||e).split('\\n').pop()+'\\n','e'); } }
+      for(var q=0;q<PIP.length;q++){ try{ setSt('📦 Installing '+PIP[q]+' from PyPI…'); await mp.install(PIP[q]); out('📦 installed '+PIP[q]+'\\n','ok'); }catch(e){ out('Could not install '+PIP[q]+': '+String(e.message||e).split('\\n').filter(Boolean).pop()+'\\n','e'); } }
+      await py.loadPackagesFromImports(ALL,{messageCallback:msg}); }
+    /* charts: plt.show() draws the picture right in the output */
+    window.__img=function(src){ var im=document.createElement('img'); im.src=src; im.style.cssText='max-width:100%;background:#fff;border-radius:8px;margin:6px 0;display:block'; document.getElementById('out').appendChild(im); window.scrollTo(0,document.body.scrollHeight); };
+    var MPL=/matplotlib|pyplot|seaborn/.test(ALL);
+    if(MPL) py.runPython("import matplotlib, warnings\\nmatplotlib.use('Agg')\\nwarnings.filterwarnings('ignore', category=matplotlib.MatplotlibDeprecationWarning)\\nimport matplotlib.pyplot as _plt, io as _io, base64 as _b64, js as _js\\ndef _rr_show(*a, **k):\\n    for _n in _plt.get_fignums():\\n        _fig = _plt.figure(_n)\\n        _buf = _io.BytesIO()\\n        _fig.savefig(_buf, format='png', dpi=100, bbox_inches='tight')\\n        _js.__img('data:image/png;base64,' + _b64.b64encode(_buf.getvalue()).decode())\\n    _plt.close('all')\\n_plt.show = _rr_show");
+    setSt('🐍 Python · running'); await py.runPythonAsync(CODE); if(MPL) py.runPython("_rr_show()"); ${done}
   }catch(e){ var m=String(e&&e.message||e); var lines=m.trim().split('\\n'); var keep=lines.filter(function(l){ return !/^\\s*File "\\/lib\\/python|_pyodide|pyodide\\/|^\\s+\\^+$/.test(l); }); out(keep.join('\\n')+'\\n','e'); setSt('🐍 Python · error'); } })();<\/script>`; break;
       case 'c': case 'cpp': run=`<script src="${LIB}lang/jscpp.js"><\/script><script>(function(){ setSt('${lg.ic} ${lg.name} · running');
   try{ var code=${C}.replace(/"(?:[^"\\\\\\n]|\\\\.)*"/g,function(m){ return m.replace(/, /g,',\\u00a0'); }); var r=JSCPP.run(code,'',{stdio:{drain:function(){ var x=prompt('Your program is waiting for input:'); if(x==null) x=''; return x+'\\n'; },write:function(s){ out(String(s).replace(/\\u00a0/g,' ')); }},unsigned_overflow:'warn'});
