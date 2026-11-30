@@ -290,7 +290,99 @@ addEventListener('keyup', e => keys[e.key] = false);`],
 loop();`],
       ['Add danger','Blocks fall from the top. If one touches the player, the game is over. The finished game has all of this plus a score.','']],
       done:'dodge'}];
-  const BUILD_IDEAS=['📻 FM radio','🚗 Robot car','🌡️ Weather station','💡 Night light that turns on in the dark','🔔 Buzzer reaction game','☀️ Solar oven','🧲 Electromagnet','🎹 Banana piano'];
+  const BUILD_IDEAS=['📻 FM radio','📡 Walkie-talkie','🚗 Robot car','🌡️ Weather station','💡 Night light that turns on in the dark','🔔 Buzzer reaction game','☀️ Solar oven','🧲 Electromagnet','🎹 Banana piano'];
+  const WT=`<div class="card"><h3>📡 Build a walkie-talkie (text messages)</h3>
+    <p class="note">Two ESP32 boards send messages to each other by radio, with no internet and no wiring. ESP32 boards have a Wi-Fi radio built in, and a feature called <b>ESP-NOW</b> lets them talk straight to each other, up to about 100–200 m.</p>
+    <div class="safe">✅ <b>Safe and legal:</b> it uses the same license-free radio band as Wi-Fi and only USB power. Nothing to solder if you get boards with the pins already on.</div>
+    <h4>You need (about $10–15)</h4>
+    <p class="note">2 × <b>ESP32 development board</b> (a 2-pack, look for "pre-soldered" or "headers soldered"), 2 × <b>USB cable</b> that fits the boards (usually micro-USB or USB-C, and it must be a <i>data</i> cable, not charge-only), and a computer with the free <b>Arduino IDE</b>. Two computers are easiest for chatting, but one works too (plug the second board into a phone charger and use its button).</p>
+    <h4>Set up the Arduino IDE (once)</h4>
+    <ol class="steps"><li>Open <b>File → Preferences</b>. In <i>Additional boards manager URLs</i> paste: <code>https://espressif.github.io/arduino-esp32/package_esp32_index.json</code></li>
+      <li>Open <b>Tools → Board → Boards Manager</b>, search <b>esp32</b>, and install <b>esp32 by Espressif Systems</b>.</li>
+      <li>Plug in a board. Pick <b>Tools → Board → esp32 → ESP32 Dev Module</b> and <b>Tools → Port</b> (the new one that appeared).</li></ol>
+    <h4>Upload the code</h4>
+    <ol class="steps"><li>Paste this code. Change <code>myName</code> to your name.</li></ol>
+    <pre class="ex">#include &lt;WiFi.h&gt;
+#include &lt;esp_now.h&gt;
+
+// ---- change this on each board ----
+const char *myName = &quot;Sam&quot;;
+
+const int BUTTON = 0;   // the BOOT button on the board
+const int LED = 2;      // the blue light on most ESP32 boards
+uint8_t everyone[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};  // send to all boards nearby
+
+char inbox[251];
+volatile bool gotOne = false;
+
+// This runs by itself whenever a message arrives.
+#if ESP_ARDUINO_VERSION_MAJOR &gt;= 3
+void gotMessage(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
+#else
+void gotMessage(const uint8_t *mac, const uint8_t *data, int len) {
+#endif
+  int n = len &lt; 250 ? len : 250;
+  memcpy(inbox, data, n);
+  inbox[n] = 0;
+  gotOne = true;            // loop() prints it and blinks the light
+}
+
+void sendText(const char *msg) {
+  char out[250];
+  snprintf(out, sizeof(out), &quot;%s: %s&quot;, myName, msg);
+  esp_now_send(everyone, (uint8_t *)out, strlen(out));
+  Serial.print(&quot;you: &quot;);
+  Serial.println(msg);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(BUTTON, INPUT_PULLUP);
+  pinMode(LED, OUTPUT);
+  WiFi.mode(WIFI_STA);                 // turn on the radio (no internet needed)
+  if (esp_now_init() != ESP_OK) {
+    Serial.println(&quot;The radio did not start. Press the board&#x27;s reset button.&quot;);
+    return;
+  }
+  esp_now_register_recv_cb(gotMessage);
+  esp_now_peer_info_t peer = {};
+  memcpy(peer.peer_addr, everyone, 6);
+  peer.channel = 0;
+  peer.encrypt = false;
+  esp_now_add_peer(&amp;peer);
+  Serial.println(&quot;Walkie-talkie ready! Type a message and press Enter.&quot;);
+}
+
+void loop() {
+  // 1. messages you type in the Serial Monitor
+  if (Serial.available()) {
+    String line = Serial.readStringUntil(&#x27;\\n&#x27;);
+    line.trim();
+    if (line.length() &gt; 0) sendText(line.c_str());
+  }
+  // 2. the BOOT button sends a quick hello
+  if (digitalRead(BUTTON) == LOW) {
+    sendText(&quot;Hi! (button)&quot;);
+    delay(400);
+  }
+  // 3. show messages that arrived
+  if (gotOne) {
+    gotOne = false;
+    Serial.print(&quot;&gt;&gt; &quot;);
+    Serial.println(inbox);
+    digitalWrite(LED, HIGH);
+    delay(200);
+    digitalWrite(LED, LOW);
+  }
+}</pre>
+    <ol class="steps" start="2"><li>Press <b>Upload</b>. If it gets stuck on "Connecting…", hold the board's <b>BOOT</b> button until it starts.</li>
+      <li>Do the same on the second board, with a different name.</li>
+      <li>Open <b>Tools → Serial Monitor</b>, set it to <b>115200 baud</b> and "Newline". Type a message and press Enter. It shows up on the other board's Serial Monitor, and the other board's blue light blinks!</li>
+      <li>Press the <b>BOOT</b> button to send a quick hello.</li></ol>
+    <h4>Level up</h4>
+    <p class="note">Add a buzzer that beeps when a message arrives, a tiny OLED screen to show messages without a computer, or secret codes for "come here" and "I'm home". Ask 🛠️ Build Buddy or 🤖 Code Buddy for help with the code.</p>
+    <p class="note"><b>If it doesn't work:</b> try a different USB cable (charge-only cables don't work), make sure both boards have the code, keep them in the same room for the first test, and press each board's <b>EN/RST</b> button to restart it.</p>
+    <p class="note"><b>Cheaper or different parts?</b> Two Arduinos with <b>nRF24L01</b> radios (about $1 each) also work, or <b>433 MHz</b> transmitter/receiver pairs for one-way messages. Ask Build Buddy: “walkie-talkie with nRF24L01 and Arduino”.</p></div>`;
   const FM=`<div class="card"><h3>📻 Build your own FM radio</h3>
     <div class="safe" style="background:#14532d33;border-color:#22c55e">🔌 <b>No radio module yet?</b> Build it virtually first in the <a href="?lab=fm" style="color:#86efac;font-weight:800">Arduino Lab</a>: wire it up, upload this exact code, and listen to real stations near you.</div>
     <p class="note">Two ways to do it. <b>Way 1</b> is a classic solder-it-yourself kit. <b>Way 2</b> uses an Arduino, so you also write the code that tunes it. Both only use batteries or USB, so they're safe for beginners.</p>
@@ -387,11 +479,11 @@ void loop() {
     <p class="note"><b>If it doesn't work:</b> if the Serial Monitor says <i>Can't find the radio module</i>, the wiring is wrong or loose. Double-check SDA and SCL (swapping them is the #1 mistake), stretch the antenna out straight near a window, and try a station you know is strong. Very quiet sound is normal on some modules; use powered speakers.</p>
     <p class="note">This is a radio <b>receiver</b>, so it's legal everywhere. Building something that <i>sends</i> radio signals needs special rules, so we stick to receivers.</p></div>`;
   let BB=(()=>{ try{ return JSON.parse(sessionStorage.getItem('rrBuild')||'[]'); }catch(e){ return []; } })(), bbBusy=false;
-  function learn(sub){ if(sub==='lab') return show('ard'); if(sub==='fm'){ $('main').innerHTML=`<button class="btn g" id="lBack">← All lessons</button>`+FM; $('lBack').onclick=()=>learn(); return; }
+  function learn(sub){ if(sub==='lab') return show('ard'); if(sub==='wt'){ $('main').innerHTML=`<button class="btn g" id="lBack">← All lessons</button>`+WT; $('lBack').onclick=()=>learn(); return; } if(sub==='fm'){ $('main').innerHTML=`<button class="btn g" id="lBack">← All lessons</button>`+FM; $('lBack').onclick=()=>learn(); return; }
     const L=LESSONS.find(x=>x.id===sub);
     if(L){ $('main').innerHTML=`<button class="btn g" id="lBack">← All lessons</button><div class="card"><h3>${L.ic} ${L.t}</h3><p class="note">${L.d}</p>`+L.steps.map((s,i)=>`<div class="step"><div class="sn">${i+1}</div><div><b>${s[0]}</b><p class="note">${s[1]}</p>${s[2]?`<pre class="ex">${esc(s[2])}</pre>`:''}</div></div>`).join('')+`<div class="row" style="margin-top:10px"><button class="btn" id="lOpen">🚀 Open the finished game in the editor</button><span class="note">Then press ▶ Run and change things to make it yours.</span></div></div>`;
       $('lBack').onclick=()=>learn(); $('lOpen').onclick=()=>{ if(!confirm('Replace your code with the finished lesson game?')) return; UNDO.push(JSON.parse(JSON.stringify(cur))); cur=JSON.parse(JSON.stringify(T[L.done])); save(); show('make'); }; return; }
-    $('main').innerHTML=`<div class="card"><h3>🪜 Step-by-step lessons</h3><div class="lgrid">${LESSONS.map(l=>`<button class="lc" data-l="${l.id}"><span>${l.ic}</span><b>${l.t}</b><small>${l.d}</small></button>`).join('')}<button class="lc" data-l="fm"><span>📻</span><b>Build a real FM radio</b><small>Solder a kit, or wire an Arduino and code the tuner yourself.</small></button><button class="lc" data-l="lab"><span>🔌</span><b>Virtual FM radio (Arduino Lab)</b><small>No parts needed: wire a virtual Arduino, upload the code, hear real stations.</small></button></div></div>
+    $('main').innerHTML=`<div class="card"><h3>🪜 Step-by-step lessons</h3><div class="lgrid">${LESSONS.map(l=>`<button class="lc" data-l="${l.id}"><span>${l.ic}</span><b>${l.t}</b><small>${l.d}</small></button>`).join('')}<button class="lc" data-l="fm"><span>📻</span><b>Build a real FM radio</b><small>Solder a kit, or wire an Arduino and code the tuner yourself.</small></button><button class="lc" data-l="wt"><span>📡</span><b>Build a walkie-talkie</b><small>Two ESP32 boards send messages by radio. No wiring, about $10–15.</small></button><button class="lc" data-l="lab"><span>🔌</span><b>Virtual FM radio (Arduino Lab)</b><small>No parts needed: wire a virtual Arduino, upload the code, hear real stations.</small></button></div></div>
       <div class="card bud"><h3>🛠️ Build Buddy <span class="note" style="font-weight:600">· step-by-step guides for building anything</span></h3>
         <p class="note">Ask how to build a real thing: electronics, robots, science projects, crafts, 3D printing. You'll get a parts list, safety tips, numbered steps and code.</p>
         <div class="row" style="gap:6px;margin-top:8px">${BUILD_IDEAS.map(x=>`<button class="btn g bq" data-bi="${esc(x)}">${esc(x)}</button>`).join('')}</div>
@@ -405,7 +497,7 @@ void loop() {
     const ask=async q=>{ if(bbBusy||!q) return; BB.push({role:'user',content:q}); bbBusy=true; draw();
       let r=null; try{ r=await fetch(SRV+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'code',task:'build',ask:q,history:BB.slice(-5,-1).map(m=>({role:m.role,content:m.content.slice(0,3000)}))})}).then(x=>x.json()); }catch(e){}
       bbBusy=false; BB.push({role:'assistant',content:r&&r.reply?r.reply:'😕 '+((r&&r.err)||'Build Buddy could not be reached. Try again.')}); try{ sessionStorage.setItem('rrBuild',JSON.stringify(BB.slice(-10))); }catch(e){} draw(); };
-    document.querySelectorAll('[data-bi]').forEach(b=>b.onclick=()=>{ const v=b.dataset.bi; if(v==='📻 FM radio') return learn('fm'); ask('How do I build a '+v.replace(/^\S+\s/,'').toLowerCase()+'?'); });
+    document.querySelectorAll('[data-bi]').forEach(b=>b.onclick=()=>{ const v=b.dataset.bi; if(v==='📻 FM radio') return learn('fm'); if(v==='📡 Walkie-talkie') return learn('wt'); ask('How do I build a '+v.replace(/^\S+\s/,'').toLowerCase()+'?'); });
     $('bbGo').onclick=()=>{ const v=$('bbAsk').value.trim(); $('bbAsk').value=''; ask(v); };
     $('bbAsk').onkeydown=e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); $('bbGo').click(); } };
     $('bbMake').onclick=()=>{ let v=$('bbAsk').value.trim(); if(!v) v=prompt('What should Rival AI Code build for you? (a website, a game, an app, or a program in Python, C++, Lua…)'); if(!v||!v.trim()) return; try{ localStorage.setItem('rrPCtask',JSON.stringify({ask:v.trim(),ts:Date.now()})); }catch(e){} location.href='rivalpc'; };
