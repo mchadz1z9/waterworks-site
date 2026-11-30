@@ -35,6 +35,10 @@ input,select,textarea{border:1px solid var(--line);background:#0a1019;color:var(
 #player iframe{flex:1;width:100%;border:0;background:#fff}
 pre.ex{background:#0a1019;border:1px solid var(--line);border-radius:10px;padding:10px;overflow:auto;font:12.5px/1.5 ui-monospace,monospace;color:#e2e8f0}
 #btnKeys,#rrEmoB,#rrPhotoB,#rrGC,#rrTourBtn{display:none!important}
+.step{display:flex;gap:12px;margin:12px 0}.sn{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--acc);font:900 15px system-ui;color:#fff}
+.lgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}.lc{display:flex;flex-direction:column;gap:4px;text-align:left;border:1px solid var(--line);background:var(--p2);color:var(--tx);border-radius:14px;padding:14px;font-family:inherit}.lc span{font-size:30px}.lc b{font-size:16px}.lc small{color:var(--mut)}.lc:hover{border-color:#a78bfa;transform:translateY(-2px)}
+.safe{background:#7c2d1222;border:1px solid #f97316;border-radius:12px;padding:10px 12px;margin:10px 0;font-size:14px;line-height:1.5}
+ol.steps{line-height:1.6;font-size:14px;padding-left:22px}ol.steps li{margin:6px 0}h4{margin:16px 0 6px}.mh{display:block;font-size:15px;margin-top:6px;color:#c4b5fd}
 </style>
 </head>
 <body>
@@ -117,6 +121,9 @@ const timer = setInterval(() => {
   if (time <= 0) { clearInterval(timer); alert('Time is up! You scored ' + score); }
 }, 1000);
 move();`},
+    three:{title:'Orb Roller 3D',emoji:'🧊',html:"<div id=\"hud\">\u2b50 0</div>\n<div id=\"help\">WASD or arrow keys to roll \u00b7 collect the glowing orbs!</div>\n<div id=\"msg\"><b></b><button id=\"again\">Play again</button></div>\n<div id=\"pad\"><button data-k=\"arrowup\">\u25b2</button><button data-k=\"arrowleft\">\u25c0</button><button data-k=\"arrowdown\">\u25bc</button><button data-k=\"arrowright\">\u25b6</button></div>",
+      css:"body{margin:0;overflow:hidden;background:#0b1026;font-family:system-ui,sans-serif;color:#fff}\n#hud{position:fixed;top:12px;left:14px;font:800 24px system-ui;text-shadow:0 0 12px #22d3ee}\n#help{position:fixed;bottom:12px;left:0;right:0;text-align:center;opacity:.7;font-size:14px}\n#msg{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0008;font-size:30px}\n#msg button{font:800 18px system-ui;padding:12px 22px;border:0;border-radius:12px;background:#f472b6;color:#fff;cursor:pointer}\n#pad{position:fixed;right:14px;bottom:40px;display:none;grid-template-columns:repeat(3,56px);gap:6px}\n#pad button{height:56px;border:0;border-radius:12px;background:#ffffff22;color:#fff;font-size:22px;touch-action:none}\n#pad button:first-child{grid-column:2}\n@media (pointer:coarse){#pad{display:grid}}",
+      js:"import * as THREE from 'three';\n\n// ----- renderer, scene and camera -----\nconst renderer = new THREE.WebGLRenderer({ antialias: true });\nrenderer.setPixelRatio(Math.min(devicePixelRatio, 2));\nrenderer.setSize(innerWidth, innerHeight);\nrenderer.shadowMap.enabled = true;\ndocument.body.appendChild(renderer.domElement);\n\nconst scene = new THREE.Scene();\nscene.background = new THREE.Color(0x0b1026);\nscene.fog = new THREE.Fog(0x0b1026, 20, 60);\n\nconst camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 200);\ncamera.position.set(0, 12, 14);\naddEventListener('resize', () => {\n  camera.aspect = innerWidth / innerHeight;\n  camera.updateProjectionMatrix();\n  renderer.setSize(innerWidth, innerHeight);\n});\n\n// ----- lights -----\nscene.add(new THREE.HemisphereLight(0x8fb3ff, 0x202040, 0.9));\nconst sun = new THREE.DirectionalLight(0xffffff, 1.8);\nsun.position.set(10, 20, 8);\nsun.castShadow = true;\nsun.shadow.mapSize.set(1024, 1024);\nsun.shadow.camera.left = sun.shadow.camera.bottom = -25;\nsun.shadow.camera.right = sun.shadow.camera.top = 25;\nscene.add(sun);\n\n// ----- the floor -----\nconst SIZE = 40;\nconst floor = new THREE.Mesh(\n  new THREE.BoxGeometry(SIZE, 1, SIZE),\n  new THREE.MeshStandardMaterial({ color: 0x1e293b })\n);\nfloor.position.y = -0.5;\nfloor.receiveShadow = true;\nscene.add(floor);\nconst grid = new THREE.GridHelper(SIZE, 20, 0x22d3ee, 0x334155);\ngrid.position.y = 0.01;\nscene.add(grid);\n\n// ----- the player (a rolling ball) -----\nconst player = new THREE.Mesh(\n  new THREE.SphereGeometry(0.8, 32, 16),\n  new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0x6b1340 })\n);\nplayer.position.y = 0.8;\nplayer.castShadow = true;\nscene.add(player);\nconst vel = new THREE.Vector3();\n\n// ----- glowing orbs to collect -----\nconst orbs = [];\nconst orbGeo = new THREE.IcosahedronGeometry(0.5, 1);\nconst orbMat = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xfacc15, emissiveIntensity: 0.8 });\nfunction addOrb() {\n  const orb = new THREE.Mesh(orbGeo, orbMat);\n  orb.position.set((Math.random() - 0.5) * (SIZE - 4), 0.9, (Math.random() - 0.5) * (SIZE - 4));\n  orb.castShadow = true;\n  scene.add(orb);\n  orbs.push(orb);\n}\nfor (let i = 0; i < 12; i++) addOrb();\n\n// ----- controls (keyboard + touch buttons) -----\nconst keys = {};\naddEventListener('keydown', e => keys[e.key.toLowerCase()] = true);\naddEventListener('keyup', e => keys[e.key.toLowerCase()] = false);\ndocument.querySelectorAll('[data-k]').forEach(b => {\n  const k = b.dataset.k;\n  b.addEventListener('pointerdown', e => { e.preventDefault(); keys[k] = true; });\n  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => keys[k] = false));\n});\n\n// ----- game state -----\nlet score = 0, time = 45, playing = true;\nconst hud = document.getElementById('hud'), msg = document.getElementById('msg');\ndocument.getElementById('again').onclick = () => {\n  score = 0; time = 45; playing = true;\n  msg.style.display = 'none';\n  player.position.set(0, 0.8, 0);\n  vel.set(0, 0, 0);\n};\n\n// ----- game loop (runs about 60 times a second) -----\nconst clock = new THREE.Clock();\nconst camWant = new THREE.Vector3();\nfunction loop() {\n  const dt = Math.min(clock.getDelta(), 0.05);\n  if (playing) {\n    const ax = (keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0);\n    const az = (keys['s'] || keys['arrowdown'] ? 1 : 0) - (keys['w'] || keys['arrowup'] ? 1 : 0);\n    vel.x += ax * 30 * dt;\n    vel.z += az * 30 * dt;\n    vel.multiplyScalar(1 - 2 * dt); // friction\n    player.position.addScaledVector(vel, dt);\n    const lim = SIZE / 2 - 0.8;\n    player.position.x = THREE.MathUtils.clamp(player.position.x, -lim, lim);\n    player.position.z = THREE.MathUtils.clamp(player.position.z, -lim, lim);\n    player.rotation.x += vel.z * dt / 0.8; // roll\n    player.rotation.z -= vel.x * dt / 0.8;\n    time -= dt;\n    if (time <= 0) {\n      time = 0; playing = false;\n      msg.querySelector('b').textContent = 'Time! You got ' + score + ' orbs';\n      msg.style.display = 'flex';\n    }\n  }\n  for (let i = orbs.length - 1; i >= 0; i--) {\n    const o = orbs[i];\n    o.rotation.y += dt * 2;\n    o.position.y = 0.9 + Math.sin(clock.elapsedTime * 3 + i) * 0.2;\n    if (playing && o.position.distanceTo(player.position) < 1.3) {\n      scene.remove(o);\n      orbs.splice(i, 1);\n      score++;\n      addOrb();\n    }\n  }\n  hud.textContent = '\u2b50 ' + score + '   \u23f1\ufe0f ' + Math.ceil(time);\n  // smooth chase camera\n  camWant.set(player.position.x, 12, player.position.z + 14);\n  camera.position.lerp(camWant, 1 - Math.pow(0.001, dt));\n  camera.lookAt(player.position);\n  renderer.render(scene, camera);\n  requestAnimationFrame(loop);\n}\nloop();\n"},
     blank:{title:'',emoji:'🎮',html:'<h1>My game</h1>\n',css:'body{font-family:sans-serif}\n',js:'// Your code here\n'}
   };
   /* ---------- the sandboxed runner: player code never touches this site (no cookies, no saved data, no internet) ---------- */
@@ -124,9 +131,13 @@ move();`},
     ['log','warn','error','info'].forEach(k=>{ const o=console[k]; console[k]=function(){ send(k,arguments); o&&o.apply(console,arguments); }; });
     addEventListener('error',e=>send('error',[e.message+(e.lineno>window.__OFF?' (game.js line '+(e.lineno-window.__OFF)+')':'')]));
     try{ const mem={}; Object.defineProperty(window,'localStorage',{value:{getItem:k=>k in mem?mem[k]:null,setItem:(k,v)=>{mem[k]=String(v)},removeItem:k=>{delete mem[k]},clear:()=>{for(const k in mem)delete mem[k]}}}); }catch(e){} })();`;
-  const CSP="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:";
-  const build=g=>{ const pre=`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width,initial-scale=1"><script>${bridge}<\/script><style>${String(g.css||'').replace(/<\/style/gi,'<\\/style')}</style></head><body>${g.html||''}<script>`;
-    return pre.replace('<script>(function(){','<script>window.__OFF='+(pre.split('\n').length-1)+';(function(){')+`${String(g.js||'').replace(/<\/script/gi,'<\\/script')}\n<\/script></body></html>`; };
+  /* three.js is the only outside file a game may load (from this site's /lib, which sends CORS headers so the sandbox can import it) */
+  const LIB=location.origin+'/lib/', CSP=`default-src 'none'; script-src 'unsafe-inline' ${LIB}; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:`;
+  const is3d=js=>/\bimport\b[^;\n]*['"]three['"]|\bTHREE\./.test(js||'');
+  const build=g=>{ const m=is3d(g.js), imp=m?`<script type="importmap">{"imports":{"three":"${LIB}three.module.min.js"}}<\/script>`:''; let js=String(g.js||'');
+    if(m&&!/\bimport\b[^;\n]*['"]three['"]/.test(js)) js="import * as THREE from 'three'; "+js;
+    const pre=`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width,initial-scale=1">${imp}<script>${bridge}<\/script><style>${String(g.css||'').replace(/<\/style/gi,'<\\/style')}</style></head><body>${g.html||''}<script${m?' type="module"':''}>`;
+    return pre.replace('<script>(function(){','<script>window.__OFF='+(pre.split('\n').length-1)+';(function(){')+`${js.replace(/<\/script/gi,'<\\/script')}\n<\/script></body></html>`; };
   /* ---------- views ---------- */
   let view='make', cur=LS.get('rrCodeDraft',null)||Object.assign({},T.dodge), ftab='js';
   const save=()=>LS.set('rrCodeDraft',cur);
@@ -134,11 +145,11 @@ move();`},
   function show(v){ view=v; document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===v)); ({make,play,mine,learn})[v](); }
   function make(){ $('main').innerHTML=`<div class="ed"><div>
       <div class="row" style="margin-bottom:8px"><div class="ftabs"><button data-f="html">index.html</button><button data-f="css">style.css</button><button data-f="js">game.js</button></div><div style="flex:1"></div>
-        <select id="tpl" title="Start from a template"><option value="">📄 Start from…</option><option value="dodge">🟥 Dodge game (canvas)</option><option value="click">🎯 Clicker game</option><option value="blank">⬜ Blank page</option></select></div>
+        <select id="tpl" title="Start from a template"><option value="">📄 Start from…</option><option value="three">🧊 3D game (three.js)</option><option value="dodge">🟥 Dodge game (canvas)</option><option value="click">🎯 Clicker game</option><option value="blank">⬜ Blank page</option></select></div>
       <div class="code"><div class="gut" id="gut"></div><textarea id="ta" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
       <div class="note" id="size" style="margin-top:6px"></div>
       <div class="card bud" style="margin-top:12px"><h3>🤖 Code Buddy <span class="note" style="font-weight:600">· your AI coding helper</span></h3>
-        <div class="row" style="gap:6px"><button class="btn g bq" data-task="fix">🐞 Fix my errors</button><button class="btn g bq" data-task="explain">💡 Explain my code</button><button class="btn g bq" data-task="polish">✨ Make it look cooler</button><button class="btn g bq" data-task="idea">🧠 Ideas to add</button><button class="btn g bq" data-task="make">🎮 Make me a game</button></div>
+        <div class="row" style="gap:6px"><button class="btn g bq" data-task="fix">🐞 Fix my errors</button><button class="btn g bq" data-task="explain">💡 Explain my code</button><button class="btn g bq" data-task="polish">✨ Make it look cooler</button><button class="btn g bq" data-task="idea">🧠 Ideas to add</button><button class="btn g bq" data-task="make">🎮 Make me a game</button><button class="btn g bq" data-task="make3d">🧊 Make me a 3D game</button><button class="btn g bq" data-task="steps">🪜 Teach me step by step</button></div>
         <div id="bLog" class="blog"></div>
         <div class="row" style="margin-top:8px;flex-wrap:nowrap"><textarea id="bAsk" rows="2" maxlength="1500" placeholder="Ask anything: “add a double jump”, “why doesn't my score go up?”, “make the player a rocket”…" style="flex:1;resize:vertical"></textarea><button class="btn" id="bGo">Ask</button></div>
         <div class="note" style="margin-top:6px">Code Buddy can make mistakes. Press ▶ Run to test what it changes, and ↩ Undo if you don't like it.</div></div></div>
@@ -177,13 +188,14 @@ move();`},
   let ERRS=[], BUD=(()=>{ try{ return JSON.parse(sessionStorage.getItem('rrBud')||'[]'); }catch(e){ return []; } })(), UNDO=[], busy=false;
   const budSave=()=>{ try{ sessionStorage.setItem('rrBud',JSON.stringify(BUD.slice(-12))); }catch(e){} };
   const parseFiles=t=>{ const out={}; const re=/```(html|css|js|javascript)\s*\n([\s\S]*?)```/gi; let m; while((m=re.exec(t))){ const k=m[1].toLowerCase()==='javascript'?'js':m[1].toLowerCase(); out[k]=m[2].replace(/\s+$/,'')+'\n'; } if(out.html) out.html=out.html.replace(/<\/?(html|head|body)[^>]*>/gi,'').replace(/<script\s+src=[^>]*><\/script>/gi,''); return out; };
-  const md=t=>esc(t).replace(/```(\w*)\n([\s\S]*?)```/g,(a,l,c)=>`<pre>${l?`<b style="color:#93c5fd">${l}</b>\n`:''}${c}</pre>`).replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>').replace(/<pre>([\s\S]*?)<\/pre>/g,(a,c)=>'<pre>'+c.replace(/<br>/g,'\n')+'</pre>');
+  const md=t=>esc(t).replace(/```(\w*)\n([\s\S]*?)```/g,(a,l,c)=>`<pre>${l?`<b style="color:#93c5fd">${l}</b>\n`:''}${c}</pre>`).replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/^#{1,4} (.+)$/gm,'<b class="mh">$1</b>').replace(/^\s*[-*] /gm,'• ').replace(/\n/g,'<br>').replace(/<pre>([\s\S]*?)<\/pre>/g,(a,c)=>'<pre>'+c.replace(/<br>/g,'\n')+'</pre>');
   function budDraw(){ const L=$('bLog'); if(!L) return; L.innerHTML=BUD.map((m,i)=>{ if(m.role==='user') return `<div class="bm u">${esc(m.show||m.content)}</div>`; const f=parseFiles(m.content), ks=Object.keys(f);
-      return `<div class="bm a">${md(m.content)}${ks.length?`<div class="acts"><button class="btn bq" data-use="${i}">✅ Use this code (${ks.map(k=>({html:'index.html',css:'style.css',js:'game.js'})[k]).join(', ')})</button>${UNDO.length?'<button class="btn g bq" data-undo="1">↩ Undo</button>':''}</div>`:''}</div>`; }).join('')+(busy?'<div class="bm a typing">🤖 Thinking</div>':'')||'<div class="note">Ask Code Buddy for help, or tap a button above. It can see your code and your errors.</div>'; L.scrollTop=L.scrollHeight; }
-  async function budAsk(task,ask){ if(busy) return; if(task==='make'&&!ask){ ask=prompt('What game should Code Buddy make? (for example: “a car that dodges cones”, “flappy rocket”, “click the moles”)'); if(!ask) return; }
+      return `<div class="bm a">${md(m.content)}${ks.length?`<div class="acts"><button class="btn bq" data-use="${i}">✅ Use this code (${ks.map(k=>({html:'index.html',css:'style.css',js:'game.js'})[k]).join(', ')})</button>${UNDO.length?'<button class="btn g bq" data-undo="1">↩ Undo</button>':''}</div>`:''}</div>`; }).join('')+(busy?'<div class="bm a typing">🤖 Thinking (big games can take about a minute)</div>':'')||'<div class="note">Ask Code Buddy for help, or tap a button above. It can see your code and your errors, and it can build whole 2D or 3D games.</div>'; L.scrollTop=L.scrollHeight; }
+  async function budAsk(task,ask){ if(busy) return; if((task==='make'||task==='make3d')&&!ask){ ask=prompt(task==='make3d'?'What 3D game should Code Buddy make? (for example: “a hoverboard race through neon rings”, “a dragon flying over islands”, “3D mini golf”)':'What game should Code Buddy make? (for example: “a car that dodges cones”, “flappy rocket”, “click the moles”)'); if(!ask) return; }
+    if(task==='steps'&&!ask){ ask=prompt('What do you want to learn to build, step by step? (for example: “a jumping game”, “a 3D maze”, “a high score list”)'); if(!ask) return; }
     if(task==='fix'&&!ERRS.length&&!ask){ ask='Nothing shows in the console, but please check my game for bugs and fix them.'; }
-    const show={fix:'🐞 Fix my errors',explain:'💡 Explain my code',polish:'✨ Make it look cooler',idea:'🧠 Ideas to add',make:'🎮 Make me a game: '+ask}[task]||ask; BUD.push({role:'user',content:ask||show,show}); busy=true; budDraw();
-    let r=null; try{ r=await fetch(SRV+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'code',task,ask:task==='make'||task==='help'?ask:ask&&ask!==show?ask:'',code:{html:cur.html,css:cur.css,js:cur.js},errors:ERRS.slice(-8),history:BUD.slice(-5,-1).map(m=>({role:m.role,content:m.content.slice(0,2500)}))})}).then(x=>x.json()); }catch(e){}
+    const show={fix:'🐞 Fix my errors',explain:'💡 Explain my code',polish:'✨ Make it look cooler',idea:'🧠 Ideas to add',make:'🎮 Make me a game: '+ask,make3d:'🧊 Make me a 3D game: '+ask,steps:'🪜 Teach me step by step: '+ask}[task]||ask; BUD.push({role:'user',content:ask||show,show}); busy=true; budDraw();
+    let r=null; try{ r=await fetch(SRV+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'code',task,ask:['make','make3d','steps','help'].includes(task)?ask:ask&&ask!==show?ask:'',code:{html:cur.html,css:cur.css,js:cur.js},errors:ERRS.slice(-8),history:BUD.slice(-5,-1).map(m=>({role:m.role,content:m.content.slice(0,2500)}))})}).then(x=>x.json()); }catch(e){}
     busy=false; BUD.push({role:'assistant',content:r&&r.reply?r.reply:'😕 '+((r&&r.err)||'Code Buddy could not be reached. Try again.')}); budSave(); budDraw(); }
   function buddy(){ budDraw(); document.querySelectorAll('.bq[data-task]').forEach(b=>b.onclick=()=>budAsk(b.dataset.task,''));
     $('bGo').onclick=()=>{ const v=$('bAsk').value.trim(); if(!v) return; $('bAsk').value=''; budAsk('help',v); };
@@ -203,20 +215,149 @@ move();`},
     for(const g of L) if(g.st==='ok'&&!paid.includes(g.id)){ paid.push(g.id); try{ window.RRCOIN&&RRCOIN.add(150,'Rival Code: game approved'); }catch(e){} } LS.set('rrCodePaid',paid);
     $('gal').innerHTML=L.length?L.map(g=>`<div class="gc" data-id="${esc(g.id)}"><div class="em">${esc(g.emoji||'🎮')}</div><b>${esc(g.title)}</b><span class="st st-${g.st}">${{wait:'⏳ Waiting for approval',ok:'✅ On the site',no:'❌ Not approved'}[g.st]||g.st}</span><small>▶ ${g.plays||0} · ❤️ ${g.likes||0}</small></div>`).join(''):'<span class="note">You haven\'t sent any games yet. Approved games earn you 🪙 150.</span>';
     $('gal').onclick=e=>{ const c=e.target.closest('[data-id]'); if(c) openById(c.dataset.id); }; }
-  function learn(){ $('main').innerHTML=`<div class="card"><h3>📘 How Rival Code works</h3><p class="note">Write a game with <b>HTML</b> (what's on the page), <b>CSS</b> (how it looks) and <b>JavaScript</b> (what it does). Press ▶ Run to test it. When it's ready, send it. The owner plays every game first, and approved games show up in 🎮 Play for everyone (and you get 🪙 150).</p>
-    <p class="note"><b>Rules:</b> keep it friendly for school, make it your own work, no scary or mean stuff. Games run in a safe box: they can't use the internet, see accounts or change the site. Pictures must be drawn with code, emoji, or a canvas.</p></div>
-    <div class="card"><h3>🧱 Handy code</h3><p class="note">Draw on a canvas:</p><pre class="ex">const ctx = document.getElementById('c').getContext('2d');
-ctx.fillStyle = 'red';
-ctx.fillRect(10, 10, 50, 50);   // x, y, width, height</pre>
-    <p class="note">Keyboard:</p><pre class="ex">addEventListener('keydown', e => {
-  if (e.key === 'ArrowUp') console.log('up!');
-});</pre>
-    <p class="note">Game loop (runs about 60 times a second):</p><pre class="ex">function loop() {
-  // move things, then draw them
+  /* ---------- Learn: step-by-step lessons + Build Buddy for real-world projects ---------- */
+  const LESSONS=[
+    {id:'3d',ic:'🧊',t:'Make your first 3D game',d:'Build a rolling-ball game with three.js, one step at a time.',steps:[
+      ['Turn on 3D','Every 3D game starts the same way: load three.js, make a <b>renderer</b> (it draws), a <b>scene</b> (the world) and a <b>camera</b> (your eyes).',`import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(0, 12, 14);`],
+      ['Add light','Without light everything is black. A <b>hemisphere light</b> lights everything softly, and a <b>directional light</b> works like the sun and makes shadows.',`scene.add(new THREE.HemisphereLight(0x8fb3ff, 0x202040, 0.9));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+sun.position.set(10, 20, 8);
+scene.add(sun);`],
+      ['Make things','A <b>mesh</b> is a shape (geometry) plus a look (material). Here is a floor and a ball.',`const floor = new THREE.Mesh(new THREE.BoxGeometry(40, 1, 40),
+  new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+floor.position.y = -0.5;
+scene.add(floor);
+const player = new THREE.Mesh(new THREE.SphereGeometry(0.8, 32, 16),
+  new THREE.MeshStandardMaterial({ color: 0xf472b6 }));
+player.position.y = 0.8;
+scene.add(player);`],
+      ['Read the keyboard','Keep a list of which keys are held down. The game loop checks it every frame.',`const keys = {};
+addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);`],
+      ['The game loop','This runs about 60 times a second: move the player, then draw. <b>dt</b> is the time since the last frame, so the game runs the same speed on every computer.',`const clock = new THREE.Clock();
+function loop() {
+  const dt = clock.getDelta();
+  if (keys['arrowleft'] || keys['a']) player.position.x -= 10 * dt;
+  if (keys['arrowright'] || keys['d']) player.position.x += 10 * dt;
+  if (keys['arrowup'] || keys['w']) player.position.z -= 10 * dt;
+  if (keys['arrowdown'] || keys['s']) player.position.z += 10 * dt;
+  camera.lookAt(player.position);
+  renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }
-loop();</pre>
-    <p class="note">Random number from 0 to 9: <code>Math.floor(Math.random() * 10)</code> · Show a message: <code>console.log('hi')</code></p></div>`; }
+loop();`],
+      ['Collect things','Check the distance between the player and each orb. If it\'s close, remove the orb and add a point.',`if (orb.position.distanceTo(player.position) < 1.3) {
+  scene.remove(orb);
+  score++;
+}`],
+      ['Make it awesome','The finished version adds shadows, fog, glowing orbs, a chase camera, a timer, a score and touch buttons. Open it, press ▶ Run, then ask Code Buddy to add your own ideas!','']],
+      done:'three'},
+    {id:'canvas',ic:'🟥',t:'Make a 2D game from zero',d:'Draw with a canvas, move with the keyboard, dodge falling blocks.',steps:[
+      ['Get a canvas','A <b>canvas</b> is a drawing board. Put one in index.html, then grab it in game.js.',`// index.html: <canvas id="c" width="480" height="360"></canvas>
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');`],
+      ['Draw a player','Coordinates start at the top left. x goes right, y goes down.',`let player = { x: 220, w: 40 };
+ctx.fillStyle = '#38bdf8';
+ctx.fillRect(player.x, 320, player.w, 20);`],
+      ['Move it','Keep track of held keys, then move the player every frame.',`const keys = {};
+addEventListener('keydown', e => keys[e.key] = true);
+addEventListener('keyup', e => keys[e.key] = false);`],
+      ['Loop and redraw','Clear the screen, move everything, draw everything, repeat.',`function loop() {
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (keys.ArrowLeft) player.x -= 6;
+  if (keys.ArrowRight) player.x += 6;
+  ctx.fillRect(player.x, 320, player.w, 20);
+  requestAnimationFrame(loop);
+}
+loop();`],
+      ['Add danger','Blocks fall from the top. If one touches the player, the game is over. The finished game has all of this plus a score.','']],
+      done:'dodge'}];
+  const BUILD_IDEAS=['📻 FM radio','🚗 Robot car','🌡️ Weather station','💡 Night light that turns on in the dark','🔔 Buzzer reaction game','☀️ Solar oven','🧲 Electromagnet','🎹 Banana piano'];
+  const FM=`<div class="card"><h3>📻 Build your own FM radio</h3>
+    <p class="note">Two ways to do it. <b>Way 1</b> is a classic solder-it-yourself kit. <b>Way 2</b> uses an Arduino, so you also write the code that tunes it. Both only use batteries or USB, so they're safe for beginners.</p>
+    <div class="safe">⚠️ <b>Safety:</b> soldering irons get hotter than an oven (about 350°C). Solder with an adult, wear safety glasses, open a window, and always put the iron back in its stand. Wash your hands after. Never connect anything to a wall socket.</div>
+    <h4>Way 1 · FM radio kit (easiest, about 1–2 hours)</h4>
+    <p class="note"><b>You need:</b> a beginner "FM radio DIY kit" (about $5–15, look for one that comes with all parts and a speaker), a soldering iron with a stand, lead-free solder, a pair of small wire cutters, AA or AAA batteries, and an adult helper.</p>
+    <ol class="steps"><li><b>Check the parts.</b> Lay everything out and tick it off the kit's list. Resistors have colored stripes; the kit sheet tells you which is which.</li>
+      <li><b>Start with the flattest parts.</b> Push the resistors through their holes on the board (the printed label shows where), bend the legs a little so they stay, and flip the board over.</li>
+      <li><b>Solder each leg.</b> Touch the iron to the leg <i>and</i> the copper ring at the same time for 2 seconds, then feed in a little solder. A good joint is shiny and shaped like a tiny volcano. Snip the extra leg off.</li>
+      <li><b>Watch the direction.</b> Some parts only work one way round: the radio chip (match its notch to the drawing), electrolytic capacitors (the stripe side is minus), and LEDs (the long leg is plus).</li>
+      <li><b>Add the bigger parts</b> last: the volume knob, the buttons, the battery holder, the speaker wires and the antenna wire.</li>
+      <li><b>Test it.</b> Put the batteries in and turn it on. Press the scan button and stretch the antenna wire out. You should hear a station!</li></ol>
+    <p class="note"><b>If it doesn't work:</b> check every joint with a light (look for blobs touching each other or dull, cracked joints), make sure the chip and capacitors face the right way, and try fresh batteries.</p>
+    <h4>Way 2 · Arduino FM radio you program yourself (about 1 hour, no soldering if your module has pins)</h4>
+    <p class="note"><b>You need:</b> an Arduino Uno or Nano (about $10–25), a <b>TEA5767 FM radio module</b> with a headphone jack (about $5), 4–6 jumper wires, a breadboard, 2 push buttons, a 75 cm piece of wire for the antenna, headphones or small powered speakers, and a USB cable. Get the free <b>Arduino IDE</b> app on a computer.</p>
+    <ol class="steps"><li><b>Wire the module to the Arduino:</b> module <b>+5V → 5V</b>, <b>GND → GND</b>, <b>SDA → A4</b>, <b>SCL → A5</b>. (On an Arduino Mega it's SDA 20 and SCL 21.)</li>
+      <li><b>Add the antenna:</b> push the 75 cm wire into the module's ANT hole. 75 cm is a quarter of the length of an FM radio wave, so it catches the signal best.</li>
+      <li><b>Add two buttons for tuning:</b> one button between pin <b>2</b> and GND (tune down), one between pin <b>3</b> and GND (tune up).</li>
+      <li><b>Plug in headphones</b> or powered speakers to the module's jack.</li>
+      <li><b>Copy this code</b> into the Arduino IDE, change <code>freq</code> to a station near you (like 101.1), pick your board under Tools, and press Upload:</li></ol>
+    <pre class="ex">#include &lt;Wire.h&gt;
+
+float freq = 101.1;          // the station, in MHz (87.5 to 108.0)
+const int DOWN = 2, UP = 3;  // tuning buttons
+
+// Tell the TEA5767 chip which station to play.
+// It wants a number called the "PLL" plus some settings, sent as 5 bytes.
+void tune(float f) {
+  unsigned int pll = 4 * (f * 1000000 + 225000) / 32768;
+  Wire.beginTransmission(0x60);   // the module's address
+  Wire.write(pll >> 8);           // first half of the PLL
+  Wire.write(pll &amp; 0xFF);         // second half
+  Wire.write(0xB0);               // settings: high-side, stereo
+  Wire.write(0x10);               // 32.768 kHz crystal
+  Wire.write(0x00);
+  Wire.endTransmission();
+  Serial.print("Tuned to ");
+  Serial.print(f, 1);
+  Serial.println(" MHz");
+}
+
+void setup() {
+  Serial.begin(9600);
+  Wire.begin();
+  pinMode(DOWN, INPUT_PULLUP);
+  pinMode(UP, INPUT_PULLUP);
+  tune(freq);
+}
+
+void loop() {
+  if (digitalRead(UP) == LOW)   { freq += 0.1; if (freq &gt; 108.0) freq = 87.5; tune(freq); delay(200); }
+  if (digitalRead(DOWN) == LOW) { freq -= 0.1; if (freq &lt; 87.5) freq = 108.0; tune(freq); delay(200); }
+}</pre>
+    <ol class="steps" start="6"><li><b>Listen!</b> Open Tools → Serial Monitor to see the station number, and press the buttons to change stations.</li>
+      <li><b>Level up:</b> add a small OLED screen to show the station, save your favorite stations, or 3D-print a case.</li></ol>
+    <p class="note"><b>If it doesn't work:</b> double-check SDA and SCL (swapping them is the #1 mistake), stretch the antenna out straight near a window, and try a station you know is strong. Very quiet sound is normal on some modules; use powered speakers.</p>
+    <p class="note">This is a radio <b>receiver</b>, so it's legal everywhere. Building something that <i>sends</i> radio signals needs special rules, so we stick to receivers.</p></div>`;
+  let BB=(()=>{ try{ return JSON.parse(sessionStorage.getItem('rrBuild')||'[]'); }catch(e){ return []; } })(), bbBusy=false;
+  function learn(sub){ if(sub==='fm'){ $('main').innerHTML=`<button class="btn g" id="lBack">← All lessons</button>`+FM; $('lBack').onclick=()=>learn(); return; }
+    const L=LESSONS.find(x=>x.id===sub);
+    if(L){ $('main').innerHTML=`<button class="btn g" id="lBack">← All lessons</button><div class="card"><h3>${L.ic} ${L.t}</h3><p class="note">${L.d}</p>`+L.steps.map((s,i)=>`<div class="step"><div class="sn">${i+1}</div><div><b>${s[0]}</b><p class="note">${s[1]}</p>${s[2]?`<pre class="ex">${esc(s[2])}</pre>`:''}</div></div>`).join('')+`<div class="row" style="margin-top:10px"><button class="btn" id="lOpen">🚀 Open the finished game in the editor</button><span class="note">Then press ▶ Run and change things to make it yours.</span></div></div>`;
+      $('lBack').onclick=()=>learn(); $('lOpen').onclick=()=>{ if(!confirm('Replace your code with the finished lesson game?')) return; UNDO.push(JSON.parse(JSON.stringify(cur))); cur=JSON.parse(JSON.stringify(T[L.done])); save(); show('make'); }; return; }
+    $('main').innerHTML=`<div class="card"><h3>🪜 Step-by-step lessons</h3><div class="lgrid">${LESSONS.map(l=>`<button class="lc" data-l="${l.id}"><span>${l.ic}</span><b>${l.t}</b><small>${l.d}</small></button>`).join('')}<button class="lc" data-l="fm"><span>📻</span><b>Build a real FM radio</b><small>Solder a kit, or wire an Arduino and code the tuner yourself.</small></button></div></div>
+      <div class="card bud"><h3>🛠️ Build Buddy <span class="note" style="font-weight:600">· step-by-step guides for building anything</span></h3>
+        <p class="note">Ask how to build a real thing: electronics, robots, science projects, crafts, 3D printing. You'll get a parts list, safety tips, numbered steps and code.</p>
+        <div class="row" style="gap:6px;margin-top:8px">${BUILD_IDEAS.map(x=>`<button class="btn g bq" data-bi="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+        <div id="bbLog" class="blog"></div>
+        <div class="row" style="margin-top:8px;flex-wrap:nowrap"><textarea id="bbAsk" rows="2" maxlength="2000" placeholder="How do I build… (for example: “a robot that follows a line”, “a lie detector game with Arduino”)" style="flex:1;resize:vertical"></textarea><button class="btn" id="bbGo">Ask</button></div>
+        <div class="note" style="margin-top:6px">Build Buddy can make mistakes. Always build with an adult when you use tools or solder.</div></div>
+      <div class="card"><h3>📘 How Rival Code works</h3><p class="note">Write a game with <b>HTML</b> (what's on the page), <b>CSS</b> (how it looks) and <b>JavaScript</b> (what it does). Press ▶ Run to test it. For 3D games, start game.js with <code>import * as THREE from 'three';</code>. When it's ready, send it. The owner plays every game first, and approved games show up in 🎮 Play for everyone (and you get 🪙 150).</p>
+      <p class="note"><b>Rules:</b> keep it friendly for school, make it your own work, no scary or mean stuff. Games run in a safe box: they can't use the internet, see accounts or change the site. Pictures must be drawn with code, emoji, 3D shapes or a canvas.</p></div>`;
+    document.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>learn(b.dataset.l));
+    const draw=()=>{ const g=$('bbLog'); if(!g) return; g.innerHTML=BB.map(m=>m.role==='user'?`<div class="bm u">${esc(m.content)}</div>`:`<div class="bm a">${md(m.content)}</div>`).join('')+(bbBusy?'<div class="bm a typing">🛠️ Writing your guide (this can take up to a minute)</div>':''); g.scrollTop=g.scrollHeight; };
+    const ask=async q=>{ if(bbBusy||!q) return; BB.push({role:'user',content:q}); bbBusy=true; draw();
+      let r=null; try{ r=await fetch(SRV+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'code',task:'build',ask:q,history:BB.slice(-5,-1).map(m=>({role:m.role,content:m.content.slice(0,3000)}))})}).then(x=>x.json()); }catch(e){}
+      bbBusy=false; BB.push({role:'assistant',content:r&&r.reply?r.reply:'😕 '+((r&&r.err)||'Build Buddy could not be reached. Try again.')}); try{ sessionStorage.setItem('rrBuild',JSON.stringify(BB.slice(-10))); }catch(e){} draw(); };
+    document.querySelectorAll('[data-bi]').forEach(b=>b.onclick=()=>{ const v=b.dataset.bi; if(v==='📻 FM radio') return learn('fm'); ask('How do I build a '+v.replace(/^\S+\s/,'').toLowerCase()+'?'); });
+    $('bbGo').onclick=()=>{ const v=$('bbAsk').value.trim(); $('bbAsk').value=''; ask(v); };
+    $('bbAsk').onkeydown=e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); $('bbGo').click(); } };
+    draw(); }
   /* ---------- player ---------- */
   let open=null;
   async function openById(id){ const d=await get('/cd/get?id='+encodeURIComponent(id)); if(!d||d.err) return alert('That game could not be loaded.'); openPlayer(d,false); if(d.st==='ok') post('/cd/play',{id}); }

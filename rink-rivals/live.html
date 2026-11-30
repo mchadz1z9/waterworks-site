@@ -26,34 +26,39 @@ main{max-width:1300px;margin:0 auto;padding:14px 16px 60px}
 #pl .bar{width:min(1200px,100%);display:flex;align-items:center;gap:10px;margin-bottom:8px}#pl .bar b{flex:1;font-size:16px}
 #pl .fr{width:min(1200px,100%);aspect-ratio:16/9;max-height:80vh;background:#000;border-radius:12px;overflow:hidden}#pl iframe{width:100%;height:100%;border:0}
 .btn{border:0;border-radius:10px;padding:9px 14px;font:800 14px system-ui;background:var(--p2);color:#fff}
+.modes{display:flex;gap:8px;margin-bottom:12px}.modes button{flex:1;max-width:220px;border:1px solid var(--line);background:var(--p2);color:var(--tx);border-radius:12px;padding:10px 14px;font:900 15px system-ui}.modes button.on{background:linear-gradient(135deg,#ef4444,#f59e0b);border-color:transparent}
+.sh{position:absolute;left:8px;top:8px;background:#7c3aed;color:#fff;font:900 11px system-ui;border-radius:5px;padding:3px 7px}
 #btnKeys,#rrEmoB,#rrPhotoB,#rrGC,#rrTourBtn{display:none!important}
 </style>
 </head>
 <body>
 <i id="arena" hidden></i>
 <header id="hd"><div class="in"><a class="bk" href="./" title="Back" onclick="if(document.referrer.indexOf(location.origin)===0&&history.length>1){history.back();return false}">←</a><h1><i></i>Rival Live</h1><span class="sp"></span><small id="upd"></small></div></header>
-<main><p style="color:var(--mut);margin:0 0 12px;font-size:14px">Sports and esports that are live right now, from official channels that let other sites show their streams. Big-league games (NFL, NBA, NHL, MLB) show up here whenever a league streams one for free.</p>
-<div class="chips" id="chips"></div><div class="grid" id="grid"><div class="empty">Finding live streams…</div></div></main>
+<main><p style="color:var(--mut);margin:0 0 12px;font-size:14px">Sports and esports that are live right now, from official channels that let other sites show their streams. Big-league games (NFL, NBA, NHL, MLB) show up here whenever a league streams one for free. 🔥 Highlights has the newest official clips from the NFL, NBA, NHL and MLB.</p>
+<div class="modes" id="modes"><button data-m="live" class="on">📡 Live now</button><button data-m="hl">🔥 Highlights</button></div><div class="chips" id="chips"></div><div class="grid" id="grid"><div class="empty">Finding live streams…</div></div></main>
 <div id="pl"><div class="bar"><button class="btn" id="plX">✕ Close</button><b id="plT"></b></div><div class="fr" id="plF"></div></div>
 <script>
 (function(){
   const $=id=>document.getElementById(id), esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const SRV=(()=>{ try{ if(localStorage.getItem('rrSrv')==='relay') return location.origin+'/rr'; }catch(e){} return 'https://rink-rivals-rooms.mitchellchad2026.workers.dev'; })();
-  let D=[], sp='all';
+  let D=[], H=[], sp='all', mode='live', liveErr='';
   const fmt=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(n>=1e4?0:1)+'K':String(n||0);
-  async function load(){ const d=await fetch(SRV+'/live').then(r=>r.json()).catch(()=>null);
-    if(!d){ $('grid').innerHTML='<div class="empty">Could not reach the server. Try again soon.</div>'; return; }
-    if(d.err==='nokey'){ $('grid').innerHTML='<div class="empty">📡 Rival Live is ready, but it needs the free YouTube key first.<br><small>Owner: add the secret <b>YT_KEY</b> to the <b>rink-rivals-rooms</b> worker in Cloudflare (Settings → Variables and Secrets).</small></div>'; $('chips').innerHTML=''; return; }
-    if(d.err==='quotaExceeded'){ $('grid').innerHTML='<div class="empty">📡 We used up today\'s free YouTube searches. Live streams come back tomorrow!</div>'; return; }
-    D=d.items||[]; $('upd').textContent=d.ts?'Updated '+new Date(d.ts).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):''; draw(); }
-  function draw(){ const sps=[...new Map(D.map(i=>[i.sport,i.ic])).entries()];
-    $('chips').innerHTML=`<button data-s="all" class="${sp==='all'?'on':''}">📡 All (${D.length})</button>`+sps.map(([s,ic])=>`<button data-s="${esc(s)}" class="${sp===s?'on':''}">${ic} ${esc(s)} (${D.filter(i=>i.sport===s).length})</button>`).join('');
-    const L=D.filter(i=>sp==='all'||i.sport===sp);
-    $('grid').innerHTML=L.length?L.map(i=>`<div class="st" data-v="${esc(i.yt)}" data-t="${esc(i.title)}"><div class="th"><img loading="lazy" src="https://i.ytimg.com/vi/${esc(i.yt)}/hqdefault_live.jpg" alt=""><span class="lv">● LIVE</span>${i.viewers?`<span class="vw">👀 ${fmt(i.viewers)}</span>`:''}</div><div class="tx"><b>${esc(i.title)}</b><small>${i.ic} ${esc(i.by)}${i.official?'<span class="off">✓ official</span>':''}</small></div></div>`).join(''):'<div class="empty">Nothing live in this sport right now. Check back soon!</div>'; }
-  document.addEventListener('click',e=>{ const c=e.target.closest('[data-s]'); if(c){ sp=c.dataset.s; draw(); return; }
+  const ago=t=>{ const m=Math.round((Date.now()-t)/60000); return m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'; };
+  async function load(){ const [d,h]=await Promise.all([fetch(SRV+'/live').then(r=>r.json()).catch(()=>null),fetch(SRV+'/live/hl').then(r=>r.json()).catch(()=>null)]);
+    H=(h&&h.items)||[]; liveErr=!d?'net':d.err==='nokey'?'nokey':d.err==='quotaExceeded'?'quota':''; D=(d&&d.items)||[];
+    $('upd').textContent=d&&d.ts?'Updated '+new Date(d.ts).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):'';
+    draw(); }
+  function draw(){ document.querySelectorAll('[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===mode));
+    const src=mode==='hl'?H:D; const sps=[...new Map(src.map(i=>[i.sport,i.ic])).entries()]; if(sp!=='all'&&!sps.some(x=>x[0]===sp)) sp='all';
+    $('chips').innerHTML=src.length?`<button data-s="all" class="${sp==='all'?'on':''}">${mode==='hl'?'🔥':'📡'} All (${src.length})</button>`+sps.map(([s,ic])=>`<button data-s="${esc(s)}" class="${sp===s?'on':''}">${ic} ${esc(mode==='hl'?(src.find(i=>i.sport===s)||{}).by:s)} (${src.filter(i=>i.sport===s).length})</button>`).join(''):'';
+    const L=src.filter(i=>sp==='all'||i.sport===sp);
+    if(mode==='live'&&!D.length){ $('grid').innerHTML='<div class="empty">'+(liveErr==='nokey'?'📡 Rival Live needs the free YouTube key first.':liveErr==='quota'?'📡 We used up today\'s free YouTube searches. Live streams come back tomorrow!':liveErr==='net'?'Could not reach the server. Try again soon.':'No official games are live right now.')+(H.length?'<br><br><button class="btn" data-m="hl" style="background:linear-gradient(135deg,#ef4444,#f59e0b)">🔥 Watch the newest NFL, NBA, NHL and MLB highlights</button>':'')+'</div>'; return; }
+    $('grid').innerHTML=L.length?L.map(i=>`<div class="st" data-v="${esc(i.yt)}" data-t="${esc(i.title)}"><div class="th"><img loading="lazy" src="https://i.ytimg.com/vi/${esc(i.yt)}/${mode==='hl'?'hqdefault':'hqdefault_live'}.jpg" alt="">${mode==='hl'?(i.short?'<span class="sh">SHORT</span>':''):'<span class="lv">● LIVE</span>'}${i.viewers||i.views?`<span class="vw">👀 ${fmt(i.viewers||i.views)}</span>`:''}</div><div class="tx"><b>${esc(i.title)}</b><small>${i.ic} ${esc(i.by)}${i.official?'<span class="off">✓ official</span>':''}${mode==='hl'&&i.ts?' · '+ago(i.ts):''}</small></div></div>`).join(''):'<div class="empty">Nothing here right now. Check back soon!</div>'; }
+  document.addEventListener('click',e=>{ const mb=e.target.closest('[data-m]'); if(mb){ mode=mb.dataset.m; sp='all'; draw(); return; } const c=e.target.closest('[data-s]'); if(c){ sp=c.dataset.s; draw(); return; }
     const v=e.target.closest('[data-v]'); if(v){ $('plT').textContent=v.dataset.t; $('plF').innerHTML=`<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.dataset.v)}?autoplay=1&rel=0&modestbranding=1" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="Live stream"></iframe>`; $('pl').style.display='flex'; } });
   $('plX').onclick=()=>{ $('pl').style.display='none'; $('plF').innerHTML=''; };
   addEventListener('keydown',e=>{ if(e.key==='Escape') $('plX').click(); });
+  if(new URLSearchParams(location.search).get('hl')) mode='hl';
   load(); setInterval(()=>{ if(document.visibilityState==='visible') load(); },300000);
 })();
 </script>
