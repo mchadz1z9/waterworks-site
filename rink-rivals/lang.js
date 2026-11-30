@@ -142,7 +142,7 @@ grandparent(X, Z) :- parent(X, Y), parent(Y, Z).
     setSt('🐍 Python · running'); await py.runPythonAsync(${C}); ${done}
   }catch(e){ var m=String(e&&e.message||e); var lines=m.trim().split('\\n'); var keep=lines.filter(function(l){ return !/^\\s*File "\\/lib\\/python|_pyodide|pyodide\\/|^\\s+\\^+$/.test(l); }); out(keep.join('\\n')+'\\n','e'); setSt('🐍 Python · error'); } })();<\/script>`; break;
       case 'c': case 'cpp': run=`<script src="${LIB}lang/jscpp.js"><\/script><script>(function(){ setSt('${lg.ic} ${lg.name} · running');
-  try{ var code=${C}; var r=JSCPP.run(code,'',{stdio:{drain:function(){ var x=prompt('Your program is waiting for input:'); if(x==null) x=''; return x+'\\n'; },write:function(s){ out(s); }},unsigned_overflow:'warn'});
+  try{ var code=${C}.replace(/"(?:[^"\\\\\\n]|\\\\.)*"/g,function(m){ return m.replace(/, /g,',\\u00a0'); }); var r=JSCPP.run(code,'',{stdio:{drain:function(){ var x=prompt('Your program is waiting for input:'); if(x==null) x=''; return x+'\\n'; },write:function(s){ out(String(s).replace(/\\u00a0/g,' ')); }},unsigned_overflow:'warn'});
     out('\\n[program finished with exit code '+r+']\\n','ok'); ${done} }catch(e){ out(String(e&&e.message||e)+'\\n','e'); setSt('${lg.ic} ${lg.name} · error'); } })();<\/script>`; break;
       case 'lua': run=`<script src="${LIB}lang/lua.js"><\/script><script>(function(){ setSt('🌙 Lua · running'); try{ var f=fengari.load(${C}); f(); ${done} }catch(e){ out(String(e&&e.message||e)+'\\n','e'); setSt('🌙 Lua · error'); } })();<\/script>`; break;
       case 'ruby': run=`<script src="${LIB}lang/opal.js"><\/script><script>(function(){ setSt('💎 Ruby · getting ready'); try{ Opal.require('opal-builder'); }catch(e){}
