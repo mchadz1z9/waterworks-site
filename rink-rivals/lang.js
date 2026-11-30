@@ -119,7 +119,9 @@ grandparent(X, Z) :- parent(X, Y), parent(Y, Z).
   const J=s=>JSON.stringify(s).replace(/</g,'\\u003c');
   /* page(): the complete HTML for the sandbox frame. files: other text files in the same project (for Python imports). msg: extra fields added to every message sent to the parent page. */
   function page(id,code,opt){ opt=opt||{}; const lg=byId(id); if(!lg) return '<p>Unknown language</p>';
-    const head=`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width,initial-scale=1">
+    const head=mkHead(lg,opt);
+    return pageBody(id,lg,code,opt,head); }
+  function mkHead(lg,opt){ return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;background:#0b0f1a;color:#e2e8f0;font:14px/1.5 ui-monospace,Consolas,monospace}#out{white-space:pre-wrap;word-break:break-word;padding:12px 14px}#st{position:sticky;top:0;background:#111827;color:#94a3b8;padding:5px 14px;font:700 12px system-ui;border-bottom:1px solid #1f2937}.e{color:#fca5a5}.w{color:#fde68a}.ok{color:#86efac}.in{color:#93c5fd}table{border-collapse:collapse;margin:6px 0 12px;font-size:13px}td,th{border:1px solid #334155;padding:4px 10px;text-align:left}th{background:#1e293b}</style>
 <script>(function(){ var M=${J(opt.msg||{})}; var send=function(t,m){ try{ var o={rrcode:1,rrpc:1,t:t,m:String(m).slice(0,600)}; for(var k in M) o[k]=M[k]; parent.postMessage(o,'*'); }catch(e){} };
  window.__send=send; var OUT=null, buf=[]; window.out=function(s,c){ s=String(s); if(!OUT){ buf.push([s,c]); return; } var sp=document.createElement('span'); if(c) sp.className=c; sp.textContent=s; OUT.appendChild(sp); window.scrollTo(0,document.body.scrollHeight); if(c==='e') send('error',s.trim().split('\\n').slice(-3).join(' ')); };
@@ -129,7 +131,8 @@ grandparent(X, Z) :- parent(X, Y), parent(Y, Z).
  addEventListener('error',function(e){ out((e.message||'Error')+'\\n','e'); });
  addEventListener('unhandledrejection',function(e){ out(String(e.reason&&e.reason.message||e.reason)+'\\n','e'); });
  var ask=window.prompt; window.prompt=function(q,d){ var r=ask.call(window,q==null?'':q,d==null?'':d); return r; };
-})();<\/script></head><body><div id="st">${lg.ic} ${lg.name}</div><div id="out"></div><script>__ready();<\/script>`;
+})();<\/script></head><body><div id="st">${lg.ic} ${lg.name}</div><div id="out"></div><script>__ready();<\/script>`; }
+  function pageBody(id,lg,code,opt,head){
     const C=J(code), FILES=J(opt.files||{}), done=`setSt('${lg.ic} ${lg.name} · finished ✓');`;
     let run='';
     switch(id){
@@ -171,5 +174,37 @@ grandparent(X, Z) :- parent(X, Y), parent(Y, Z).
       case 'basic': run=`<script>document.getElementById('st').textContent='📟 BASIC · click the screen if it asks you to type';document.getElementById('out').remove();<\/script><script type="text/basic">${String(code).replace(/<\/script/gi,'')}<\/script><script src="${LIB}lang/wwwbasic.js"><\/script>`; break;
     }
     return head+run+'</body></html>'; }
-  window.RRLANG={list:L,byId,byExt,page};
+
+  /* testPage(): runs the player's code on a worker thread (so an endless loop can't freeze the site), then calls their function fn
+     with each test's arguments and posts {rrtest:1,results:[{ok,v|e}]} to the parent. results is null when the code has an error. */
+  function testPage(id,code,fn,tests,opt){ opt=opt||{}; const lg=byId(id)||L[0]; const head=mkHead(lg,opt); const ARGS=JSON.stringify(tests.map(t=>t[0]));
+    const W={code:String(code),fn:String(fn),args:ARGS,lib:LIB};
+    const workerSrc=id==='python'?
+`var P=null; var send=function(t,m){ postMessage({t:t,m:m}); };
+self.onmessage=async function(e){ var d=e.data; try{
+  importScripts(d.lib+'lang/py/pyodide.js'); send('st','🐍 Starting Python… (the first time takes a few seconds)');
+  P=await loadPyodide({indexURL:d.lib+'lang/py/'}); P.setStdout({batched:function(s){ send('out',s+'\\n'); }}); P.setStderr({batched:function(s){ send('err',s+'\\n'); }});
+  P.runPython("import builtins\\ndef _rr_input(p=''):\\n    print(str(p))\\n    return ''\\nbuiltins.input = _rr_input");
+  send('st','🐍 Running your code'); await P.runPythonAsync(d.code);
+  P.globals.set('__rr_fn',d.fn); P.globals.set('__rr_args',d.args);
+  var res=P.runPython("import json\\n_f = globals().get(__rr_fn)\\n_out = None\\nif callable(_f):\\n    _out = []\\n    for _a in json.loads(__rr_args):\\n        try:\\n            _v = _f(*_a)\\n            _out.append({'ok': True, 'v': json.dumps(_v)})\\n        except Exception as _e:\\n            _out.append({'ok': False, 'e': type(_e).__name__ + ': ' + str(_e)})\\njson.dumps(_out)");
+  var r=JSON.parse(res); if(r===null) send('err','Could not find a function called '+d.fn+'. Make sure it is spelled exactly like that (def '+d.fn+'(...):).\\n'); send('done',r);
+ }catch(err){ var m=String(err&&err.message||err); send('err',m.trim().split('\\n').filter(function(l){ return !/^\\s*File "\\/lib\\/python|_pyodide|pyodide\\/|^\\s+\\^+$/.test(l); }).join('\\n')+'\\n'); send('done',null); } };`
+:
+`var send=function(t,m){ postMessage({t:t,m:m}); };
+var show=function(a){ return Array.prototype.map.call(a,function(x){ try{ return typeof x==='object'&&x!==null?JSON.stringify(x):String(x); }catch(e){ return String(x); } }).join(' '); };
+console.log=console.info=function(){ send('out',show(arguments)+'\\n'); }; console.warn=console.error=function(){ send('err',show(arguments)+'\\n'); };
+self.prompt=function(){ return ''; }; self.alert=function(m){ send('out',String(m)+'\\n'); };
+self.onmessage=function(e){ var d=e.data, f;
+  try{ f=(0,eval)(d.code+'\\n;(typeof '+d.fn+'==="function"?'+d.fn+':undefined)'); }catch(err){ send('err',String(err&&err.message||err)+'\\n'); send('done',null); return; }
+  if(!f){ send('err','Could not find a function called '+d.fn+'. Make sure it is spelled exactly like that.\\n'); send('done',null); return; }
+  var A=JSON.parse(d.args), r=[]; for(var i=0;i<A.length;i++){ try{ var v=f.apply(null,A[i]); r.push({ok:true,v:v===undefined?'undefined':JSON.stringify(v)}); }catch(err){ r.push({ok:false,e:String(err&&err.message||err)}); } }
+  send('done',r); };`;
+    return head+`<script>(function(){ var M=${J(opt.msg||{})}; var res=function(r){ var o={rrtest:1,results:r}; for(var k in M) o[k]=M[k]; try{ parent.postMessage(o,'*'); }catch(e){} };
+  setSt('${lg.ic} Running your code');
+  try{ var w=new Worker(URL.createObjectURL(new Blob([${J(workerSrc)}],{type:'text/javascript'})));
+    w.onmessage=function(e){ var d=e.data||{}; if(d.t==='out') out(d.m); else if(d.t==='err') out(d.m,'e'); else if(d.t==='st') setSt(d.m); else if(d.t==='done'){ setSt('${lg.ic} Done'); res(d.m); } };
+    w.onerror=function(e){ out(String(e.message||'Error')+'\\n','e'); res(null); };
+    w.postMessage(${J(W)}); }catch(e){ out(String(e&&e.message||e)+'\\n','e'); res(null); } })();<\/script></body></html>`; }
+  window.RRLANG={list:L,byId,byExt,page,testPage};
 })();
