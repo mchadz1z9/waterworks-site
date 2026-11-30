@@ -94,8 +94,9 @@ button,input,select,textarea{font-family:inherit}button{cursor:pointer}
 #boot b{font:900 44px system-ui;background:linear-gradient(135deg,#a78bfa,#22d3ee);-webkit-background-clip:text;background-clip:text;color:transparent}
 #boot .pb{width:220px}
 .set{flex:1;overflow:auto;padding:14px}.set h4{margin:14px 0 8px}.walls{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.walls button{height:64px;border-radius:10px;border:2px solid transparent}.walls button.on{border-color:#fff}
+#start .grid{grid-template-columns:repeat(4,1fr)}.btn.on{background:var(--acc);color:#fff}
 #btnKeys,#rrEmoB,#rrPhotoB,#rrGC,#rrTourBtn,#rrSceneB,#rrVibeB,#rrpF,#rrDockT{display:none!important}
-#rrCoin,#rrAcctB{bottom:56px!important}
+#rrCoin,#rrAcctB,#rrDockT{display:none!important}
 @media(max-width:700px){#rrCoin,#rrAcctB{display:none!important}}
 </style>
 </head>
@@ -131,7 +132,8 @@ const isDir=p=>p===''||ST.d.includes(p)||Object.keys(ST.f).some(k=>k.startsWith(
 const exists=p=>p in ST.f||isDir(p);
 function mkdir(p){ p=norm(p); const parts=p.split('/'); for(let i=1;i<=parts.length;i++){ const q=parts.slice(0,i).join('/'); if(q&&!ST.d.includes(q)) ST.d.push(q); } save(); }
 function write(p,c){ p=norm(p); if(dirOf(p)) mkdir(dirOf(p)); ST.f[p]=c; save(); bump(); }
-function rm(p){ p=norm(p); delete ST.f[p]; for(const k of Object.keys(ST.f)) if(k.startsWith(p+'/')) delete ST.f[k]; ST.d=ST.d.filter(d=>d!==p&&!d.startsWith(p+'/')); ST.pins=ST.pins.filter(x=>x!==p&&!x.startsWith(p+'/')); save(); bump(); drawIcons(); }
+function rm(p,forever){ p=norm(p); if(!forever&&ST.trash){ const files={}, dirs=[]; if(p in ST.f) files[p]=ST.f[p]; for(const k of Object.keys(ST.f)) if(k.startsWith(p+'/')) files[k]=ST.f[k]; for(const d of ST.d) if(d===p||d.startsWith(p+'/')) dirs.push(d); if(Object.keys(files).length||dirs.length){ ST.trash.unshift({p,files,dirs,ts:Date.now()}); ST.trash=ST.trash.slice(0,25); } }
+  delete ST.f[p]; for(const k of Object.keys(ST.f)) if(k.startsWith(p+'/')) delete ST.f[k]; ST.d=ST.d.filter(d=>d!==p&&!d.startsWith(p+'/')); ST.pins=ST.pins.filter(x=>x!==p&&!x.startsWith(p+'/')); save(); bump(); drawIcons(); }
 function mv(a,b){ a=norm(a); b=norm(b); if(a===b||b.startsWith(a+'/')) return false; if(a in ST.f){ write(b,ST.f[a]); delete ST.f[a]; }
   else { mkdir(b); for(const k of Object.keys(ST.f)) if(k.startsWith(a+'/')){ ST.f[b+k.slice(a.length)]=ST.f[k]; delete ST.f[k]; } ST.d=ST.d.map(d=>d===a?b:d.startsWith(a+'/')?b+d.slice(a.length):d); ST.pins=ST.pins.map(x=>x===a?b:x); } save(); bump(); drawIcons(); return true; }
 function ls(dir){ dir=norm(dir); const pre=dir?dir+'/':'', dirs=new Set(), files=[];
@@ -152,6 +154,8 @@ This is a pretend computer that lives in your browser.
 Everything you make is saved on this device.
 
 Things to try:
+ 0. Open ✨ App Maker, describe a game or app, and the AI builds it,
+    tests it and installs it on your desktop. Share it in 🛍️ App Store!
  1. Open ⬇️ Downloads and download a starter kit (like "My First Website").
  2. Open it in 📁 Files, then press ▶ Run to see it in the 🌐 Browser.
  3. Open a file in 📝 Code to change it. Save happens by itself.
@@ -182,6 +186,7 @@ function win(o){ const id=++WN, el=document.createElement('div'); el.className='
   el.addEventListener('pointerdown',()=>W.focus(),true);
   el.querySelector('.tb').addEventListener('click',e=>{ const b=e.target.closest('[data-w]'); if(!b) return; const a=b.dataset.w; if(a==='x') W.close(); else if(a==='min'){ el.style.display='none'; drawTasks(); } else el.classList.toggle('max'); });
   el.querySelector('.tb').addEventListener('dblclick',e=>{ if(!e.target.closest('button')) el.classList.toggle('max'); });
+  el.querySelector('.tb').addEventListener('pointerup',e=>{ if(el.classList.contains('max')) return; const x=e.clientX, y=e.clientY, H=innerHeight-48; if(y<=4){ el.classList.add('max'); } else if(x<=6){ Object.assign(el.style,{left:'0px',top:'0px',width:Math.floor(innerWidth/2)+'px',height:H+'px'}); } else if(x>=innerWidth-6){ Object.assign(el.style,{left:Math.ceil(innerWidth/2)+'px',top:'0px',width:Math.floor(innerWidth/2)+'px',height:H+'px'}); } });
   drag(el.querySelector('.tb'),(dx,dy,s)=>{ if(el.classList.contains('max')) return; el.style.left=Math.max(-w+80,Math.min(innerWidth-80,s.l+dx))+'px'; el.style.top=Math.max(0,Math.min(innerHeight-90,s.t+dy))+'px'; },()=>({l:el.offsetLeft,t:el.offsetTop}));
   drag(el.querySelector('.rs'),(dx,dy,s)=>{ el.style.width=Math.max(280,s.w+dx)+'px'; el.style.height=Math.max(180,s.h+dy)+'px'; },()=>({w:el.offsetWidth,h:el.offsetHeight}));
   W.focus(); return W; }
@@ -204,7 +209,17 @@ const APPS={
   browser:{ic:'🌐',name:'Browser',open:p=>appBrowser(p)},
   ai:{ic:'🤖',name:'Rival AI Code',open:p=>appAI(p)},
   term:{ic:'💻',name:'Terminal',open:()=>appTerm()},
-  settings:{ic:'⚙️',name:'Settings',open:()=>appSettings()}};
+  settings:{ic:'⚙️',name:'Settings',open:()=>appSettings()},
+  maker:{ic:'✨',name:'App Maker',open:()=>appMaker()},
+  appstore:{ic:'🛍️',name:'App Store',open:a=>appAppStore(a)},
+  assistant:{ic:'💬',name:'Assistant',open:()=>appAssistant()},
+  paint:{ic:'🎨',name:'Paint',open:()=>appPaint()},
+  photos:{ic:'🖼️',name:'Photos',open:()=>appPhotos()},
+  calc:{ic:'🧮',name:'Calculator',open:()=>appCalc()},
+  clock:{ic:'⏰',name:'Clock',open:()=>appClock()},
+  tasks:{ic:'📊',name:'Task Manager',open:()=>appTasks()},
+  trash:{ic:'🗑️',name:'Recycle Bin',open:()=>appTrash()},
+  arcade:{ic:'🎮',name:'Arcade',open:()=>appArcade()}};
 const open=(k,a)=>APPS[k].open(a);
 /* ---------- Files ---------- */
 function appFiles(start){ let cwd=norm(start||''); if(cwd in ST.f){ cwd=dirOf(cwd); }
@@ -245,7 +260,7 @@ function fileMenu(p,x,y){ const dir=isDir(p), proj=dir&&(p+'/index.html') in ST.
     ['📋 Make a copy',()=>{ const q=uniq(p); if(dir){ mkdir(q); for(const f of allFiles(p)) ST.f[q+'/'+f]=ST.f[p+'/'+f]; save(); bump(); } else write(q,ST.f[p]); }],
     dir&&p.split('/').length>1&&!p.startsWith('Projects/')?['🧰 Move to Projects',()=>{ const q=uniq('Projects/'+base(p)); mv(p,q); toast('Moved to Projects/'+esc(base(q))); }]:null,
     ['💾 Save to my real computer',()=>dir?downloadZip(p):downloadFile(p)],
-    ['🗑️ Delete',()=>{ if(confirm('Delete '+base(p)+(dir?' and everything inside it':'')+'? This can\'t be undone.')) rm(p); }]]); }
+    ['🗑️ Delete',()=>{ if(confirm('Move '+base(p)+(dir?' and everything inside it':'')+' to the Recycle Bin?')) rm(p); }]]); }
 function openFile(p){ if(ext(p)==='html') return open('browser',p); open('code',p); }
 const langOf=p=>{ const e=ext(p); if(!window.RRLANG||e==='html') return null; if(e==='js'){ const r=projOf(p); if(r!=null&&(join(r,'index.html') in ST.f)) return null; } const l=RRLANG.byExt(e); return l?l.id:null; };
 function runFile(p){ p=norm(p); if(!(p in ST.f)) return toast('No file called '+esc(p)); if(ext(p)==='html') return open('browser',p); const lg=langOf(p); if(!lg){ const r=projOf(p); if(r!=null) return open('browser',join(r,'index.html')); return toast("Rival PC doesn't know how to run ."+esc(ext(p))+' files.'); } return appRun(p,lg); }
@@ -318,7 +333,7 @@ addEventListener('submit',function(e){ if(!e.defaultPrevented){ e.preventDefault
   if(/<head[^>]*>/i.test(h)) h=h.replace(/<head[^>]*>/i,m=>m+head); else if(/<html[^>]*>/i.test(h)) h=h.replace(/<html[^>]*>/i,m=>m+'<head>'+head+'</head>'); else h='<!doctype html><html><head>'+head+'</head><body>'+h+'</body></html>';
   return h; }
 function appBrowser(p,appMode){ p=norm(p||''); let root=projOf(p); if(root==null) root=dirOf(p); let page=p?p.slice(root?root.length+1:0):'index.html'; const hist=[], fwd=[]; let errs=0;
-  const W=win({ic:appMode?'🗂️':'🌐',title:'Browser',w:appMode?860:900,h:appMode?600:600,kind:'browser'});
+  const W=win({ic:appMode?appIcon(root||''):'🌐',title:'Browser',w:appMode?860:900,h:appMode?600:600,kind:'browser'});
   W.body.innerHTML=(appMode?`<div class="tool" style="padding:4px 8px"><button class="btn" data-a="re" title="Restart">↻</button><span style="flex:1"></span><button class="btn" data-a="con">🧾 Console <span class="ec"></span></button><button class="btn" data-a="code">📝 Code</button></div>`:
     `<div class="tool"><button class="btn" data-a="back">←</button><button class="btn" data-a="fwd">→</button><button class="btn" data-a="re">↻</button><input class="inp addr" spellcheck="false"><button class="btn" data-a="con">🧾 Console <span class="ec"></span></button><button class="btn" data-a="code">📝 Code</button><button class="btn p" data-a="ai">🤖</button></div>`)+
     `<div class="bv"><iframe sandbox="allow-scripts allow-modals allow-forms allow-pointer-lock" allow="fullscreen;autoplay" title="Page"></iframe><div class="bcon"></div></div>`;
@@ -416,7 +431,7 @@ function appTerm(){ const W=win({ic:'💻',title:'Terminal',w:700,h:440,kind:'te
       default: say(cmd+': command not found. Type help','er'); } }
   prompt_(); say('Rival PC Terminal. Type help to see commands.','ok'); setTimeout(()=>inp.focus(),50); return W; }
 /* ---------- Rival AI Code: a coding agent that reads the whole project and edits files ---------- */
-function appAI(arg){ let root=typeof arg==='object'&&arg?arg.p:arg; const first=typeof arg==='object'&&arg?arg.ask:''; if(root!=null&&root!==''&&projOf(root)!=null) root=projOf(root);
+function appAI(arg){ let root=typeof arg==='object'&&arg?arg.p:arg; const first=typeof arg==='object'&&arg?arg.ask:''; const inst=typeof arg==='object'&&arg&&arg.install; let fixes=0, testT=0; if(root!=null&&root!==''&&projOf(root)!=null) root=projOf(root);
   const W=win({ic:'🤖',title:'Rival AI Code',w:640,h:620,kind:'ai'}); const LOG=[], UNDO=[]; let busy=false;
   W.body.innerHTML=`<div class="tool"><select class="inp pk" style="flex:1"></select><button class="btn" data-a="new">➕ New project</button><button class="btn g" data-a="run">▶ Run</button></div><div class="ai"><div class="alog"></div><div class="hint"></div><div class="aask"><textarea class="inp q" placeholder="Tell Rival AI Code what to build or change… (Enter to send)"></textarea><button class="btn p" data-a="go">Send</button></div></div>`;
   const pk=W.body.querySelector('.pk'), alog=W.body.querySelector('.alog'), q=W.body.querySelector('.q');
@@ -427,9 +442,9 @@ function appAI(arg){ let root=typeof arg==='object'&&arg?arg.p:arg; const first=
   const md=t=>esc(t).replace(/```(\w*)\n([\s\S]*?)```/g,(a,l,c)=>`<pre>${c}</pre>`).replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/^#{1,4} (.+)$/gm,'<b>$1</b>').replace(/^\s*[-*] /gm,'• ').replace(/\n/g,'<br>').replace(/<pre>([\s\S]*?)<\/pre>/g,(a,c)=>'<pre>'+c.replace(/<br>/g,'\n')+'</pre>');
   const parseOps=t=>{ const ops=[]; const re=/```file:([^\n`]+)\n([\s\S]*?)```/g; let m; while((m=re.exec(t))) ops.push({p:norm(m[1].trim()),c:m[2].replace(/\s+$/,'')+'\n'}); const dr=/^DELETE:\s*(\S+)\s*$/gm; while((m=dr.exec(t))) ops.push({p:norm(m[1]),del:true}); return ops.filter(o=>o.p&&!o.p.startsWith('..')); };
   function draw(){ alog.innerHTML=(LOG.length?'':`<div class="am a">👋 I'm <b>Rival AI Code</b>. I can read every file in your project and change them for you, like a real coding agent.<br><br>Try: “make a website about sharks with 3 pages”, “add a dark mode button”, “turn this into a 3D game”, or “why doesn't my button work?”.<br><br><span class="mut">Pick a project above, or press ➕ New project.</span></div>`)+
-      LOG.map((m,i)=>m.role==='user'?`<div class="am u">${esc(m.content)}</div>`:`<div class="am a">${md(m.content.replace(/```file:[^\n`]+\n[\s\S]*?```/g,'').replace(/^DELETE:.*$/gm,'').trim()||'Done.')}${m.ops&&m.ops.length?`<div class="chg">${m.ops.map((o,j)=>`<button data-v="${i}:${j}"><span class="${o.del?'d':o.isNew?'n':'m'}">${o.del?'− deleted':o.isNew?'+ created':'✎ edited'}</span> ${esc(o.p)}</button>`).join('')}</div><div class="chg">${m.applied?`<button data-a="run">▶ Run it</button>`+(m.undo!=null&&!m.undone?`<button data-u="${i}">↩ Undo these changes</button>`:''):''}${m.undone?'<span class="mut">↩ undone</span>':''}</div>`:''}</div>`).join('')+(busy?'<div class="am a typing">🤖 Reading your files and writing code (big jobs take about a minute)</div>':'');
+      LOG.map((m,i)=>m.role==='user'?`<div class="am u">${esc(/^Fix these errors that happened/.test(m.content)?'🔧 Auto-fix':m.content)}</div>`:`<div class="am a">${md(m.content.replace(/```file:[^\n`]+\n[\s\S]*?```/g,'').replace(/^DELETE:.*$/gm,'').trim()||'Done.')}${m.ops&&m.ops.length?`<div class="chg">${m.ops.map((o,j)=>`<button data-v="${i}:${j}"><span class="${o.del?'d':o.isNew?'n':'m'}">${o.del?'− deleted':o.isNew?'+ created':'✎ edited'}</span> ${esc(o.p)}</button>`).join('')}</div><div class="chg">${m.applied?`<button data-a="run">▶ Run it</button>`+(m.undo!=null&&!m.undone?`<button data-u="${i}">↩ Undo these changes</button>`:''):''}${m.undone?'<span class="mut">↩ undone</span>':''}</div>`:''}${m.testing?'<div class="mut typing" style="font-size:12px;margin-top:6px">🧪 Testing it</div>':''}${m.tested?`<div class="mut" style="font-size:12px;margin-top:6px">${esc(m.tested)}</div>`:''}</div>`).join('')+(busy?'<div class="am a typing">🤖 Reading your files and writing code (big jobs take about a minute)</div>':'');
     alog.scrollTop=alog.scrollHeight; }
-  async function ask(text){ text=String(text||'').trim(); if(!text||busy) return;
+  async function ask(text,auto){ text=String(text||'').trim(); if(!text||busy) return; if(!auto) fixes=0; clearTimeout(testT);
     if(root==null){ const n=prompt('Name your new project:','My Project'); if(!n||!n.trim()) return; root=uniq('Projects/'+n.trim().replace(/\//g,'-')); mkdir(root); fillPick(); }
     LOG.push({role:'user',content:text}); busy=true; draw();
     const files={}; for(const f of allFiles(root)){ const c=ST.f[join(root,f)]; files[f]=c.startsWith('data:')?'(picture file)':c; }
@@ -439,7 +454,11 @@ function appAI(arg){ let root=typeof arg==='object'&&arg?arg.p:arg; const first=
     if(ops.length){ const snap={}; for(const o of ops){ const k=join(root,o.p); snap[k]=k in ST.f?ST.f[k]:null; o.isNew=!(k in ST.f); }
       for(const o of ops){ const k=join(root,o.p); if(o.del) delete ST.f[k]; else { if(dirOf(k)) mkdir(dirOf(k)); ST.f[k]=o.c; } }
       save(true); bump(); UNDO.push(snap); msg.undo=UNDO.length-1; msg.applied=true;
-      if(!WINS.some(w=>w.kind==='browser'&&w.title.startsWith(base(root)))&&(join(root,'index.html') in ST.f)) open('browser',join(root,'index.html')); }
+      const hasIdx=join(root,'index.html') in ST.f;
+      if(inst&&hasIdx&&!ST.pins.includes(root)){ install(root); toast(`${esc(appIcon(root))} <b>${esc(base(root))}</b> is installed on your desktop!`); }
+      if(!WINS.some(w=>w.kind==='browser'&&w.title.startsWith(base(root)))&&hasIdx) appBrowser(join(root,'index.html'),!!inst);
+      /* test it: wait for the page to run, then fix any errors by itself (up to 2 times) */
+      if(hasIdx){ msg.testing=true; testT=setTimeout(()=>{ msg.testing=false; const errs=[...new Set(ERRS[root]||[])].slice(-5); if(errs.length&&fixes<2){ fixes++; LOG.push({role:'assistant',content:'🔧 I tested it and found '+(errs.length===1?'an error':errs.length+' errors')+'. Fixing '+(errs.length===1?'it':'them')+' now…'}); draw(); ask('Fix these errors that happened when the project ran: '+errs.join(' | ')+'. Return the complete fixed files.',true); } else { msg.tested=errs.length?'⚠️ Still has an error: '+errs[0]:'✅ Tested it: it runs with no errors.'; draw(); } },9000); } }
     LOG.push(msg); draw(); }
   W.body.addEventListener('click',e=>{ const a=e.target.closest('[data-a]'), h=e.target.closest('[data-h]'), v=e.target.closest('[data-v]'), u=e.target.closest('[data-u]');
     if(h) return ask(h.dataset.h.replace(/^\S+\s/,''));
@@ -451,6 +470,142 @@ function appAI(arg){ let root=typeof arg==='object'&&arg?arg.p:arg; const first=
     if(k==='new'){ const n=prompt('Name your new project:','My Project'); if(!n||!n.trim()) return; root=uniq('Projects/'+n.trim().replace(/\//g,'-')); mkdir(root); write(join(root,'index.html'),KITS.find(x=>x.id==='blank').files['index.html']); write(join(root,'style.css'),KITS.find(x=>x.id==='blank').files['style.css']); write(join(root,'app.js'),KITS.find(x=>x.id==='blank').files['app.js']); fillPick(); toast('🗂️ Made '+esc(root)+'. Now tell Rival AI Code what to build!'); q.focus(); } });
   q.onkeydown=e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); W.body.querySelector('[data-a="go"]').click(); } };
   W.on(fillPick); fillPick(); draw(); if(first) ask(first); return W; }
+/* ================= Rival PC 2: App Maker, App Store, Recycle Bin, Paint, Photos, Calculator, Clock, Task Manager, Assistant, Arcade ================= */
+const me=()=>{ let p=''; try{ p=localStorage.getItem('rrPid')||''; if(p.length<8){ p=Math.random().toString(36).slice(2,14); localStorage.setItem('rrPid',p); } }catch(e){} let n='Player'; try{ n=localStorage.getItem('rrOnlineName')||'Player'; }catch(e){} return {pid:p,name:n}; };
+ST.meta=ST.meta||{}; ST.trash=ST.trash||[]; ST.installed=ST.installed||{};
+const appIcon=p=>(ST.meta[p]&&ST.meta[p].icon)||'🗂️';
+function install(root,icon,title){ ST.meta[root]=Object.assign(ST.meta[root]||{},{icon:icon||appIcon(root),title:title||base(root)}); if(!ST.pins.includes(root)) ST.pins.push(root); save(true); drawIcons(); }
+/* ---------- ✨ App Maker: describe it, Rival AI Code builds it, it installs itself on the desktop ---------- */
+const MAKE_TYPES={'3d':['🧊','3D game','Make a complete, polished, realistic 3D game with the Rival 3D engine (index.html loads game.js with type="module", plus style.css). Use a title screen menu, a HUD, sounds, a clear goal, a win or lose screen and a restart. The game: '],
+  '2d':['🕹️','2D game','Make a complete, polished 2D canvas game (index.html, style.css, game.js) with a title screen, juicy effects (particles, screen shake), Web Audio sounds, a score, a high score saved in localStorage and a restart. The game: '],
+  'app':['📱','App','Make a complete, useful and beautiful app (index.html, style.css, app.js) with a modern design that works on phones, and that saves its data with localStorage. The app: '],
+  'site':['🌐','Website','Make a complete, beautiful multi-page website (at least 3 pages that share a menu, style.css and script.js) with a modern design, hover effects and a fun interactive feature. The website: ']};
+const MAKE_IDEAS={'3d':['a dirt bike race on a snowy mountain','a zombie-free survival island with a day timer','a night city driving game collecting coins','a jetpack race through floating rings'],'2d':['a flappy rocket in space','a soccer penalty shootout','a platformer with lava and keys','a snake game with power-ups'],'app':['a homework planner with due dates','a workout timer with sets','a pixel art drawing app','a flashcards quiz maker'],'site':['a fan site for my favorite team','a guide to dinosaurs','a school club website','a recipe book']};
+function appMaker(){ const W=win({ic:'✨',title:'App Maker',w:620,h:560,kind:'maker'}); let t='3d';
+  W.body.innerHTML=`<div class="set"><h2 style="margin:0 0 4px">✨ Make an app with AI</h2><p class="mut" style="margin:0 0 12px;font-size:14px">Say what you want. Rival AI Code writes all the code, tests it, fixes errors, and puts it on your desktop like a real app.</p>
+    <div class="chips mk"></div><textarea class="inp q" rows="4" style="width:100%;font-size:15px" placeholder="Describe it…"></textarea><div class="chips ideas" style="margin-top:8px"></div>
+    <div class="row" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input class="inp nm" placeholder="App name (optional)" style="flex:1"><input class="inp ic" value="🚀" maxlength="4" style="width:56px;text-align:center;font-size:20px" title="Icon (an emoji)"><button class="btn p go" style="font-size:15px;padding:10px 18px">✨ Make it</button></div>
+    <p class="mut" style="font-size:12px;margin-top:10px">Big games take 1-2 minutes. When it's done, share it in the 🛍️ App Store!</p></div>`;
+  const draw=()=>{ W.body.querySelector('.mk').innerHTML=Object.entries(MAKE_TYPES).map(([k,v])=>`<button data-t="${k}" class="${k===t?'on':''}">${v[0]} ${v[1]}</button>`).join(''); W.body.querySelector('.ideas').innerHTML=MAKE_IDEAS[t].map(x=>`<button data-i="${esc(x)}">💡 ${esc(x)}</button>`).join(''); W.body.querySelector('.ic').value=MAKE_TYPES[t][0]; };
+  W.body.onclick=e=>{ const b=e.target.closest('[data-t]'), i=e.target.closest('[data-i]'); if(b){ t=b.dataset.t; draw(); } if(i) W.body.querySelector('.q').value=i.dataset.i;
+    if(e.target.closest('.go')){ const q=W.body.querySelector('.q').value.trim(); if(!q) return toast('Describe what to make first!'); const nm=(W.body.querySelector('.nm').value.trim()||q.replace(/^(a|an|the)\s+/i,'').split(/\s+/).slice(0,3).join(' ')).replace(/[\/\\]/g,'-').replace(/^./,c=>c.toUpperCase());
+      const root=uniq('Apps/'+nm); mkdir(root); ST.meta[root]={icon:W.body.querySelector('.ic').value||MAKE_TYPES[t][0],title:nm}; save(true); W.close(); open('ai',{p:root,ask:MAKE_TYPES[t][2]+q,install:true}); } };
+  draw(); setTimeout(()=>W.body.querySelector('.q').focus(),50); return W; }
+/* ---------- 🛍️ App Store ---------- */
+async function getApp(id){ const d=await fetch(SRV+'/ap/get?id='+encodeURIComponent(id)).then(r=>r.json()).catch(()=>null); if(!d||!d.files) { toast('😕 Could not download that app.'); return null; }
+  const root=uniq('Apps/'+String(d.title||'App').replace(/[\/\\]/g,'-')); for(const [f,c] of Object.entries(d.files)){ const k=join(root,norm(f)); if(!k.startsWith(root+'/')) continue; ST.f[k]=c; } mkdir(root); ST.installed[id]=root; install(root,d.icon,d.title); bump(); return root; }
+function appAppStore(focus){ const W=win({ic:'🛍️',title:'App Store',w:860,h:600,kind:'appstore'}); let tab='discover', cat='All', list=null, q='';
+  W.body.innerHTML=`<div class="tool"><button class="btn" data-tab="discover">🔥 Discover</button><button class="btn" data-tab="publish">📤 Publish an app</button><button class="btn" data-tab="mine">📦 My apps</button><span style="flex:1"></span><input class="inp sq" placeholder="Search apps…" style="width:180px"></div><div class="store"></div>`;
+  const S=W.body.querySelector('.store');
+  const card=a=>{ const inst=ST.installed[a.id]&&isDir(ST.installed[a.id]); return `<div class="kit"><div class="k1"><span>${esc(a.icon||'📦')}</span><div><b>${esc(a.title)}</b><br><small>${esc(a.cat||'Apps')} · by ${esc(a.name||'someone')} · ⬇ ${a.gets||0} · ❤️ ${a.likes||0}</small></div></div><small>${esc(a.descr||'')}</small><div style="display:flex;gap:6px">${inst?`<button class="btn g" data-open="${esc(ST.installed[a.id])}" style="flex:1">▶ Open</button>`:`<button class="btn p" data-get="${a.id}" style="flex:1">⬇ Get</button>`}<button class="btn" data-like="${a.id}" title="Like">❤️</button></div></div>`; };
+  async function draw(){ W.body.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('p',b.dataset.tab===tab));
+    if(tab==='discover'){ if(!list){ S.innerHTML='<p class="mut">Loading apps…</p>'; const d=await fetch(SRV+'/ap/list').then(r=>r.json()).catch(()=>null); list=(d&&d.apps)||[]; }
+      const cats=['All',...new Set(list.map(a=>a.cat||'Apps'))]; const L=list.filter(a=>(cat==='All'||a.cat===cat)&&(!q||(a.title+' '+a.descr+' '+a.name).toLowerCase().includes(q)));
+      S.innerHTML=`<h2 style="margin:0 0 4px">🛍️ App Store</h2><p class="mut" style="margin:0 0 10px;font-size:14px">Apps and games made by players (most with ✨ App Maker). Every app is checked by the owner first. Get one and it appears on your desktop.</p><div class="chips">${cats.map(c=>`<button data-cat="${esc(c)}" class="${c===cat?'on':''}">${esc(c)}</button>`).join('')}</div>
+        <div class="sgrid">${L.map(card).join('')||`<p class="mut">${list.length?'No apps match.':'No apps yet. Be the first: make one with ✨ App Maker and publish it!'}</p>`}</div>
+        <h3 style="margin:18px 0 8px">⬇️ Starter kits</h3><div class="sgrid">${KITS.slice(0,6).map(k=>`<div class="kit"><div class="k1"><span>${k.ic}</span><div><b>${esc(k.name)}</b><br><small>${esc(k.cat)}</small></div></div><small>${esc(k.desc)}</small><button class="btn" data-kits="1">See in Downloads</button></div>`).join('')}</div>`; }
+    if(tab==='publish'){ const ps=projects(); S.innerHTML=`<h2 style="margin:0 0 4px">📤 Publish an app</h2><p class="mut" style="margin:0 0 12px;font-size:14px">Share something you made so everyone can download it. The owner checks it first. Keep it school-friendly and your own work.</p>`+(ps.length?`<div style="display:grid;gap:8px;max-width:520px"><label class="mut">Which project?<select class="inp pp" style="width:100%">${ps.map(p=>`<option value="${esc(p)}">${esc(appIcon(p))} ${esc(p)}</option>`).join('')}</select></label>
+        <div style="display:flex;gap:8px"><input class="inp pic" maxlength="4" style="width:56px;text-align:center;font-size:20px" title="Icon"><input class="inp pt" maxlength="40" placeholder="App name" style="flex:1"></div>
+        <select class="inp pc">${['Games','3D','Apps','Websites','Music','Art','Learning'].map(c=>`<option>${c}</option>`).join('')}</select><textarea class="inp pd" rows="3" maxlength="240" placeholder="What is it? How do you play or use it?"></textarea><button class="btn p" data-pub="1" style="padding:10px">📤 Send to the App Store</button><div class="pm mut"></div></div>`:'<p class="mut">You have no projects yet. Make one with ✨ App Maker first!</p>');
+      const pp=S.querySelector('.pp'); if(pp){ const fill=()=>{ S.querySelector('.pic').value=appIcon(pp.value); S.querySelector('.pt').value=(ST.meta[pp.value]&&ST.meta[pp.value].title)||base(pp.value); }; pp.onchange=fill; if(focus&&ps.includes(focus)) pp.value=focus; fill(); } }
+    if(tab==='mine'){ S.innerHTML='<p class="mut">Loading…</p>'; const d=await fetch(SRV+'/ap/mine?pid='+encodeURIComponent(me().pid)).then(r=>r.json()).catch(()=>null); const L=(d&&d.apps)||[];
+      const inst=Object.entries(ST.installed).filter(([id,p])=>isDir(p));
+      S.innerHTML=`<h3 style="margin:0 0 8px">📦 Apps you published</h3>`+(L.length?L.map(a=>`<div style="padding:6px 0">${esc(a.icon)} <b>${esc(a.title)}</b> · ${{wait:'⏳ waiting for the owner',ok:'✅ in the App Store',no:'❌ not approved'}[a.st]||a.st} · ⬇ ${a.gets} · ❤️ ${a.likes}</div>`).join(''):'<p class="mut">None yet.</p>')+`<h3 style="margin:16px 0 8px">⬇ Apps you got</h3>`+(inst.length?inst.map(([id,p])=>`<div style="padding:6px 0">${esc(appIcon(p))} <b>${esc(base(p))}</b> <button class="btn" data-open="${esc(p)}">▶ Open</button></div>`).join(''):'<p class="mut">None yet.</p>'); } }
+  W.body.querySelector('.sq').oninput=e=>{ q=e.target.value.trim().toLowerCase(); tab='discover'; draw(); };
+  W.body.addEventListener('click',async e=>{ const b=e.target.closest('button'); if(!b) return; const d=b.dataset;
+    if(d.tab){ tab=d.tab; draw(); } if(d.cat){ cat=d.cat; draw(); } if(d.kits) open('store');
+    if(d.open) appBrowser(d.open+'/index.html',true);
+    if(d.get){ b.disabled=true; b.textContent='Downloading…'; const r=await getApp(d.get); if(r){ toast(`${esc(appIcon(r))} <b>${esc(base(r))}</b> installed on your desktop!`); appBrowser(r+'/index.html',true); } list=null; draw(); }
+    if(d.like){ const r=await fetch(SRV+'/ap/like',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pid:me().pid,id:d.like})}).then(x=>x.json()).catch(()=>null); if(r&&r.ok){ toast(r.liked?'❤️ Liked!':'Like removed'); list=null; draw(); } }
+    if(d.pub){ const root=S.querySelector('.pp').value, files={}; let size=0; for(const f of allFiles(root)){ const c=ST.f[join(root,f)]; size+=c.length; files[f]=c; }
+      if(!files['index.html']) return S.querySelector('.pm').textContent='This project needs an index.html.';
+      if(size>600000) return S.querySelector('.pm').textContent='This app is too big to publish (max 600 KB). Remove big pictures.';
+      b.disabled=true; S.querySelector('.pm').textContent='Sending…';
+      const r=await fetch(SRV+'/ap/submit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...me(),app:{title:S.querySelector('.pt').value.trim(),icon:S.querySelector('.pic').value.trim(),cat:S.querySelector('.pc').value,desc:S.querySelector('.pd').value.trim(),files}})}).then(x=>x.json()).catch(()=>null);
+      b.disabled=false; S.querySelector('.pm').innerHTML=r&&r.ok?'📨 Sent! The owner will check it. See it in 📦 My apps.':({title:'Please pick a friendlier name or description.',many:'You can publish up to 5 apps a day.',big:'Too big (max 600 KB).',noindex:'It needs an index.html.',bad:'Give it a name first.'}[r&&r.err]||'Could not send it. Try again.'); } });
+  if(focus&&/^[a-z0-9]{10}$/.test(focus)){ fetch(SRV+'/ap/get?id='+focus).then(r=>r.json()).then(a=>{ if(!a||a.err) return; S.innerHTML=`<h2 style="margin:0 0 10px">${esc(a.icon)} ${esc(a.title)}</h2><p class="mut">by ${esc(a.name)} · ${esc(a.cat)}${a.st==='wait'?' · ⏳ waiting for approval':''}</p><p>${esc(a.descr)}</p><button class="btn p" data-get="${a.id}">⬇ Get and open</button> <button class="btn" data-tab="discover">See all apps</button>`; }).catch(()=>draw()); }
+  else { if(focus) tab='publish'; draw(); }
+  return W; }
+/* ---------- 🗑️ Recycle Bin ---------- */
+function appTrash(){ const W=win({ic:'🗑️',title:'Recycle Bin',w:560,h:420,kind:'trash'});
+  const draw=()=>{ W.body.innerHTML=`<div class="tool"><span class="mut" style="flex:1;font-size:13px">${ST.trash.length} deleted item${ST.trash.length===1?'':'s'}</span><button class="btn" data-a="empty">🔥 Empty the bin</button></div><div class="store">`+(ST.trash.length?ST.trash.map((t,i)=>`<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="font-size:22px">${icon(t.p)}</span><div style="flex:1;min-width:0"><b>${esc(base(t.p))}</b><br><small class="mut">from ${esc(dirOf(t.p)||'This PC')} · ${new Date(t.ts).toLocaleString()}</small></div><button class="btn g" data-r="${i}">↩ Restore</button><button class="btn" data-x="${i}">✕</button></div>`).join(''):'<p class="mut">The bin is empty. 🎉</p>')+'</div>'; };
+  W.body.onclick=e=>{ const b=e.target.closest('button'); if(!b) return; const d=b.dataset;
+    if(d.r!=null){ const t=ST.trash.splice(+d.r,1)[0]; let p=t.p; if(exists(p)) p=uniq(p); for(const [k,c] of Object.entries(t.files)) ST.f[p+k.slice(t.p.length)]=c; for(const dd of t.dirs) { const q=p+dd.slice(t.p.length); if(!ST.d.includes(q)) ST.d.push(q); } if(dirOf(p)) mkdir(dirOf(p)); save(true); bump(); drawIcons(); toast('↩ Restored '+esc(base(p))); draw(); }
+    if(d.x!=null){ ST.trash.splice(+d.x,1); save(); draw(); }
+    if(d.a==='empty'&&ST.trash.length&&confirm('Delete everything in the bin forever?')){ ST.trash=[]; save(true); draw(); } };
+  W.on(draw); draw(); return W; }
+/* ---------- 🎨 Paint ---------- */
+function appPaint(){ const W=win({ic:'🎨',title:'Paint',w:820,h:600,kind:'paint'});
+  W.body.innerHTML=`<div class="tool"><input type="color" class="pc" value="#ec4899"><input type="range" class="ps" min="1" max="60" value="8" style="width:90px"><button class="btn on" data-t="brush">🖌️ Brush</button><button class="btn" data-t="eraser">🧽 Eraser</button><button class="btn" data-t="rainbow">🌈 Rainbow</button><button class="btn" data-t="line">📏 Line</button><button class="btn" data-t="rect">⬛ Box</button><button class="btn" data-t="circle">⚪ Circle</button><button class="btn" data-t="fill">🪣 Fill</button><button class="btn" data-a="undo">↩</button><button class="btn" data-a="clear">🗑️</button><button class="btn p" data-a="save">💾 Save</button></div><div style="flex:1;min-height:0;background:#e5e7eb;overflow:hidden"><canvas style="background:#fff;display:block;touch-action:none;cursor:crosshair"></canvas></div>`;
+  const cv=W.body.querySelector('canvas'), g=cv.getContext('2d',{willReadFrequently:true}); let tool='brush', down=null, last=null, hue=0, snap=null; const undo=[];
+  const fit=()=>{ const r=cv.parentElement.getBoundingClientRect(); if(r.width<10) return; const img=cv.width?g.getImageData(0,0,cv.width,cv.height):null; cv.width=Math.floor(r.width); cv.height=Math.floor(r.height); g.fillStyle='#fff'; g.fillRect(0,0,cv.width,cv.height); if(img) g.putImageData(img,0,0); };
+  setTimeout(fit,30); new ResizeObserver(fit).observe(cv.parentElement);
+  const col=()=>tool==='eraser'?'#ffffff':tool==='rainbow'?`hsl(${hue=(hue+4)%360},90%,55%)`:W.body.querySelector('.pc').value, sz=()=>+W.body.querySelector('.ps').value;
+  const pos=e=>{ const r=cv.getBoundingClientRect(); return [e.clientX-r.left,e.clientY-r.top]; };
+  function flood(x,y,hex){ const img=g.getImageData(0,0,cv.width,cv.height), d=img.data, w=cv.width, h=cv.height, i0=(y*w+x)*4, t=[d[i0],d[i0+1],d[i0+2]]; const c=[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)]; if(t.every((v,k)=>Math.abs(v-c[k])<3)) return; const st=[[x,y]], same=i=>Math.abs(d[i]-t[0])<40&&Math.abs(d[i+1]-t[1])<40&&Math.abs(d[i+2]-t[2])<40; while(st.length){ const [px,py]=st.pop(); if(px<0||py<0||px>=w||py>=h) continue; const i=(py*w+px)*4; if(!same(i)) continue; d[i]=c[0]; d[i+1]=c[1]; d[i+2]=c[2]; d[i+3]=255; st.push([px+1,py],[px-1,py],[px,py+1],[px,py-1]); } g.putImageData(img,0,0); }
+  cv.onpointerdown=e=>{ cv.setPointerCapture(e.pointerId); undo.push(g.getImageData(0,0,cv.width,cv.height)); if(undo.length>20) undo.shift(); const p=pos(e); if(tool==='fill'){ flood(Math.floor(p[0]),Math.floor(p[1]),W.body.querySelector('.pc').value); return; } down=p; last=p; snap=g.getImageData(0,0,cv.width,cv.height); };
+  cv.onpointermove=e=>{ if(!down) return; const p=pos(e); g.lineCap='round'; g.lineJoin='round'; g.lineWidth=sz(); g.strokeStyle=g.fillStyle=col();
+    if(['brush','eraser','rainbow'].includes(tool)){ g.beginPath(); g.moveTo(...last); g.lineTo(...p); g.stroke(); last=p; return; }
+    g.putImageData(snap,0,0); g.beginPath(); if(tool==='line'){ g.moveTo(...down); g.lineTo(...p); g.stroke(); } if(tool==='rect') g.strokeRect(down[0],down[1],p[0]-down[0],p[1]-down[1]); if(tool==='circle'){ g.ellipse((down[0]+p[0])/2,(down[1]+p[1])/2,Math.abs(p[0]-down[0])/2,Math.abs(p[1]-down[1])/2,0,0,7); g.stroke(); } };
+  cv.onpointerup=()=>{ down=null; };
+  W.body.querySelector('.tool').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; if(b.dataset.t){ tool=b.dataset.t; W.body.querySelectorAll('[data-t]').forEach(x=>x.classList.toggle('on',x===b)); }
+    if(b.dataset.a==='undo'&&undo.length) g.putImageData(undo.pop(),0,0);
+    if(b.dataset.a==='clear'){ undo.push(g.getImageData(0,0,cv.width,cv.height)); g.fillStyle='#fff'; g.fillRect(0,0,cv.width,cv.height); }
+    if(b.dataset.a==='save'){ const n=prompt('Name your drawing:','My drawing'); if(!n) return; const p=uniq('Pictures/'+n.replace(/[\/\\]/g,'-')+'.png'); write(p,cv.toDataURL('image/png')); toast('💾 Saved to '+esc(p)+'<br><button class="btn" data-x="1">🖼️ Open Photos</button>').onclick=e2=>{ if(e2.target.closest('[data-x]')) open('photos'); }; } };
+  return W; }
+/* ---------- 🖼️ Photos ---------- */
+function appPhotos(){ const W=win({ic:'🖼️',title:'Photos',w:760,h:540,kind:'photos'}); let cur=-1;
+  const imgs=()=>Object.keys(ST.f).filter(k=>isImg(k)&&imgSrc(k)).sort();
+  const draw=()=>{ const L=imgs(); if(cur>=0&&L[cur]){ const p=L[cur]; W.set(base(p)); W.body.innerHTML=`<div class="tool"><button class="btn" data-a="back">← All photos</button><button class="btn" data-a="prev">◀</button><button class="btn" data-a="next">▶</button><span class="mut" style="flex:1;font-size:12px">${esc(p)}</span><button class="btn" data-a="wall">🖼️ Set as wallpaper</button><button class="btn" data-a="del">🗑️</button></div><div class="imgv" style="background:#0b0f1a"><img src="${esc(imgSrc(p))}" style="max-width:96%;max-height:96%;object-fit:contain"></div>`; return; }
+    cur=-1; W.set('Photos'); W.body.innerHTML=`<div class="tool"><button class="btn" data-a="up">📤 Add pictures</button><button class="btn" data-a="paint">🎨 Draw one</button><span class="mut" style="font-size:12px">${L.length} picture${L.length===1?'':'s'}</span></div><div class="fgrid" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr))">${L.map((p,i)=>`<button class="fi" data-i="${i}"><img src="${esc(imgSrc(p))}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:#fff"><span style="font-size:11px">${esc(base(p))}</span></button>`).join('')||'<div class="empty">No pictures yet. Draw one in 🎨 Paint or add some!</div>'}</div>`; };
+  W.body.onclick=e=>{ const b=e.target.closest('button'); if(!b) return; const L=imgs(); if(b.dataset.i!=null){ cur=+b.dataset.i; draw(); }
+    const a=b.dataset.a; if(a==='back'){ cur=-1; draw(); } if(a==='prev'){ cur=(cur-1+L.length)%L.length; draw(); } if(a==='next'){ cur=(cur+1)%L.length; draw(); }
+    if(a==='wall'){ ST.wallImg=L[cur]; save(); wall(); toast('🖼️ New wallpaper!'); } if(a==='del'&&confirm('Move this picture to the Recycle Bin?')){ rm(L[cur]); cur=Math.min(cur,imgs().length-1); draw(); }
+    if(a==='up') upload('Pictures'); if(a==='paint') open('paint'); };
+  W.on(()=>{ if(cur<0) draw(); }); draw(); return W; }
+/* ---------- 🧮 Calculator ---------- */
+function appCalc(){ const W=win({ic:'🧮',title:'Calculator',w:320,h:470,kind:'calc'}); let t='';
+  const keys=['C','(',')','÷','7','8','9','×','4','5','6','−','1','2','3','+','±','0','.','=','√','x²','%','⌫'];
+  W.body.innerHTML=`<div style="padding:12px;display:flex;flex-direction:column;gap:10px;flex:1"><div class="cs" style="background:#05070f;border-radius:12px;padding:14px;text-align:right;font:700 34px ui-monospace,Consolas,monospace;min-height:64px;overflow:hidden;word-break:break-all">0</div><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;flex:1">${keys.map(k=>`<button class="btn" data-k="${k}" style="font-size:20px;${'÷×−+='.includes(k)?'background:#f59e0b;color:#111':''}">${k}</button>`).join('')}</div></div>`;
+  const scr=W.body.querySelector('.cs'), ev=s=>{ const m=s.replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-'); if(!/^[0-9+\-*/(). %]+$/.test(m)) throw 0; return Math.round(Function('return ('+m.replace(/%/g,'/100')+')')()*1e10)/1e10; };
+  const press=k=>{ try{ if(k==='C') t=''; else if(k==='⌫') t=t.slice(0,-1); else if(k==='=') t=String(ev(t)); else if(k==='√') t=String(Math.round(Math.sqrt(ev(t))*1e10)/1e10); else if(k==='x²') t=String(ev(t)**2); else if(k==='±') t=t.startsWith('-')?t.slice(1):'-'+t; else t=(t==='Error'?'':t)+k; }catch(e){ t='Error'; } scr.textContent=t||'0'; };
+  W.body.onclick=e=>{ const b=e.target.closest('[data-k]'); if(b) press(b.dataset.k); };
+  W.el.tabIndex=0; W.el.addEventListener('keydown',e=>{ const m={'*':'×','/':'÷','-':'−',Enter:'=',Backspace:'⌫',Escape:'C'}; const k=m[e.key]||e.key; if(keys.includes(k)){ e.preventDefault(); press(k); } }); W.el.focus(); return W; }
+/* ---------- ⏰ Clock: time, stopwatch, timer ---------- */
+function appClock(){ const W=win({ic:'⏰',title:'Clock',w:420,h:440,kind:'clock'}); let sw=0, swOn=false, swT=0, tm=0, tmEnd=0;
+  W.body.innerHTML=`<div class="set" style="text-align:center"><div class="ct" style="font:800 54px ui-monospace,Consolas,monospace"></div><div class="cd mut"></div><h4>⏱️ Stopwatch</h4><div class="sw" style="font:700 30px ui-monospace,Consolas,monospace">0:00.0</div><div style="display:flex;gap:6px;justify-content:center;margin-top:6px"><button class="btn g" data-a="sw">Start</button><button class="btn" data-a="swr">Reset</button></div>
+    <h4>⏲️ Timer</h4><div style="display:flex;gap:6px;justify-content:center;align-items:center"><input class="inp tmn" type="number" min="0" max="180" value="5" style="width:70px"> min <button class="btn p" data-a="tm">Start</button><button class="btn" data-a="tmx">Stop</button></div><div class="tmv" style="font:700 30px ui-monospace,Consolas,monospace;margin-top:6px"></div></div>`;
+  const f=ms=>{ const s=ms/1000; return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')+'.'+Math.floor((s*10)%10); };
+  const beep=()=>{ try{ const a=new AudioContext(); for(let i=0;i<6;i++){ const o=a.createOscillator(), g=a.createGain(); o.frequency.value=880; g.gain.setValueAtTime(.25,a.currentTime+i*.35); g.gain.setValueAtTime(0,a.currentTime+i*.35+.2); o.connect(g).connect(a.destination); o.start(a.currentTime+i*.35); o.stop(a.currentTime+i*.35+.22); } }catch(e){} };
+  const tick=setInterval(()=>{ if(!W.el.isConnected) return clearInterval(tick); const d=new Date(); W.body.querySelector('.ct').textContent=d.toLocaleTimeString(); W.body.querySelector('.cd').textContent=d.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric',year:'numeric'});
+    W.body.querySelector('.sw').textContent=f(sw+(swOn?Date.now()-swT:0)); if(tmEnd){ const left=tmEnd-Date.now(); if(left<=0){ tmEnd=0; W.body.querySelector('.tmv').textContent='⏰ Time\'s up!'; beep(); toast('⏰ Timer done!'); } else W.body.querySelector('.tmv').textContent=f(left).slice(0,-2); } },100);
+  W.body.onclick=e=>{ const a=e.target.closest('[data-a]'); if(!a) return; const k=a.dataset.a;
+    if(k==='sw'){ if(swOn){ sw+=Date.now()-swT; swOn=false; a.textContent='Start'; } else { swT=Date.now(); swOn=true; a.textContent='Pause'; } } if(k==='swr'){ sw=0; swT=Date.now(); }
+    if(k==='tm'){ tmEnd=Date.now()+Math.max(0.1,+W.body.querySelector('.tmn').value||1)*60000; } if(k==='tmx'){ tmEnd=0; W.body.querySelector('.tmv').textContent=''; } };
+  return W; }
+/* ---------- 📊 Task Manager ---------- */
+function appTasks(){ const W=win({ic:'📊',title:'Task Manager',w:520,h:460,kind:'tasks'});
+  const draw=()=>{ const n=new Blob([JSON.stringify(ST)]).size, tr=new Blob([JSON.stringify(ST.trash)]).size; const big=Object.keys(ST.f).map(k=>[k,ST.f[k].length]).sort((a,b)=>b[1]-a[1]).slice(0,6);
+    W.body.innerHTML=`<div class="set"><h4 style="margin-top:0">🪟 Open windows (${WINS.length})</h4>${WINS.map(w=>`<div style="display:flex;align-items:center;gap:8px;padding:4px 0"><span style="flex:1">${esc(w.ic+' '+w.title)}</span>${w===W?'<span class="mut">this one</span>':`<button class="btn" data-end="${w.id}">End task</button>`}</div>`).join('')}
+      <button class="btn" data-a="pic" style="margin-top:8px">🖼️ Use one of my pictures…</button><h4>💾 Storage</h4><div class="pb"><i style="width:${Math.min(100,n/40960).toFixed(1)}%"></i></div><p class="mut" style="font-size:13px">${(n/1024).toFixed(0)} KB of about 4,000 KB · ${Object.keys(ST.f).length} files · Recycle Bin ${(tr/1024).toFixed(0)} KB ${ST.trash.length?'<button class="btn" data-a="empty">Empty bin</button>':''}</p>
+      <h4>📦 Biggest files</h4>${big.map(([k,l])=>`<div style="display:flex;gap:8px;padding:3px 0;font-size:13px"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(k)}</span><span class="mut">${(l/1024).toFixed(1)} KB</span></div>`).join('')}</div>`; };
+  W.body.onclick=e=>{ const b=e.target.closest('button'); if(!b) return; if(b.dataset.end){ const w=WINS.find(x=>x.id==b.dataset.end); if(w) w.close(); draw(); } if(b.dataset.a==='empty'&&confirm('Empty the Recycle Bin?')){ ST.trash=[]; save(true); draw(); } };
+  const t=setInterval(()=>{ if(!W.el.isConnected) return clearInterval(t); if(!W.el.contains(document.activeElement)) draw(); },2000); draw(); return W; }
+/* ---------- 💬 Rival Assistant ---------- */
+function appAssistant(){ const W=win({ic:'💬',title:'Rival Assistant',w:520,h:580,kind:'assist'}); const LOG=[]; let busy=false;
+  W.body.innerHTML=`<div class="ai"><div class="alog"></div><div class="hint">${['🧠 Help me with homework','💡 Give me an app idea','🎮 How do I make a 3D game?','😂 Tell me a joke'].map(h=>`<button data-h="${esc(h)}">${esc(h)}</button>`).join('')}</div><div class="aask"><textarea class="inp q" placeholder="Ask me anything… (Enter to send)"></textarea><button class="btn p" data-a="go">Send</button></div></div>`;
+  const alog=W.body.querySelector('.alog'), q=W.body.querySelector('.q');
+  const md=t=>esc(t).replace(/```(\w*)\n([\s\S]*?)```/g,(a,l,c)=>`<pre>${c}</pre>`).replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/^#{1,4} (.+)$/gm,'<b>$1</b>').replace(/^\s*[-*] /gm,'• ').replace(/\n/g,'<br>').replace(/<pre>([\s\S]*?)<\/pre>/g,(a,c)=>'<pre>'+c.replace(/<br>/g,'\n')+'</pre>');
+  const draw=()=>{ alog.innerHTML=(LOG.length?'':'<div class="am a">👋 Hi! I\'m Rival Assistant. Ask me questions, get help with homework, or get ideas. To <b>build</b> something, use ✨ App Maker or 🤖 Rival AI Code.</div>')+LOG.map(m=>`<div class="am ${m.role==='user'?'u':'a'}">${m.role==='user'?esc(m.content):md(m.content)}</div>`).join('')+(busy?'<div class="am a typing">💬 Thinking</div>':''); alog.scrollTop=alog.scrollHeight; };
+  const ask=async t=>{ t=String(t||'').trim(); if(!t||busy) return; LOG.push({role:'user',content:t}); busy=true; draw();
+    let r=null; try{ r=await fetch(SRV+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'chat',messages:LOG.slice(-12)})}).then(x=>x.json()); }catch(e){}
+    busy=false; LOG.push({role:'assistant',content:r&&r.reply?r.reply:'😕 '+((r&&r.err)||'I could not answer right now. Try again.')}); draw(); };
+  W.body.onclick=e=>{ const h=e.target.closest('[data-h]'); if(h) return ask(h.dataset.h.replace(/^\S+\s/,'')); if(e.target.closest('[data-a="go"]')){ const t=q.value; q.value=''; ask(t); } };
+  q.onkeydown=e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); const t=q.value; q.value=''; ask(t); } };
+  draw(); setTimeout(()=>q.focus(),50); return W; }
+/* ---------- 🎮 Arcade: the Arcade Rivals games inside a window ---------- */
+function appArcade(){ const W=win({ic:'🎮',title:'Arcade',w:980,h:640,kind:'arcade'}); W.body.innerHTML=`<div class="tool"><button class="btn" data-u="./">🏠 Home</button><button class="btn" data-u="more">🌐 More games</button><button class="btn" data-u="city">🌍 Rival World</button><button class="btn" data-u="code">💻 Rival Code</button><span style="flex:1"></span><button class="btn" data-a="tab">↗ Open in a tab</button></div><div class="bv"><iframe src="./" title="Arcade Rivals" allow="fullscreen; autoplay; gamepad; pointer-lock"></iframe></div>`;
+  const fr=W.body.querySelector('iframe'); W.body.querySelector('.tool').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; if(b.dataset.u) fr.src=b.dataset.u; if(b.dataset.a==='tab') window.open(fr.contentWindow.location.href,'_blank'); }; return W; }
 /* ---------- Settings ---------- */
 function appSettings(){ const W=win({ic:'⚙️',title:'Settings',w:520,h:520,kind:'settings'});
   function draw(){ const n=new Blob([JSON.stringify(ST)]).size;
@@ -458,7 +613,7 @@ function appSettings(){ const W=win({ic:'⚙️',title:'Settings',w:520,h:520,ki
     <h4>💾 Storage</h4><div class="pb"><i style="width:${Math.min(100,n/40960).toFixed(1)}%"></i></div><p class="mut" style="font-size:13px">${(n/1024).toFixed(0)} KB of about 4,000 KB used · ${Object.keys(ST.f).length} files · ${projects().length} projects. Your files are saved in this browser on this device.</p>
     <h4>ℹ️ About</h4><p class="mut" style="font-size:13px;line-height:1.6">Rival PC 1.0 is a pretend computer for building websites, games and apps. Pages you make run in a locked box: they can't use the internet or see your account. 🤖 Rival AI Code runs in the cloud.</p>
     <h4>⚠️ Danger zone</h4><button class="btn" data-a="reset" style="background:#7f1d1d">Reset Rival PC (delete everything)</button></div>`; }
-  W.body.onclick=e=>{ const w=e.target.closest('[data-w]'); if(w){ ST.wall=+w.dataset.w; save(); wall(); draw(); }
+  W.body.onclick=e=>{ const w=e.target.closest('[data-w]'); if(w){ ST.wall=+w.dataset.w; ST.wallImg=null; save(); wall(); draw(); } if(e.target.closest('[data-a="pic"]')) open('photos');
     if(e.target.closest('[data-a="reset"]')&&confirm('Delete ALL your Rival PC files and projects? This can\'t be undone.')&&confirm('Really sure?')){ localStorage.removeItem(KEY); location.reload(); } };
   draw(); return W; }
 /* ================= real downloads (.zip for folders) ================= */
@@ -477,19 +632,23 @@ function saveBlob(blob,name){ const a=document.createElement('a'); a.href=URL.cr
 function downloadZip(p){ const fs=allFiles(p); if(!fs.length) return toast('That folder is empty.'); saveBlob(zip(fs.map(f=>[base(p)+'/'+f,ST.f[join(p,f)]])),base(p).replace(/[^\w\- ]/g,'')+'.zip'); toast('💾 Saved '+esc(base(p))+'.zip to your real computer. Unzip it and open index.html in any browser.'); }
 function downloadFile(p){ saveBlob(new Blob([bytes(ST.f[p])]),base(p)); }
 /* ================= desktop ================= */
-function wall(){ $('desk').className='w'+(ST.wall||0); }
-function drawIcons(){ const sys=[['files','📁','Files'],['store','⬇️','Downloads'],['ai','🤖','Rival AI Code'],['code','📝','Code'],['browser','🌐','Browser'],['term','💻','Terminal'],['settings','⚙️','Settings']];
-  $('icons').innerHTML=sys.map(([k,ic,n])=>`<button class="ico" data-app="${k}"><span>${ic}</span><em>${n}</em></button>`).join('')+ST.pins.filter(p=>(p+'/index.html') in ST.f).map(p=>`<button class="ico" data-pin="${esc(p)}" title="${esc(p)}"><span>🗂️</span><em>${esc(base(p))}</em></button>`).join('')+`<a class="ico" href="./" style="text-decoration:none"><span>🏠</span><em>Arcade Rivals</em></a>`; }
+function wall(){ $('desk').className='w'+(ST.wall||0); const im=ST.wallImg&&ST.f[ST.wallImg]?imgSrc(ST.wallImg):''; $('desk').style.background=im?`center/cover no-repeat url("${im}")`:''; }
+function drawIcons(){ const sys=[['files','📁','Files'],['maker','✨','App Maker'],['appstore','🛍️','App Store'],['ai','🤖','Rival AI Code'],['store','⬇️','Downloads'],['code','📝','Code'],['browser','🌐','Browser'],['term','💻','Terminal'],['assistant','💬','Assistant'],['arcade','🎮','Arcade'],['paint','🎨','Paint'],['photos','🖼️','Photos'],['trash',ST.trash&&ST.trash.length?'🗑️':'🗑️','Recycle Bin'],['settings','⚙️','Settings']];
+  $('icons').innerHTML=sys.map(([k,ic,n])=>`<button class="ico" data-app="${k}"><span>${ic}</span><em>${n}</em></button>`).join('')+ST.pins.filter(p=>(p+'/index.html') in ST.f).map(p=>`<button class="ico" data-pin="${esc(p)}" title="${esc(p)}"><span>${esc(appIcon(p))}</span><em>${esc((ST.meta[p]&&ST.meta[p].title)||base(p))}</em></button>`).join('')+`<a class="ico" href="./" style="text-decoration:none"><span>🏠</span><em>Arcade Rivals</em></a>`; }
 $('icons').onclick=e=>{ const a=e.target.closest('[data-app]'), p=e.target.closest('[data-pin]'); if(a){ const k=a.dataset.app; k==='browser'?openBrowserPicker():k==='code'?openCodePicker():open(k); } if(p) appBrowser(p.dataset.pin+'/index.html',true); };
-$('icons').oncontextmenu=e=>{ const p=e.target.closest('[data-pin]'); if(!p) return; e.preventDefault(); menu(e.clientX,e.clientY,[['▶ Open',()=>appBrowser(p.dataset.pin+'/index.html',true)],['📝 Edit code',()=>open('code',p.dataset.pin+'/index.html')],['📌 Unpin',()=>{ ST.pins=ST.pins.filter(x=>x!==p.dataset.pin); save(); drawIcons(); }]]); };
+$('icons').oncontextmenu=e=>{ const p=e.target.closest('[data-pin]'); if(!p) return; e.preventDefault(); menu(e.clientX,e.clientY,[['▶ Open',()=>appBrowser(p.dataset.pin+'/index.html',true)],['📝 Edit code',()=>open('code',p.dataset.pin+'/index.html')],['🛍️ Publish to App Store',()=>open('appstore',p.dataset.pin)],['📌 Unpin',()=>{ ST.pins=ST.pins.filter(x=>x!==p.dataset.pin); save(); drawIcons(); }]]); };
+$('desk').addEventListener('contextmenu',e=>{ if(e.target.closest('.win')||e.target.closest('.ico')) return; e.preventDefault(); menu(e.clientX,e.clientY,[['✨ Make an app',()=>open('maker')],['🛍️ App Store',()=>open('appstore')],['📁 Files',()=>open('files')],['💻 Terminal',()=>open('term')],['🖼️ Change wallpaper',()=>open('settings')]]); });
 function openBrowserPicker(){ const ps=projects(); if(!ps.length){ toast('🌐 The browser shows pages you made. Download a starter kit first!<br><button class="btn p" data-s="1">⬇️ Downloads</button>').onclick=e=>{ if(e.target.closest('[data-s]')) open('store'); }; return; } open('browser',(ST.recent.find(r=>ps.includes(r))||ps[0])+'/index.html'); }
 function openCodePicker(){ const ps=projects(); open('code',ps.length?(ST.recent.find(r=>ps.includes(r))||ps[0])+'/index.html':'Documents/Welcome.txt'); }
 function drawStart(){ const ps=projects();
-  $('start').innerHTML=`<h3>⚡ Rival PC</h3><div class="grid">${Object.entries(APPS).map(([k,a])=>`<button data-app="${k}"><span>${a.ic}</span>${a.name}</button>`).join('')}<button data-home="1"><span>🏠</span>Arcade Rivals</button></div>`+
+  $('start').innerHTML=`<input class="inp" id="sSearch" placeholder="🔍 Search apps and files…" style="width:100%;margin-bottom:10px;font-size:14px"><div id="sRes"></div><h3>⚡ Rival PC</h3><div class="grid">${Object.entries(APPS).map(([k,a])=>`<button data-app="${k}"><span>${a.ic}</span>${a.name}</button>`).join('')}<button data-home="1"><span>🏠</span>Arcade Rivals</button></div>`+
     (ps.length?`<h4>Your projects</h4>`+ps.slice(0,8).map(p=>`<div style="display:flex;gap:4px;margin-bottom:4px"><button class="btn" style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis" data-run="${esc(p)}">🗂️ ${esc(p)}</button><button class="btn" data-edit="${esc(p)}" title="Edit">📝</button><button class="btn" data-ai="${esc(p)}" title="AI">🤖</button></div>`).join(''):'<h4>Get started</h4><p class="mut" style="font-size:13px;margin:0">Open ⬇️ Downloads and grab a starter kit, or ask 🤖 Rival AI Code to build something.</p>'); }
-$('startB').onclick=()=>{ const s=$('start'); if(s.style.display==='block'){ s.style.display='none'; return; } drawStart(); s.style.display='block'; };
+$('startB').onclick=()=>{ const s=$('start'); if(s.style.display==='block'){ s.style.display='none'; return; } drawStart(); s.style.display='block'; const q=$('sSearch'); q.focus();
+  q.oninput=()=>{ const v=q.value.trim().toLowerCase(), r=$('sRes'); if(!v){ r.innerHTML=''; return; } const apps=Object.entries(APPS).filter(([k,a])=>a.name.toLowerCase().includes(v)).slice(0,5), files=Object.keys(ST.f).filter(k=>base(k).toLowerCase().includes(v)).slice(0,8);
+    r.innerHTML=apps.map(([k,a])=>`<button class="btn" data-app="${k}" style="display:block;width:100%;text-align:left;margin-bottom:4px">${a.ic} ${esc(a.name)}</button>`).join('')+files.map(f=>`<button class="btn" data-file="${esc(f)}" style="display:block;width:100%;text-align:left;margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${icon(f)} ${esc(base(f))} <span class="mut" style="font-size:11px">${esc(dirOf(f))}</span></button>`).join('')||'<p class="mut" style="font-size:13px">Nothing found.</p>'; };
+  q.onkeydown=e=>{ if(e.key==='Enter'){ const b=$('sRes').querySelector('button'); if(b) b.click(); } }; };
 $('start').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; $('start').style.display='none'; const d=b.dataset;
-  if(d.app) d.app==='browser'?openBrowserPicker():d.app==='code'?openCodePicker():open(d.app); if(d.home) location.href='./'; if(d.run) open('browser',d.run+'/index.html'); if(d.edit) open('code',d.edit+'/index.html'); if(d.ai) open('ai',d.ai); };
+  if(d.file) openFile(d.file); if(d.app) d.app==='browser'?openBrowserPicker():d.app==='code'?openCodePicker():open(d.app); if(d.home) location.href='./'; if(d.run) open('browser',d.run+'/index.html'); if(d.edit) open('code',d.edit+'/index.html'); if(d.ai) open('ai',d.ai); };
 setInterval(()=>{ const d=new Date(); $('clock').innerHTML=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+'<br>'+d.toLocaleDateString([],{month:'short',day:'numeric'}); },1000);
 addEventListener('keydown',e=>{ if(e.key==='Escape'){ $('start').style.display='none'; $('menu').style.display='none'; } });
 wall(); drawIcons();
@@ -498,7 +657,8 @@ const booted=(()=>{ try{ return sessionStorage.getItem('rrPCboot'); }catch(e){ r
 const finishBoot=()=>{ $('boot').style.opacity=0; setTimeout(()=>$('boot').remove(),500); try{ sessionStorage.setItem('rrPCboot','1'); }catch(e){} if(fresh) open('files','Documents'), setTimeout(()=>open('code','Documents/Welcome.txt'),50); };
 if(booted){ $('boot').remove(); } else { let p=0; const msgs=['Starting up…','Loading your files…','Waking up Rival AI Code…','Ready!']; const t=setInterval(()=>{ p+=9; $('bootP').style.width=Math.min(100,p)+'%'; $('bootT').textContent=msgs[Math.min(3,Math.floor(p/30))]; if(p>=110){ clearInterval(t); finishBoot(); } },60); }
 const take=k=>{ try{ const v=JSON.parse(localStorage.getItem(k)||'null'); localStorage.removeItem(k); return v&&Date.now()-v.ts<600000?v:null; }catch(e){ return null; } };
-setTimeout(()=>{ try{ ST=JSON.parse(localStorage.getItem(KEY)||'null')||ST; }catch(e){}
+setTimeout(()=>{ try{ ST=JSON.parse(localStorage.getItem(KEY)||'null')||ST; }catch(e){} ST.meta=ST.meta||{}; ST.trash=ST.trash||[]; ST.installed=ST.installed||{}; ST.pins=ST.pins||[]; ST.ls=ST.ls||{}; ST.dl=ST.dl||[]; ST.recent=ST.recent||[];
+  const qa=new URLSearchParams(location.search).get('app'); if(qa) open('appstore',qa);
   const o=take('rrPCopen'); if(o&&o.p in ST.f){ open('code',o.p); runFile(o.p); }
   const t=take('rrPCtask'); if(t&&t.ask){ const nm=(t.name||t.ask).replace(/^(make|build|create|code|write)\s+(me\s+)?(an?\s+)?/i,'').replace(/[^\w '-]/g,'').trim().split(/\s+/).slice(0,4).join(' ')||'My Project'; const r=uniq('Projects/'+nm.charAt(0).toUpperCase()+nm.slice(1)); mkdir(r); save(true); bump(); open('ai',{p:r,ask:t.ask}); }
 },booted?60:1500);

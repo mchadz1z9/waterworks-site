@@ -13,6 +13,8 @@ import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 export { THREE };
 
+/* any object with heightAt(x,z) counts as ground; anything else (a city, null) means flat ground at y=0 */
+const groundFn = t => (t && typeof t.heightAt === 'function') ? (x, z) => t.heightAt(x, z) : () => 0;
 /* ---------- random + noise ---------- */
 export function rand(seed = 1) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; }; }
 const PERLIN = new ImprovedNoise();
@@ -160,7 +162,7 @@ export function forest(game, opt = {}) {
   const leafy = new THREE.IcosahedronGeometry(1.9, 1); leafy.translate(0, 3.9, 0);
   const n = o.count, trunks = new THREE.InstancedMesh(tg, mat('wood'), n), a = new THREE.InstancedMesh(pine, new THREE.MeshStandardMaterial({ color: o.snow ? 0xe8f0f5 : 0x2f5d2a, roughness: 0.9, flatShading: true }), n), b = new THREE.InstancedMesh(pine2, new THREE.MeshStandardMaterial({ color: o.snow ? 0xf5f9fc : 0x356b2f, roughness: 0.9, flatShading: true }), n), l = new THREE.InstancedMesh(leafy, new THREE.MeshStandardMaterial({ color: 0x4d8a34, roughness: 0.9, flatShading: true }), n);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), hide = new THREE.Matrix4().makeScale(0, 0, 0), C = new THREE.Color(); const spots = [];
-  for (let i = 0; i < n; i++) { let x, z, y = 0, tries = 0; do { x = (R() - 0.5) * o.area; z = (R() - 0.5) * o.area; y = o.terrain ? o.terrain.heightAt(x, z) : 0; tries++; } while ((Math.hypot(x, z) < o.clear || (o.terrain && y < o.terrain.waterLevel + 0.8)) && tries < 20);
+  for (let i = 0; i < n; i++) { let x, z, y = 0, tries = 0; do { x = (R() - 0.5) * o.area; z = (R() - 0.5) * o.area; y = groundFn(o.terrain)(x, z); tries++; } while ((Math.hypot(x, z) < o.clear || (o.terrain && o.terrain.waterLevel != null && y < o.terrain.waterLevel + 0.8)) && tries < 20);
     const k = 0.7 + R() * 0.8; q.setFromAxisAngle(v.set(0, 1, 0), R() * 6.28); s.set(k, k * (0.85 + R() * 0.4), k); m.compose(v.set(x, y - 0.2, z), q, s); trunks.setMatrixAt(i, m);
     const isPine = o.kind === 'pine' || (o.kind === 'mixed' && R() < 0.6); a.setMatrixAt(i, isPine ? m : hide); b.setMatrixAt(i, isPine ? m : hide); l.setMatrixAt(i, isPine ? hide : m);
     C.setHSL(0.28 + R() * 0.08, 0.45, 0.25 + R() * 0.12); l.setColorAt(i, C); a.setColorAt(i, o.snow ? C.setRGB(0.92, 0.95, 0.97) : C.setHSL(0.32, 0.4, 0.2 + R() * 0.08)); spots.push({ x, z, r: 0.6 * k }); }
@@ -169,7 +171,7 @@ export function forest(game, opt = {}) {
 }
 export function rocks(game, opt = {}) { const o = Object.assign({ count: 60, area: 300, terrain: null, seed: 5 }, opt), R = rand(o.seed);
   const im = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), mat('rock'), o.count), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), cols = [];
-  for (let i = 0; i < o.count; i++) { const x = (R() - 0.5) * o.area, z = (R() - 0.5) * o.area, y = o.terrain ? o.terrain.heightAt(x, z) : 0, k = 0.4 + R() * 1.8; q.setFromEuler(e.set(R() * 3, R() * 3, R() * 3)); m.compose(new THREE.Vector3(x, y + k * 0.3, z), q, new THREE.Vector3(k * 1.3, k * 0.8, k)); im.setMatrixAt(i, m); cols.push({ x, z, r: k }); }
+  for (let i = 0; i < o.count; i++) { const x = (R() - 0.5) * o.area, z = (R() - 0.5) * o.area, y = groundFn(o.terrain)(x, z), k = 0.4 + R() * 1.8; q.setFromEuler(e.set(R() * 3, R() * 3, R() * 3)); m.compose(new THREE.Vector3(x, y + k * 0.3, z), q, new THREE.Vector3(k * 1.3, k * 0.8, k)); im.setMatrixAt(i, m); cols.push({ x, z, r: k }); }
   im.castShadow = im.receiveShadow = true; game.scene.add(im); return { mesh: im, colliders: cols }; }
 export function clouds(game, opt = {}) { const o = Object.assign({ count: 25, height: 90, area: 700, seed: 6 }, opt), R = rand(o.seed), grp = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.92, flatShading: true });
   for (let i = 0; i < o.count; i++) { const c = new THREE.Group(); for (let j = 0; j < 5; j++) { const s = new THREE.Mesh(new THREE.IcosahedronGeometry(4 + R() * 5, 1), m); s.position.set(j * 5 - 10 + R() * 3, R() * 3, R() * 4); c.add(s); } c.position.set((R() - 0.5) * o.area, o.height + R() * 30, (R() - 0.5) * o.area); c.scale.setScalar(0.8 + R()); grp.add(c); }
@@ -250,7 +252,7 @@ export function thirdPerson(game, body, opt = {}) {
   let drag = null; const el = game.renderer.domElement;
   el.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') drag = [e.clientX, e.clientY]; }); addEventListener('pointerup', () => drag = null);
   addEventListener('pointermove', e => { if (!drag) return; st.yaw -= (e.clientX - drag[0]) * 0.005; st.pitch = THREE.MathUtils.clamp(st.pitch + (e.clientY - drag[1]) * 0.004, -0.3, 1.1); drag = [e.clientX, e.clientY]; });
-  const ground = p => o.terrain ? o.terrain.heightAt(p.x, p.z) : 0;
+  const gf = groundFn(o.terrain), ground = p => gf(p.x, p.z);
   game.onUpdate(dt => {
     const ix = input.x, iy = input.y, sp = o.speed * (input.sprint ? o.sprint : 1);
     const fwd = new THREE.Vector3(-Math.sin(st.yaw), 0, -Math.cos(st.yaw)), right = new THREE.Vector3(-fwd.z, 0, fwd.x);
@@ -278,7 +280,7 @@ export function firstPerson(game, opt = {}) {
   addEventListener('mousemove', e => { if (document.pointerLockElement !== el) return; st.yaw -= e.movementX * 0.0022; st.pitch = THREE.MathUtils.clamp(st.pitch - e.movementY * 0.0022, -1.5, 1.5); });
   let tl = null; el.addEventListener('touchstart', e => { const t = e.touches[e.touches.length - 1]; if (t.clientX > innerWidth / 2) tl = [t.clientX, t.clientY, t.identifier]; });
   el.addEventListener('touchmove', e => { for (const t of e.touches) if (tl && t.identifier === tl[2]) { st.yaw -= (t.clientX - tl[0]) * 0.006; st.pitch = THREE.MathUtils.clamp(st.pitch - (t.clientY - tl[1]) * 0.006, -1.5, 1.5); tl[0] = t.clientX; tl[1] = t.clientY; } });
-  const ground = p => o.terrain ? o.terrain.heightAt(p.x, p.z) : 0; st.pos.y = ground(st.pos);
+  const gf = groundFn(o.terrain), ground = p => gf(p.x, p.z); st.pos.y = ground(st.pos);
   game.onUpdate(dt => { const sp = o.speed * (input.sprint ? o.sprint : 1); const f = new THREE.Vector3(-Math.sin(st.yaw), 0, -Math.cos(st.yaw)), r = new THREE.Vector3(-f.z, 0, f.x);
     const w = f.multiplyScalar(input.y).add(r.multiplyScalar(input.x)); if (w.lengthSq() > 1) w.normalize();
     st.vel.x = w.x * sp; st.vel.z = w.z * sp; if (input.jump && st.onGround) { st.vel.y = o.jump; st.onGround = false; }
@@ -289,7 +291,7 @@ export function firstPerson(game, opt = {}) {
 /* driving: W/S gas and brake, A/D steer, Space handbrake; the camera chases the car */
 export function drive(game, carObj, opt = {}) {
   initInput(); const o = Object.assign({ terrain: null, maxSpeed: 38, accel: 16, turn: 2.2, colliders: [], camDist: 9 }, opt); const st = { speed: 0, steer: 0 }; game.follow = carObj;
-  const ground = p => o.terrain ? o.terrain.heightAt(p.x, p.z) : 0;
+  const gf = groundFn(o.terrain), ground = p => gf(p.x, p.z);
   game.onUpdate(dt => { const gas = input.y; st.speed += gas * o.accel * dt * (gas * st.speed < 0 ? 2.2 : 1); st.speed *= 1 - dt * (input.jump ? 2.5 : 0.35); st.speed = THREE.MathUtils.clamp(st.speed, -o.maxSpeed * 0.35, o.maxSpeed);
     st.steer = THREE.MathUtils.lerp(st.steer, -input.x, 1 - Math.exp(-dt * 6)); carObj.rotation.y += st.steer * o.turn * dt * THREE.MathUtils.clamp(st.speed / 10, -1, 1);
     const prev = carObj.position.clone(); carObj.position.x += Math.sin(carObj.rotation.y) * st.speed * dt; carObj.position.z += Math.cos(carObj.rotation.y) * st.speed * dt;
@@ -307,7 +309,7 @@ export function particles(game) { const pool = []; const geo = new THREE.SphereG
   return { burst(pos, o = {}) { const n = o.count || 24, c = o.color || 0xffd23f; const m = mat('glow', c); for (let i = 0; i < n; i++) { const me = new THREE.Mesh(geo, m); me.position.copy(pos); const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8 + 0.3, Math.random() - 0.5).normalize().multiplyScalar((o.speed || 6) * (0.4 + Math.random())); const life = (o.life || 0.8) * (0.6 + Math.random() * 0.6); game.scene.add(me); pool.push({ m: me, v, life, max: life }); } } }; }
 export function collectibles(game, opt = {}) { const o = Object.assign({ count: 20, terrain: null, area: 200, color: 0xffd23f, shape: 'coin', target: null, radius: 1.6, onCollect: null, seed: 11 }, opt), R = rand(o.seed), fx = particles(game), items = [];
   const geo = o.shape === 'gem' ? new THREE.OctahedronGeometry(0.6) : o.shape === 'star' ? new THREE.IcosahedronGeometry(0.6, 0) : new THREE.CylinderGeometry(0.6, 0.6, 0.12, 24).rotateX(Math.PI / 2); const m = new THREE.MeshStandardMaterial({ color: o.color, emissive: o.color, emissiveIntensity: 0.6, metalness: 0.8, roughness: 0.25 });
-  const place = it => { const p = o.terrain ? o.terrain.spot(R) : new THREE.Vector3((R() - 0.5) * o.area, 0, (R() - 0.5) * o.area); it.position.set(p.x, p.y + 1.3, p.z); it.userData.y = p.y + 1.3; };
+  const place = it => { const p = o.terrain && o.terrain.spot ? o.terrain.spot(R) : new THREE.Vector3((R() - 0.5) * o.area, 0, (R() - 0.5) * o.area); it.position.set(p.x, p.y + 1.3, p.z); it.userData.y = p.y + 1.3; };
   for (let i = 0; i < o.count; i++) { const it = new THREE.Mesh(geo, m); it.castShadow = true; place(it); game.scene.add(it); items.push(it); }
   game.onUpdate((dt, t) => { for (const it of items) { if (!it.visible) continue; it.rotation.y += dt * 2.5; it.position.y = it.userData.y + Math.sin(t * 3 + it.id) * 0.2; if (o.target && it.position.distanceTo(o.target.position.clone().add(new THREE.Vector3(0, 1, 0))) < o.radius) { it.visible = false; fx.burst(it.position, { color: o.color }); sfx.play('coin'); o.onCollect && o.onCollect(it, items.filter(x => x.visible).length); } } });
   return { items, left: () => items.filter(x => x.visible).length, reset() { items.forEach(it => { it.visible = true; place(it); }); } }; }
@@ -330,4 +332,4 @@ export function hud(game, opt = {}) {
     menu(title, text, button = 'Play', onPlay) { const m = document.createElement('div'); m.className = 'r3menu'; m.innerHTML = `<h1></h1><p></p><button></button>`; m.querySelector('h1').textContent = title; m.querySelector('p').textContent = text || ''; const b = m.querySelector('button'); b.textContent = button; b.onclick = () => { m.remove(); game.paused = false; ac(); onPlay && onPlay(); }; document.body.appendChild(m); game.paused = true; return m; } };
 }
 /* handy: put an object on the ground */
-export function placeOn(obj, terrainObj, x, z) { obj.position.set(x, terrainObj ? terrainObj.heightAt(x, z) : 0, z); return obj; }
+export function placeOn(obj, terrainObj, x, z) { obj.position.set(x, groundFn(terrainObj)(x, z), z); return obj; }

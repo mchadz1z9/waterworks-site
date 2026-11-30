@@ -204,7 +204,11 @@ move();`},
     if(task==='fix'&&!ERRS.length&&!ask){ ask='Nothing shows in the console, but please check my game for bugs and fix them.'; }
     const show={fix:'🐞 Fix my errors',explain:'💡 Explain my code',polish:'✨ Make it look cooler',idea:'🧠 Ideas to add',make:'🎮 Make me a game: '+ask,make3d:'🧊 Make me a 3D game: '+ask,steps:'🪜 Teach me step by step: '+ask}[task]||ask; BUD.push({role:'user',content:ask||show,show}); busy=true; budDraw();
     let r=null; try{ r=await fetch(SRV+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'code',task,ask:['make','make3d','steps','help'].includes(task)?ask:ask&&ask!==show?ask:'',code:{html:cur.html,css:cur.css,js:cur.js},errors:ERRS.slice(-8),history:BUD.slice(-5,-1).map(m=>({role:m.role,content:m.content.slice(0,2500)}))})}).then(x=>x.json()); }catch(e){}
-    busy=false; BUD.push({role:'assistant',content:r&&r.reply?r.reply:'😕 '+((r&&r.err)||'Code Buddy could not be reached. Try again.')}); budSave(); budDraw(); }
+    busy=false; BUD.push({role:'assistant',content:r&&r.reply?r.reply:'😕 '+((r&&r.err)||'Code Buddy could not be reached. Try again.')}); budSave(); budDraw();
+    /* when it makes a whole game, put it in, run it, and fix errors by itself (once) */
+    if(r&&r.reply&&(task==='make'||task==='make3d'||(task==='fix'&&budAsk.auto))){ const f=parseFiles(r.reply); if(Object.keys(f).length){ UNDO.push(JSON.parse(JSON.stringify(cur))); Object.assign(cur,f); if(f.js&&!f.html&&task!=='fix'){} save(); make();
+        const tries=budAsk.auto||0; setTimeout(()=>{ const errs=[...new Set(ERRS)].slice(-5); if(errs.length&&tries<2){ BUD.push({role:'assistant',content:'🔧 I tested it and found '+(errs.length===1?'an error':errs.length+' errors')+'. Fixing '+(errs.length===1?'it':'them')+' now…'}); budDraw(); budAsk.auto=tries+1; budAsk('fix','The game crashed with: '+errs.join(' | ')+'. Fix it and return the complete changed files.'); } else { budAsk.auto=0; if(!errs.length){ BUD.push({role:'assistant',content:'✅ I put it in and tested it: it runs with no errors. Press ⛶ Big to play!'}); budSave(); budDraw(); } } },9000); } }
+    else budAsk.auto=0; }
   function buddy(){ budDraw(); document.querySelectorAll('.bq[data-task]').forEach(b=>b.onclick=()=>budAsk(b.dataset.task,''));
     $('bGo').onclick=()=>{ const v=$('bAsk').value.trim(); if(!v) return; $('bAsk').value=''; budAsk('help',v); };
     $('bAsk').onkeydown=e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); $('bGo').click(); } };
