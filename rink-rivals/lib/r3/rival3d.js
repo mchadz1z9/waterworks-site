@@ -241,7 +241,16 @@ function initInput() { if (inputOn) return; inputOn = true;
 export const input = { key: c => !!KEYS[c], get x() { return (KEYS.KeyD || KEYS.ArrowRight ? 1 : 0) - (KEYS.KeyA || KEYS.ArrowLeft ? 1 : 0) + TOUCH.x; }, get y() { return (KEYS.KeyW || KEYS.ArrowUp ? 1 : 0) - (KEYS.KeyS || KEYS.ArrowDown ? 1 : 0) - TOUCH.y; }, get jump() { return !!KEYS.Space || TOUCH.jump; }, get action() { return !!KEYS.KeyE || !!KEYS.Enter || TOUCH.act; }, get sprint() { return !!KEYS.ShiftLeft || !!KEYS.ShiftRight; }, init: initInput };
 
 /* make anything solid: R3.solid(game, meshOrGroup) adds a box hitbox that every player, car and R3.collide check bumps into. Returns the collider. */
-export function solid(game, obj, pad = 0) { obj.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(obj); if (pad) box.expandByScalar(pad); const c = { box, obj }; game.solids.push(c); return c; }
+export function solid(game, obj, pad = 0) {
+  if (!obj) return null; if (Array.isArray(obj)) return obj.map(o => solid(game, o, pad));
+  let c = null;
+  if (obj.isObject3D) { obj.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(obj); if (box.isEmpty()) return null; if (pad) box.expandByScalar(pad); c = { box, obj }; }
+  else if (obj.isBox3) c = { box: obj.clone().expandByScalar(pad) };
+  else if (obj.box && obj.box.isBox3) c = obj;
+  else if (typeof obj.x === 'number' && typeof obj.z === 'number') c = { x: obj.x, z: obj.z, r: (obj.r || obj.radius || 1) + pad };
+  else if (obj.colliders) return solid(game, obj.colliders, pad);
+  else if (obj.mesh || obj.group) return solid(game, obj.mesh || obj.group, pad);
+  if (c && !game.solids.includes(c)) game.solids.push(c); return c; }
 /* the game tester in Rival Code reads this to check things like "can the player walk through walls?" */
 function dbg(game, kind, o, getPos) { try { const d = window.__R3 || (window.__R3 = { ctrls: [] }); d.game = game; d.ctrls.push({ kind, get colliders() { return (o.colliders || []).length + game.solids.length; }, terrain: !!o.terrain, pos: getPos }); } catch (e) {} }
 /* collisions: colliders are {x,z,r} circles or {box: THREE.Box3}; returns the pushed-out position */
