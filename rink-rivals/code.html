@@ -55,6 +55,7 @@ ol.steps{line-height:1.6;font-size:14px;padding-left:22px}ol.steps li{margin:6px
 </style>
 <script src="codexp.js"></script>
 <script src="editor.js"></script>
+<script src="aibrain.js"></script>
 <script src="lang.js"></script>
 <script src="chal.js"></script>
 <script src="ardlab.js"></script>
@@ -152,9 +153,9 @@ move();`},
   /* three.js is the only outside file a game may load (from this site's /lib, which sends CORS headers so the sandbox can import it) */
   const LIB=location.origin+'/lib/', CSP=`default-src 'none'; script-src 'unsafe-inline' ${LIB}; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:`;
   const is3d=js=>/\bimport\b[^;\n]*['"](three|rival3d|three\/addons\/[^'"]*)['"]|\bTHREE\./.test(js||'');
-  const build=g=>{ const m=is3d(g.js), imp=m?`<script type="importmap">{"imports":{"three":"${LIB}three.module.min.js","three/addons/":"${LIB}addons/","rival3d":"${LIB}r3/rival3d.js"}}<\/script>`:''; let js=String(g.js||'');
+  const build=(g,probe)=>{ const m=is3d(g.js), imp=m?`<script type="importmap">{"imports":{"three":"${LIB}three.module.min.js","three/addons/":"${LIB}addons/","rival3d":"${LIB}r3/rival3d.js"}}<\/script>`:''; let js=String(g.js||'');
     if(m&&!/\bimport\b[^;\n]*['"]three['"]/.test(js)&&!/\bimport\s*\*\s*as\s+THREE\b/.test(js)) js="import * as THREE from 'three'; "+js;
-    const pre=`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width,initial-scale=1">${imp}<script>${bridge}<\/script><style>${String(g.css||'').replace(/<\/style/gi,'<\\/style')}</style></head><body>${g.html||''}<script${m?' type="module"':''}>`;
+    const pre=`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width,initial-scale=1">${probe?'<script>'+probe+'<\/script>':''}${imp}<script>${bridge}<\/script><style>${String(g.css||'').replace(/<\/style/gi,'<\\/style')}</style></head><body>${g.html||''}<script${m?' type="module"':''}>`;
     return pre.replace('<script>(function(){','<script>window.__OFF='+(pre.split('\n').length-1)+';(function(){')+`${js.replace(/<\/script/gi,'<\\/script')}\n<\/script></body></html>`; };
   /* ---------- views ---------- */
   let view='make', cur=LS.get('rrCodeDraft',null)||Object.assign({},T.dodge), ftab='js';
@@ -168,7 +169,7 @@ move();`},
       <div class="code"><div class="gut" id="gut"></div><textarea id="ta" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
       <div class="note" id="size" style="margin-top:6px"></div>
       <div class="card bud" style="margin-top:12px"><h3>🤖 Code Buddy <span class="note" style="font-weight:600">· your AI coding helper</span></h3>
-        <div class="row" style="gap:6px"><button class="btn g bq" data-task="fix">🐞 Fix my errors</button><button class="btn g bq" data-task="explain">💡 Explain my code</button><button class="btn g bq" data-task="polish">✨ Make it look cooler</button><button class="btn g bq" data-task="idea">🧠 Ideas to add</button><button class="btn g bq" data-task="make">🎮 Make me a game</button><button class="btn g bq" data-task="make3d">🧊 Make me a 3D game</button><button class="btn g bq" data-task="steps">🪜 Teach me step by step</button></div>
+        <div class="row" style="gap:6px"><button class="btn g bq" data-mem="1" title="See what Code Buddy remembers about you">🧠 Memory</button><button class="btn g bq" data-task="fix">🐞 Fix my errors</button><button class="btn g bq" data-task="explain">💡 Explain my code</button><button class="btn g bq" data-task="polish">✨ Make it look cooler</button><button class="btn g bq" data-task="idea">🧠 Ideas to add</button><button class="btn g bq" data-task="make">🎮 Make me a game</button><button class="btn g bq" data-task="make3d">🧊 Make me a 3D game</button><button class="btn g bq" data-task="steps">🪜 Teach me step by step</button></div>
         <div id="bLog" class="blog"></div>
         <div class="row" style="margin-top:8px;flex-wrap:nowrap"><textarea id="bAsk" rows="2" maxlength="1500" placeholder="Ask anything: “add a double jump”, “why doesn't my score go up?”, “make the player a rocket”…" style="flex:1;resize:vertical"></textarea><button class="btn" id="bGo">Ask</button></div>
         <div class="note" style="margin-top:6px">Code Buddy can make mistakes. Press ▶ Run to test what it changes, and ↩ Undo if you don't like it.</div></div></div>
@@ -206,8 +207,8 @@ move();`},
   function run(){ const f=$('pv'); if(!f) return; ERRS=[]; try{ window.RRXP&&RRXP.ran('javascript',''); if(is3d(cur.js)) window.RRXP&&RRXP.award('g3d'); }catch(e){} $('con').innerHTML='<span class="note">Tip: click the game to use the keyboard.</span>'; f.srcdoc=build(cur); }
   addEventListener('message',e=>{ const d=e.data; if(!d||d.rrcode!==1) return; const pv=$('pv'); if(!pv||e.source!==pv.contentWindow) return; if(d.t==='error') ERRS.push(d.m); const c=$('con'); const div=document.createElement('div'); div.className=d.t==='error'?'e':d.t==='warn'?'w':''; div.textContent=(d.t==='error'?'❌ ':d.t==='warn'?'⚠️ ':'› ')+d.m; c.appendChild(div); while(c.children.length>100) c.firstChild.remove(); c.scrollTop=c.scrollHeight; });
   /* ---------- Code Buddy (AI helper) ---------- */
-  let ERRS=[], BUD=(()=>{ try{ return JSON.parse(sessionStorage.getItem('rrBud')||'[]'); }catch(e){ return []; } })(), UNDO=[], busy=false;
-  const budSave=()=>{ try{ sessionStorage.setItem('rrBud',JSON.stringify(BUD.slice(-12))); }catch(e){} };
+  let ERRS=[], BUD=window.RRMEM?RRMEM.chat.get('codebuddy').filter(m=>!m.tmp):[], UNDO=[], busy=false;
+  const budSave=()=>{ try{ window.RRMEM&&RRMEM.chat.set('codebuddy',BUD.filter(m=>!m.tmp),24); }catch(e){} };
   const parseFiles=t=>{ const out={}; const re=/```(html|css|js|javascript)\s*\n([\s\S]*?)```/gi; let m; while((m=re.exec(t))){ const k=m[1].toLowerCase()==='javascript'?'js':m[1].toLowerCase(); out[k]=m[2].replace(/\s+$/,'')+'\n'; } if(out.html) out.html=out.html.replace(/<\/?(html|head|body)[^>]*>/gi,'').replace(/<script\s+src=[^>]*><\/script>/gi,''); return out; };
   const md=t=>esc(t).replace(/```(\w*)\n([\s\S]*?)```/g,(a,l,c)=>`<pre>${l?`<b style="color:#93c5fd">${l}</b>\n`:''}${c}</pre>`).replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/^#{1,4} (.+)$/gm,'<b class="mh">$1</b>').replace(/^\s*[-*] /gm,'• ').replace(/\n/g,'<br>').replace(/<pre>([\s\S]*?)<\/pre>/g,(a,c)=>'<pre>'+c.replace(/<br>/g,'\n')+'</pre>');
   function budDraw(){ const L=$('bLog'); if(!L) return; L.innerHTML=BUD.map((m,i)=>{ if(m.role==='user') return `<div class="bm u">${esc(m.show||m.content)}</div>`; const f=parseFiles(m.content), ks=Object.keys(f);
@@ -216,16 +217,24 @@ move();`},
     if(task==='steps'&&!ask){ ask=prompt('What do you want to learn to build, step by step? (for example: “a jumping game”, “a 3D maze”, “a high score list”)'); if(!ask) return; }
     if(task==='fix'&&!ERRS.length&&!ask){ ask='Nothing shows in the console, but please check my game for bugs and fix them.'; }
     const show={fix:'🐞 Fix my errors',explain:'💡 Explain my code',polish:'✨ Make it look cooler',idea:'🧠 Ideas to add',make:'🎮 Make me a game: '+ask,make3d:'🧊 Make me a 3D game: '+ask,steps:'🪜 Teach me step by step: '+ask}[task]||ask; BUD.push({role:'user',content:ask||show,show}); busy=true; budDraw(); try{ window.RRXP&&RRXP.award('buddy'); }catch(e){}
-    let r=null; try{ r=await fetch(SRV+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'code',task,ask:['make','make3d','steps','help'].includes(task)?ask:ask&&ask!==show?ask:'',code:{html:cur.html,css:cur.css,js:cur.js},errors:ERRS.slice(-8),history:BUD.slice(-5,-1).map(m=>({role:m.role,content:m.content.slice(0,2500)}))})}).then(x=>x.json()); }catch(e){}
-    busy=false; if(r&&r.understood) BUD.push({role:'assistant',content:'🧠 '+r.understood}); BUD.push({role:'assistant',content:r&&r.reply?r.reply:'😕 '+((r&&r.err)||'Code Buddy could not be reached. Try again.')}); budSave(); budDraw();
+    let r=null; try{ r=await fetch(SRV+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'code',task,ask:['make','make3d','steps','help'].includes(task)?ask:ask&&ask!==show?ask:'',code:{html:cur.html,css:cur.css,js:cur.js},errors:ERRS.slice(-8),round:task==='fix'?(budAsk.auto||0):0,memory:window.RRMEM?RRMEM.notes():[],history:BUD.filter(m=>!m.tmp&&!/^(🧠|🧪|🔧|✅|⚠️)/.test(m.content)).slice(-5,-1).map(m=>({role:m.role,content:m.content.slice(0,2500)}))})}).then(x=>x.json()); }catch(e){}
+    busy=false; if(r&&r.understood) BUD.push({role:'assistant',content:'🧠 '+r.understood}); if(r&&r.remember&&window.RRMEM&&RRMEM.add(r.remember)) BUD.push({role:'assistant',content:'🧠 I\'ll remember: '+r.remember}); BUD.push({role:'assistant',content:r&&r.reply?r.reply:'😕 '+((r&&r.err)||'Code Buddy could not be reached. Try again.')}); budSave(); budDraw();
     /* when it makes a whole game, put it in, run it, and fix errors by itself (once) */
-    if(r&&r.reply&&(task==='make'||task==='make3d'||(task==='fix'&&budAsk.auto))){ const f=parseFiles(r.reply); if(Object.keys(f).length){ UNDO.push(JSON.parse(JSON.stringify(cur))); Object.assign(cur,f); if(f.js&&!f.html&&task!=='fix'){} save(); make();
-        const tries=budAsk.auto||0; setTimeout(()=>{ const errs=[...new Set(ERRS)].slice(-5); if(errs.length&&tries<2){ BUD.push({role:'assistant',content:'🔧 I tested it and found '+(errs.length===1?'an error':errs.length+' errors')+'. Fixing '+(errs.length===1?'it':'them')+' now…'}); budDraw(); budAsk.auto=tries+1; budAsk('fix','The game crashed with: '+errs.join(' | ')+'. Fix it and return the complete changed files.'); } else { budAsk.auto=0; if(!errs.length){ BUD.push({role:'assistant',content:'✅ I put it in and tested it: it runs with no errors. Press ⛶ Big to play!'}); budSave(); budDraw(); } } },9000); } }
+    if(r&&r.reply&&(task==='make'||task==='make3d'||(task==='fix'&&budAsk.auto))){ const f=parseFiles(r.reply); if(Object.keys(f).length){ UNDO.push(JSON.parse(JSON.stringify(cur))); Object.assign(cur,f); save(); make(); testGame(task==='fix'?budAsk.auto||0:0); } else budAsk.auto=0; }
     else budAsk.auto=0; }
-  function buddy(){ budDraw(); document.querySelectorAll('.bq[data-task]').forEach(b=>b.onclick=()=>budAsk(b.dataset.task,''));
+  /* the game tester: plays the game for a few seconds in a real browser (presses Play, moves, checks walls and the screen) and fixes problems by itself, up to 3 times */
+  async function testGame(tries){ const f=$('pv'); if(!f||!window.RRTEST) return; const note={role:'assistant',content:'🧪 Test-driving it'+(tries?' again':'')+': pressing Play, moving around, and checking for errors, a blank screen and walking through walls…',tmp:1};
+    BUD.push(note); budDraw(); ERRS=[]; const w=f.contentWindow; f.srcdoc=build(cur,RRTEST.PROBE); const rep=await RRTEST.listen(w,16000);
+    const i=BUD.indexOf(note); if(i>=0) BUD.splice(i,1);
+    const errs=[...new Set([...ERRS,...(rep.errs||[])])].slice(0,5), warn=(rep.warn||[]).slice(0,3), probs=[...errs.map(e=>'Error: '+e),...warn.map(x=>'Problem: '+x)];
+    if(probs.length&&tries<3&&(errs.length||tries<2)){ BUD.push({role:'assistant',content:'🔧 The test found '+(probs.length===1?'a problem':probs.length+' problems')+':\n'+probs.map(x=>'- '+x).join('\n')+'\nFixing '+(probs.length===1?'it':'them')+' now (try '+(tries+1)+' of 3)…'}); budSave(); budDraw();
+      budAsk.auto=tries+1; ERRS=errs; budAsk('fix','When I test-drove the game in a real browser (clicked Play, pressed WASD/arrows/Space) I found: '+probs.join(' | ')+'. Fix the real cause of each one and return the complete changed files.'); return; }
+    budAsk.auto=0; run();
+    BUD.push({role:'assistant',content:probs.length?'⚠️ I tried '+(tries+1)+' times, and it mostly works, but this is still off:\n'+probs.map(x=>'- '+x).join('\n')+'\nPress 🐞 Fix my errors to have another go, or tell me what you see.':'✅ I test-drove it in a real browser: no errors'+(rep.info&&rep.info.length?', the Play button works':'')+', and the game runs and responds to the keys. Press ⛶ Big to play!'}); budSave(); budDraw(); }
+  function buddy(){ budDraw(); document.querySelectorAll('.bq[data-task]').forEach(b=>b.onclick=()=>budAsk(b.dataset.task,'')); document.querySelectorAll('.bq[data-mem]').forEach(b=>b.onclick=()=>window.RRMEM&&RRMEM.panel());
     $('bGo').onclick=()=>{ const v=$('bAsk').value.trim(); if(!v) return; $('bAsk').value=''; budAsk('help',v); };
     $('bAsk').onkeydown=e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); $('bGo').click(); } };
-    $('bLog').onclick=e=>{ const u=e.target.closest('[data-use]'); if(u){ const f=parseFiles(BUD[+u.dataset.use].content); if(Object.keys(f).length===3||confirm('Replace '+Object.keys(f).map(k=>({html:'index.html',css:'style.css',js:'game.js'})[k]).join(' and ')+' with Code Buddy\'s version?')){ UNDO.push(JSON.parse(JSON.stringify(cur))); Object.assign(cur,f); save(); make(); } return; }
+    $('bLog').onclick=e=>{ const u=e.target.closest('[data-use]'); if(u){ const f=parseFiles(BUD[+u.dataset.use].content); if(Object.keys(f).length===3||confirm('Replace '+Object.keys(f).map(k=>({html:'index.html',css:'style.css',js:'game.js'})[k]).join(' and ')+' with Code Buddy\'s version?')){ UNDO.push(JSON.parse(JSON.stringify(cur))); Object.assign(cur,f); save(); make(); testGame(0); } return; }
       if(e.target.closest('[data-undo]')&&UNDO.length){ cur=UNDO.pop(); save(); make(); } }; }
   /* ---------- gallery ---------- */
   const card=g=>`<div class="gc" data-id="${esc(g.id)}"><div class="em">${esc(g.emoji||'🎮')}</div><b>${esc(g.title)}</b><small>by ${esc(g.name)}</small><small>${esc(g.descr||'')}</small><small>▶ ${g.plays||0} · ❤️ ${g.likes||0}</small></div>`;

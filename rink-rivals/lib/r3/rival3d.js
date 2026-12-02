@@ -110,7 +110,7 @@ export function createGame(opt = {}) {
   if (o.bloom) { composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera)); const b = typeof o.bloom === 'object' ? o.bloom : {};
     bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), b.strength ?? (S.night ? 0.6 : 0.3), b.radius ?? 0.45, b.threshold ?? (S.night ? 0.55 : 0.9)); composer.addPass(bloomPass); composer.addPass(new OutputPass()); }
   const updaters = []; const clock = new THREE.Clock();
-  const game = { THREE, renderer, scene, camera, sun, hemi, sunDir, clock, composer, bloom: bloomPass, sky: o.sky, mobile, time: 0, paused: false,
+  const game = { THREE, renderer, scene, camera, sun, hemi, sunDir, clock, composer, bloom: bloomPass, sky: o.sky, mobile, time: 0, paused: false, solids: [],
     onUpdate(fn) { updaters.push(fn); return fn; }, offUpdate(fn) { const i = updaters.indexOf(fn); if (i >= 0) updaters.splice(i, 1); },
     add(...objs) { scene.add(...objs); return objs[0]; },
     /* keep the sun's shadow box around a moving target */
@@ -167,12 +167,12 @@ export function forest(game, opt = {}) {
     const isPine = o.kind === 'pine' || (o.kind === 'mixed' && R() < 0.6); a.setMatrixAt(i, isPine ? m : hide); b.setMatrixAt(i, isPine ? m : hide); l.setMatrixAt(i, isPine ? hide : m);
     C.setHSL(0.28 + R() * 0.08, 0.45, 0.25 + R() * 0.12); l.setColorAt(i, C); a.setColorAt(i, o.snow ? C.setRGB(0.92, 0.95, 0.97) : C.setHSL(0.32, 0.4, 0.2 + R() * 0.08)); spots.push({ x, z, r: 0.6 * k }); }
   for (const im of [trunks, a, b, l]) { im.castShadow = true; im.receiveShadow = true; game.scene.add(im); }
-  return { trunks, spots, colliders: spots.map(t => ({ x: t.x, z: t.z, r: t.r })) };
+  const tc = spots.map(t => ({ x: t.x, z: t.z, r: t.r })); game.solids.push(...tc); return { trunks, spots, colliders: tc };
 }
 export function rocks(game, opt = {}) { const o = Object.assign({ count: 60, area: 300, terrain: null, seed: 5 }, opt), R = rand(o.seed);
   const im = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), mat('rock'), o.count), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), cols = [];
   for (let i = 0; i < o.count; i++) { const x = (R() - 0.5) * o.area, z = (R() - 0.5) * o.area, y = groundFn(o.terrain)(x, z), k = 0.4 + R() * 1.8; q.setFromEuler(e.set(R() * 3, R() * 3, R() * 3)); m.compose(new THREE.Vector3(x, y + k * 0.3, z), q, new THREE.Vector3(k * 1.3, k * 0.8, k)); im.setMatrixAt(i, m); cols.push({ x, z, r: k }); }
-  im.castShadow = im.receiveShadow = true; game.scene.add(im); return { mesh: im, colliders: cols }; }
+  im.castShadow = im.receiveShadow = true; game.scene.add(im); game.solids.push(...cols); return { mesh: im, colliders: cols }; }
 export function clouds(game, opt = {}) { const o = Object.assign({ count: 25, height: 90, area: 700, seed: 6 }, opt), R = rand(o.seed), grp = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.92, flatShading: true });
   for (let i = 0; i < o.count; i++) { const c = new THREE.Group(); for (let j = 0; j < 5; j++) { const s = new THREE.Mesh(new THREE.IcosahedronGeometry(4 + R() * 5, 1), m); s.position.set(j * 5 - 10 + R() * 3, R() * 3, R() * 4); c.add(s); } c.position.set((R() - 0.5) * o.area, o.height + R() * 30, (R() - 0.5) * o.area); c.scale.setScalar(0.8 + R()); grp.add(c); }
   game.scene.add(grp); game.onUpdate(dt => { grp.children.forEach(c => { c.position.x += dt * 2; if (c.position.x > o.area / 2) c.position.x = -o.area / 2; }); }); return grp; }
@@ -199,7 +199,7 @@ export function city(game, opt = {}) {
       const bm = new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(0.58 + R() * 0.1, 0.08 + R() * 0.1, 0.45 + R() * 0.25), map: t, roughness: 0.6, metalness: 0.2, emissive: o.night ? 0xffffff : 0x000000, emissiveMap: o.night ? t : null, emissiveIntensity: o.night ? 0.35 : 0 });
       const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [bm, bm, mat('plain', 0x4b5563), mat('plain', 0x4b5563), bm, bm]); b.position.set(x, h / 2 + 0.3, z); b.castShadow = b.receiveShadow = true; grp.add(b);
       colliders.push({ box: new THREE.Box3().setFromCenterAndSize(b.position, new THREE.Vector3(w, h, d)) }); } }
-  game.scene.add(grp); return { group: grp, colliders, size: o.blocks * step, roadAt: i => -half + i * step }; }
+  game.scene.add(grp); game.solids.push(...colliders); return { group: grp, colliders, size: o.blocks * step, roadAt: i => -half + i * step }; }
 
 /* ---------- characters and vehicles built from shapes ---------- */
 export function character(game, opt = {}) {
@@ -240,6 +240,10 @@ function initInput() { if (inputOn) return; inputOn = true;
     for (const [lab, k, right] of [['⤒', 'jump', 24], ['✦', 'act', 100]]) { const b = document.createElement('button'); b.textContent = lab; b.style.cssText = `position:fixed;right:${right}px;bottom:36px;width:64px;height:64px;border-radius:50%;border:2px solid #ffffff55;background:#ffffff26;color:#fff;font-size:26px;z-index:50;touch-action:none`; b.onpointerdown = e => { e.preventDefault(); TOUCH[k] = true; }; b.onpointerup = b.onpointerleave = () => { TOUCH[k] = false; }; document.body.appendChild(b); } } }
 export const input = { key: c => !!KEYS[c], get x() { return (KEYS.KeyD || KEYS.ArrowRight ? 1 : 0) - (KEYS.KeyA || KEYS.ArrowLeft ? 1 : 0) + TOUCH.x; }, get y() { return (KEYS.KeyW || KEYS.ArrowUp ? 1 : 0) - (KEYS.KeyS || KEYS.ArrowDown ? 1 : 0) - TOUCH.y; }, get jump() { return !!KEYS.Space || TOUCH.jump; }, get action() { return !!KEYS.KeyE || !!KEYS.Enter || TOUCH.act; }, get sprint() { return !!KEYS.ShiftLeft || !!KEYS.ShiftRight; }, init: initInput };
 
+/* make anything solid: R3.solid(game, meshOrGroup) adds a box hitbox that every player, car and R3.collide check bumps into. Returns the collider. */
+export function solid(game, obj, pad = 0) { obj.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(obj); if (pad) box.expandByScalar(pad); const c = { box, obj }; game.solids.push(c); return c; }
+/* the game tester in Rival Code reads this to check things like "can the player walk through walls?" */
+function dbg(game, kind, o, getPos) { try { const d = window.__R3 || (window.__R3 = { ctrls: [] }); d.game = game; d.ctrls.push({ kind, get colliders() { return (o.colliders || []).length + game.solids.length; }, terrain: !!o.terrain, pos: getPos }); } catch (e) {} }
 /* collisions: colliders are {x,z,r} circles or {box: THREE.Box3}; returns the pushed-out position */
 export function collide(pos, radius, colliders) { for (const c of colliders || []) { if (c.box) { const b = c.box; if (pos.y > b.max.y || pos.y + 1.8 < b.min.y) continue; const cx = THREE.MathUtils.clamp(pos.x, b.min.x, b.max.x), cz = THREE.MathUtils.clamp(pos.z, b.min.z, b.max.z); const dx = pos.x - cx, dz = pos.z - cz, d = Math.hypot(dx, dz);
       if (d < radius) { if (d > 1e-4) { pos.x = cx + dx / d * radius; pos.z = cz + dz / d * radius; } else { const ex = [b.min.x - radius - pos.x, b.max.x + radius - pos.x], ez = [b.min.z - radius - pos.z, b.max.z + radius - pos.z]; const m = [ex[0], ex[1], ez[0], ez[1]].reduce((a, v) => Math.abs(v) < Math.abs(a) ? v : a); if (m === ex[0] || m === ex[1]) pos.x += m; else pos.z += m; } } }
@@ -260,7 +264,7 @@ export function thirdPerson(game, body, opt = {}) {
     st.vel.x = THREE.MathUtils.lerp(st.vel.x, want.x * sp, 1 - Math.exp(-dt * 10)); st.vel.z = THREE.MathUtils.lerp(st.vel.z, want.z * sp, 1 - Math.exp(-dt * 10));
     if (input.jump && st.onGround) { st.vel.y = o.jump; st.onGround = false; sfx.play('jump'); }
     st.vel.y -= o.gravity * dt; body.position.addScaledVector(st.vel, dt);
-    collide(body.position, o.radius, o.colliders); if (o.bounds) { body.position.x = THREE.MathUtils.clamp(body.position.x, -o.bounds, o.bounds); body.position.z = THREE.MathUtils.clamp(body.position.z, -o.bounds, o.bounds); }
+    collide(body.position, o.radius, o.colliders); collide(body.position, o.radius, game.solids); if (body.position.y < ground(body.position) - 25) { body.position.y = ground(body.position) + 2; st.vel.set(0, 0, 0); } if (o.bounds) { body.position.x = THREE.MathUtils.clamp(body.position.x, -o.bounds, o.bounds); body.position.z = THREE.MathUtils.clamp(body.position.z, -o.bounds, o.bounds); }
     const gy = Math.max(ground(body.position), o.platforms ? platformTop(body.position, o.platforms) : -Infinity); if (body.position.y <= gy) { body.position.y = gy; st.vel.y = 0; st.onGround = true; }
     st.speed = Math.hypot(st.vel.x, st.vel.z); if (st.speed > 0.3) body.rotation.y = Math.atan2(st.vel.x, st.vel.z);
     if (body.animate) body.animate(dt, st.onGround ? st.speed : 0);
@@ -269,14 +273,14 @@ export function thirdPerson(game, body, opt = {}) {
     const off = new THREE.Vector3(Math.sin(st.yaw) * Math.cos(st.pitch), Math.sin(st.pitch), Math.cos(st.yaw) * Math.cos(st.pitch)).multiplyScalar(o.camDist).add(new THREE.Vector3(0, o.camHeight * 0.4, 0));
     const want2 = tgt.clone().add(off); const gh = ground(want2) + 0.6; if (want2.y < gh) want2.y = gh;
     cam.position.lerp(want2, 1 - Math.exp(-dt * 8)); cam.lookAt(tgt); });
-  return st;
+  dbg(game, 'thirdPerson', o, () => body.position); return st;
 }
 function platformTop(p, plats) { let best = -Infinity; for (const m of plats) { const b = m.box || new THREE.Box3().setFromObject(m); if (p.x > b.min.x && p.x < b.max.x && p.z > b.min.z && p.z < b.max.z && p.y >= b.max.y - 0.6) best = Math.max(best, b.max.y); } return best; }
 /* first-person: click to lock the mouse, WASD to walk, Space to jump */
 export function firstPerson(game, opt = {}) {
   initInput(); const o = Object.assign({ terrain: null, speed: 6, sprint: 1.7, jump: 8, gravity: 22, eye: 1.7, colliders: [], start: new THREE.Vector3(0, 0, 0) }, opt);
   const st = { pos: o.start.clone(), vel: new THREE.Vector3(), yaw: 0, pitch: 0, onGround: true }; const el = game.renderer.domElement;
-  el.addEventListener('click', () => { if (el.requestPointerLock) el.requestPointerLock(); });
+  el.addEventListener('click', () => { try { const p = el.requestPointerLock && el.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} });
   addEventListener('mousemove', e => { if (document.pointerLockElement !== el) return; st.yaw -= e.movementX * 0.0022; st.pitch = THREE.MathUtils.clamp(st.pitch - e.movementY * 0.0022, -1.5, 1.5); });
   let tl = null; el.addEventListener('touchstart', e => { const t = e.touches[e.touches.length - 1]; if (t.clientX > innerWidth / 2) tl = [t.clientX, t.clientY, t.identifier]; });
   el.addEventListener('touchmove', e => { for (const t of e.touches) if (tl && t.identifier === tl[2]) { st.yaw -= (t.clientX - tl[0]) * 0.006; st.pitch = THREE.MathUtils.clamp(st.pitch - (t.clientY - tl[1]) * 0.006, -1.5, 1.5); tl[0] = t.clientX; tl[1] = t.clientY; } });
@@ -284,9 +288,9 @@ export function firstPerson(game, opt = {}) {
   game.onUpdate(dt => { const sp = o.speed * (input.sprint ? o.sprint : 1); const f = new THREE.Vector3(-Math.sin(st.yaw), 0, -Math.cos(st.yaw)), r = new THREE.Vector3(-f.z, 0, f.x);
     const w = f.multiplyScalar(input.y).add(r.multiplyScalar(input.x)); if (w.lengthSq() > 1) w.normalize();
     st.vel.x = w.x * sp; st.vel.z = w.z * sp; if (input.jump && st.onGround) { st.vel.y = o.jump; st.onGround = false; }
-    st.vel.y -= o.gravity * dt; st.pos.addScaledVector(st.vel, dt); collide(st.pos, 0.4, o.colliders); const gy = ground(st.pos); if (st.pos.y <= gy) { st.pos.y = gy; st.vel.y = 0; st.onGround = true; }
+    st.vel.y -= o.gravity * dt; st.pos.addScaledVector(st.vel, dt); collide(st.pos, 0.4, o.colliders); collide(st.pos, 0.4, game.solids); if (st.pos.y < ground(st.pos) - 25) { st.pos.y = ground(st.pos) + 2; st.vel.set(0, 0, 0); } const gy = ground(st.pos); if (st.pos.y <= gy) { st.pos.y = gy; st.vel.y = 0; st.onGround = true; }
     game.camera.position.set(st.pos.x, st.pos.y + o.eye + (st.onGround ? Math.sin(game.time * 9) * 0.03 * Math.min(1, w.length()) : 0), st.pos.z); game.camera.rotation.set(st.pitch, st.yaw, 0, 'YXZ'); });
-  return st;
+  dbg(game, 'firstPerson', o, () => st.pos); return st;
 }
 /* driving: W/S gas and brake, A/D steer, Space handbrake; the camera chases the car */
 export function drive(game, carObj, opt = {}) {
@@ -295,12 +299,12 @@ export function drive(game, carObj, opt = {}) {
   game.onUpdate(dt => { const gas = input.y; st.speed += gas * o.accel * dt * (gas * st.speed < 0 ? 2.2 : 1); st.speed *= 1 - dt * (input.jump ? 2.5 : 0.35); st.speed = THREE.MathUtils.clamp(st.speed, -o.maxSpeed * 0.35, o.maxSpeed);
     st.steer = THREE.MathUtils.lerp(st.steer, -input.x, 1 - Math.exp(-dt * 6)); carObj.rotation.y += st.steer * o.turn * dt * THREE.MathUtils.clamp(st.speed / 10, -1, 1);
     const prev = carObj.position.clone(); carObj.position.x += Math.sin(carObj.rotation.y) * st.speed * dt; carObj.position.z += Math.cos(carObj.rotation.y) * st.speed * dt;
-    const before = carObj.position.clone(); collide(carObj.position, 1.6, o.colliders); if (before.distanceTo(carObj.position) > 0.01) { st.speed *= -0.3; if (Math.abs(st.speed) > 2) sfx.play('hit'); }
+    const before = carObj.position.clone(); collide(carObj.position, 1.6, o.colliders); collide(carObj.position, 1.6, game.solids); if (before.distanceTo(carObj.position) > 0.01) { st.speed *= -0.3; if (Math.abs(st.speed) > 2) sfx.play('hit'); }
     const y = ground(carObj.position); carObj.position.y = THREE.MathUtils.lerp(carObj.position.y, y, 1 - Math.exp(-dt * 12));
     const fy = ground({ x: carObj.position.x + Math.sin(carObj.rotation.y) * 1.8, z: carObj.position.z + Math.cos(carObj.rotation.y) * 1.8 }), by = ground({ x: carObj.position.x - Math.sin(carObj.rotation.y) * 1.8, z: carObj.position.z - Math.cos(carObj.rotation.y) * 1.8 }); carObj.rotation.x = -Math.atan2(fy - by, 3.6);
     for (const w of carObj.userData.wheels || []) w.children[0].rotation.x += st.speed * dt / 0.38;
     const cam = game.camera, want = carObj.position.clone().add(new THREE.Vector3(-Math.sin(carObj.rotation.y) * o.camDist, 3.5, -Math.cos(carObj.rotation.y) * o.camDist)); cam.position.lerp(want, 1 - Math.exp(-dt * 5)); cam.lookAt(carObj.position.clone().add(new THREE.Vector3(0, 1, 0))); });
-  return st;
+  dbg(game, 'drive', o, () => carObj.position); return st;
 }
 
 /* ---------- effects: particles, collectibles ---------- */

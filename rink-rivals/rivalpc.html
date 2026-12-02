@@ -149,6 +149,7 @@ button,input,select,textarea{font-family:inherit}button{cursor:pointer}
 <script src="lang.js"></script>
 <script src="codexp.js"></script>
 <script src="editor.js"></script>
+<script src="aibrain.js"></script>
 <script>
 (function(){
 'use strict';
@@ -532,8 +533,10 @@ function appTerm(){ const W=win({ic:'💻',title:'Terminal',w:700,h:440,kind:'te
   prompt_(); say('Rival PC Terminal. Type help to see commands.','ok'); setTimeout(()=>inp.focus(),50); return W; }
 /* ---------- Rival AI Code: a coding agent that reads the whole project and edits files ---------- */
 function appAI(arg){ let root=typeof arg==='object'&&arg?arg.p:arg; const first=typeof arg==='object'&&arg?arg.ask:''; const inst=typeof arg==='object'&&arg&&arg.install; let fixes=0, testT=0; if(root!=null&&root!==''&&projOf(root)!=null) root=projOf(root);
-  const W=win({ic:'🤖',title:'Rival AI Code',w:640,h:620,kind:'ai'}); const LOG=[], UNDO=[]; let busy=false;
-  W.body.innerHTML=`<div class="tool"><select class="inp pk" style="flex:1"></select><button class="btn" data-a="new">➕ New project</button><button class="btn g" data-a="run">▶ Run</button></div><div class="ai"><div class="alog"></div><div class="hint"></div><div class="aask"><textarea class="inp q" placeholder="Tell Rival AI Code what to build or change… (Enter to send)"></textarea><button class="btn p" data-a="go">Send</button></div></div>`;
+  const W=win({ic:'🤖',title:'Rival AI Code',w:640,h:620,kind:'ai'}); const LOG=window.RRMEM?RRMEM.chat.get('pcagent'):[], UNDO=[]; let busy=false;
+  /* chats are saved, so it remembers what you talked about last time */
+  const logSave=()=>{ try{ window.RRMEM&&RRMEM.chat.set('pcagent',LOG.map(m=>({role:m.role,content:String(m.content).replace(/```file:([^\n`]+)\n[\s\S]*?```/g,'(wrote $1)').slice(0,3000),note:m.note,ops:m.ops&&m.ops.map(o=>({p:o.p,del:o.del,isNew:o.isNew})),tested:m.tested})),24); }catch(e){} };
+  W.body.innerHTML=`<div class="tool"><select class="inp pk" style="flex:1"></select><button class="btn" data-a="new">➕ New project</button><button class="btn g" data-a="run">▶ Run</button><button class="btn g" data-a="mem" title="What Rival AI Code remembers about you">🧠</button><button class="btn g" data-a="clr" title="Start a fresh chat (it still remembers what is in 🧠)">🧹</button></div><div class="ai"><div class="alog"></div><div class="tdrive"></div><div class="hint"></div><div class="aask"><textarea class="inp q" placeholder="Tell Rival AI Code what to build or change… (Enter to send)"></textarea><button class="btn p" data-a="go">Send</button></div></div>`;
   const pk=W.body.querySelector('.pk'), alog=W.body.querySelector('.alog'), q=W.body.querySelector('.q');
   function fillPick(){ const ps=projects(); if(root!=null&&root!==''&&isDir(root)&&!ps.includes(root)) ps.unshift(root); if(root==null||!ps.includes(root)) root=ps[0]==null?null:ps[0]; pk.innerHTML=ps.length?ps.map(p=>`<option value="${esc(p)}" ${p===root?'selected':''}>🗂️ ${esc(p)}</option>`).join(''):'<option value="">(no projects yet: press ➕ New project)</option>'; W.set(root?'Rival AI Code · '+base(root):'Rival AI Code'); }
   pk.onchange=()=>{ root=pk.value; fillPick(); };
@@ -548,9 +551,9 @@ function appAI(arg){ let root=typeof arg==='object'&&arg?arg.p:arg; const first=
     if(root==null){ const n=prompt('Name your new project:','My Project'); if(!n||!n.trim()) return; root=uniq('Projects/'+n.trim().replace(/\//g,'-')); mkdir(root); fillPick(); }
     LOG.push({role:'user',content:text}); busy=true; draw(); try{ window.RRXP&&RRXP.award('buddy'); }catch(e){}
     const files={}; for(const f of allFiles(root)){ const c=ST.f[join(root,f)]; files[f]=c.startsWith('data:')?'(picture file)':c; }
-    let r=null; try{ r=await fetch(SRV+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'code',task:'agent',project:base(root),files,ask:text,errors:(ERRS[root]||[]).slice(-8),history:LOG.slice(-5,-1).map(m=>({role:m.role,content:m.content.replace(/```file:[^\n`]+\n[\s\S]*?```/g,'[file]').slice(0,2500)}))})}).then(x=>x.json()); }catch(e){}
+    let r=null; try{ r=await fetch(SRV+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'code',task:'agent',project:base(root),files,ask:text,errors:(ERRS[root]||[]).slice(-8),round:auto?fixes:0,memory:window.RRMEM?RRMEM.notes():[],history:LOG.filter(m=>!m.note).slice(-5,-1).map(m=>({role:m.role,content:m.content.replace(/```file:[^\n`]+\n[\s\S]*?```/g,'[file]').slice(0,2500)}))})}).then(x=>x.json()); }catch(e){}
     busy=false; const reply=r&&r.reply?r.reply:'😕 '+((r&&r.err)||'Rival AI Code could not be reached. Try again.');
-    if(r&&r.understood) LOG.push({role:'assistant',content:'🧠 '+r.understood,note:true});
+    if(r&&r.understood) LOG.push({role:'assistant',content:'🧠 '+r.understood,note:true}); if(r&&r.remember&&window.RRMEM&&RRMEM.add(r.remember)) LOG.push({role:'assistant',content:'🧠 I\'ll remember: '+r.remember,note:true});
     const ops=r&&r.reply?parseOps(reply):[]; const msg={role:'assistant',content:reply,ops};
     if(ops.length){ const snap={}; for(const o of ops){ const k=join(root,o.p); snap[k]=k in ST.f?ST.f[k]:null; o.isNew=!(k in ST.f); }
       for(const o of ops){ const k=join(root,o.p); if(o.del) delete ST.f[k]; else { if(dirOf(k)) mkdir(dirOf(k)); ST.f[k]=o.c; } }
@@ -559,14 +562,26 @@ function appAI(arg){ let root=typeof arg==='object'&&arg?arg.p:arg; const first=
       if(inst&&hasIdx&&!ST.pins.includes(root)){ install(root); try{ window.RRXP&&RRXP.award('app'); }catch(e){} toast(`${esc(appIcon(root))} <b>${esc(base(root))}</b> is installed on your desktop!`); }
       if(!WINS.some(w=>w.kind==='browser'&&w.title.startsWith(base(root)))&&hasIdx) appBrowser(join(root,'index.html'),!!inst);
       /* test it: wait for the page to run, then fix any errors by itself (up to 2 times) */
-      if(hasIdx){ msg.testing=true; testT=setTimeout(()=>{ msg.testing=false; const errs=[...new Set(ERRS[root]||[])].slice(-5); if(errs.length&&fixes<2){ fixes++; LOG.push({role:'assistant',content:'🔧 I tested it and found '+(errs.length===1?'an error':errs.length+' errors')+'. Fixing '+(errs.length===1?'it':'them')+' now…'}); draw(); ask('Fix these errors that happened when the project ran: '+errs.join(' | ')+'. Return the complete fixed files.',true); } else { msg.tested=errs.length?'⚠️ Still has an error: '+errs[0]:'✅ Tested it: it runs with no errors.'; draw(); } },9000); } }
-    LOG.push(msg); draw(); }
+      if(hasIdx){ msg.testing=true; testDrive(msg); } }
+    LOG.push(msg); draw(); logSave(); }
+  /* test drive: runs the project in a small window right in the chat, presses Play and the keys, checks for errors,
+     a blank screen and walking through walls, then fixes what it finds by itself (up to 3 tries) */
+  async function testDrive(msg){ const box=W.body.querySelector('.tdrive'); if(!window.RRTEST||!box){ msg.testing=false; return; }
+    box.innerHTML='<div class="mut" style="font-size:12px;margin:4px 2px">🧪 Test-driving your project: pressing Play, moving, checking for errors and walls…</div><iframe sandbox="allow-scripts allow-pointer-lock" style="width:100%;height:190px;border:0;border-radius:10px;background:#000;display:block"></iframe>';
+    const f=box.querySelector('iframe'), w=f.contentWindow; let h=bundle(root,'index.html',W.id); h=h.replace('<meta charset="utf-8">','<meta charset="utf-8"><script>'+RRTEST.PROBE+'<\/script>'); f.srcdoc=h;
+    const rep=await RRTEST.listen(w,16000); box.innerHTML=''; msg.testing=false;
+    const errs=[...new Set(rep.errs||[])].slice(0,5), warn=(rep.warn||[]).slice(0,3), probs=[...errs.map(e=>'Error: '+e),...warn.map(x=>'Problem: '+x)];
+    if(probs.length&&fixes<3&&(errs.length||fixes<2)){ fixes++; LOG.push({role:'assistant',content:'🔧 The test drive found '+(probs.length===1?'a problem':probs.length+' problems')+':\n'+probs.map(x=>'- '+x).join('\n')+'\nFixing '+(probs.length===1?'it':'them')+' now (try '+fixes+' of 3)…',note:true}); draw();
+      ERRS[root]=errs; ask('Fix these errors that happened when the project ran in a real browser (I clicked Play and pressed WASD, arrows and Space): '+probs.join(' | ')+'. Fix the real cause and return the complete fixed files.',true); return; }
+    msg.tested=probs.length?'⚠️ Mostly works, but: '+probs[0]:'✅ Test-drove it: no errors'+(rep.info&&rep.info.length?', Play works':'')+', and it runs and responds to the keys.'; draw(); logSave(); }
   W.body.addEventListener('click',e=>{ const a=e.target.closest('[data-a]'), h=e.target.closest('[data-h]'), v=e.target.closest('[data-v]'), u=e.target.closest('[data-u]');
     if(h) return ask(h.dataset.h.replace(/^\S+\s/,''));
     if(v){ const [i,j]=v.dataset.v.split(':').map(Number), o=LOG[i].ops[j]; if(!o.del&&(join(root,o.p) in ST.f)) open('code',join(root,o.p)); return; }
     if(u){ const m=LOG[+u.dataset.u], snap=UNDO[m.undo]; for(const [k,c] of Object.entries(snap)){ if(c==null) delete ST.f[k]; else ST.f[k]=c; } save(true); bump(); m.undone=true; draw(); return; }
     if(!a) return; const k=a.dataset.a;
     if(k==='go'){ const t=q.value; q.value=''; ask(t); }
+    if(k==='mem'){ window.RRMEM&&RRMEM.panel(); return; }
+    if(k==='clr'){ LOG.length=0; logSave(); draw(); return; }
     if(k==='run'){ if(root!=null&&(join(root,'index.html') in ST.f)) open('browser',join(root,'index.html')); else toast('This project has no index.html yet.'); }
     if(k==='new'){ const n=prompt('Name your new project:','My Project'); if(!n||!n.trim()) return; root=uniq('Projects/'+n.trim().replace(/\//g,'-')); mkdir(root); write(join(root,'index.html'),KITS.find(x=>x.id==='blank').files['index.html']); write(join(root,'style.css'),KITS.find(x=>x.id==='blank').files['style.css']); write(join(root,'app.js'),KITS.find(x=>x.id==='blank').files['app.js']); fillPick(); toast('🗂️ Made '+esc(root)+'. Now tell Rival AI Code what to build!'); q.focus(); } });
   q.onkeydown=e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); W.body.querySelector('[data-a="go"]').click(); } };
