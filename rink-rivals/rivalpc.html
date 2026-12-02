@@ -545,35 +545,47 @@ function appAI(arg){ let root=typeof arg==='object'&&arg?arg.p:arg; const first=
   const md=t=>esc(t).replace(/```(\w*)\n([\s\S]*?)```/g,(a,l,c)=>`<pre>${c}</pre>`).replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/^#{1,4} (.+)$/gm,'<b>$1</b>').replace(/^\s*[-*] /gm,'• ').replace(/\n/g,'<br>').replace(/<pre>([\s\S]*?)<\/pre>/g,(a,c)=>'<pre>'+c.replace(/<br>/g,'\n')+'</pre>');
   const parseOps=t=>{ const ops=[]; const re=/```file:([^\n`]+)\n([\s\S]*?)```/g; let m; while((m=re.exec(t))) ops.push({p:norm(m[1].trim()),c:m[2].replace(/\s+$/,'')+'\n'}); const dr=/^DELETE:\s*(\S+)\s*$/gm; while((m=dr.exec(t))) ops.push({p:norm(m[1]),del:true}); return ops.filter(o=>o.p&&!o.p.startsWith('..')); };
   function draw(){ alog.innerHTML=(LOG.length?'':`<div class="am a">👋 I'm <b>Rival AI Code</b>. I can read every file in your project and change them for you, like a real coding agent.<br><br>Try: “make a website about sharks with 3 pages”, “add a dark mode button”, “turn this into a 3D game”, or “why doesn't my button work?”.<br><br><span class="mut">Pick a project above, or press ➕ New project.</span></div>`)+
-      LOG.map((m,i)=>m.role==='user'?`<div class="am u">${esc(/^Fix these errors that happened/.test(m.content)?'🔧 Auto-fix':m.content)}</div>`:`<div class="am a">${md(m.content.replace(/```file:[^\n`]+\n[\s\S]*?```/g,'').replace(/^DELETE:.*$/gm,'').trim()||'Done.')}${m.ops&&m.ops.length?`<div class="chg">${m.ops.map((o,j)=>`<button data-v="${i}:${j}"><span class="${o.del?'d':o.isNew?'n':'m'}">${o.del?'− deleted':o.isNew?'+ created':'✎ edited'}</span> ${esc(o.p)}</button>`).join('')}</div><div class="chg">${m.applied?`<button data-a="run">▶ Run it</button>`+(m.undo!=null&&!m.undone?`<button data-u="${i}">↩ Undo these changes</button>`:''):''}${m.undone?'<span class="mut">↩ undone</span>':''}</div>`:''}${m.testing?'<div class="mut typing" style="font-size:12px;margin-top:6px">🧪 Testing it</div>':''}${m.tested?`<div class="mut" style="font-size:12px;margin-top:6px">${esc(m.tested)}</div>`:''}</div>`).join('')+(busy?'<div class="am a typing">🤖 Reading your files and writing code (big jobs take about a minute)</div>':'');
+      LOG.map((m,i)=>m.role==='user'?`<div class="am u">${esc(/^Fix these errors that happened/.test(m.content)?'🔧 Auto-fix':m.content)}</div>`:`<div class="am a">${md(m.content.replace(/```file:[^\n`]+\n[\s\S]*?```/g,'').replace(/^DELETE:.*$/gm,'').trim()||'Done.')}${m.ops&&m.ops.length?`<div class="chg">${m.ops.map((o,j)=>`<button data-v="${i}:${j}"><span class="${o.del?'d':o.isNew?'n':'m'}">${o.del?'− deleted':o.isNew?'+ created':'✎ edited'}</span> ${esc(o.p)}</button>`).join('')}</div><div class="chg">${m.applied?`<button data-a="run">▶ Run it</button>`+(m.undo!=null&&!m.undone?`<button data-u="${i}">↩ Undo these changes</button>`:''):''}${m.undone?'<span class="mut">↩ undone</span>':''}</div>`:''}${m.testing?'<div class="mut typing" style="font-size:12px;margin-top:6px">🧪 Testing it</div>':''}${m.tested?`<div class="mut" style="font-size:12px;margin-top:6px">${esc(m.tested)}</div>`:''}</div>`).join('')+(job?`<div class="am a typing">🛠️ ${esc(job.step||'Writing the code…')}<br><span class="mut" style="font-size:12px">I'll show you the finished project once it's built and fully tested.</span></div>`:busy?'<div class="am a typing">🤖 Reading your files and writing code (big jobs take about a minute)</div>':'');
     alog.scrollTop=alog.scrollHeight; }
-  async function ask(text,auto){ text=String(text||'').trim(); if(!text||busy) return; if(!auto) fixes=0; clearTimeout(testT);
+  let job=null; /* a build job: write → test → fix quietly → test again, then show only the final result */
+  async function ask(text,auto){ text=String(text||'').trim(); if(!text||busy||(job&&!auto)) return; if(!auto) fixes=0; clearTimeout(testT);
     if(root==null){ const n=prompt('Name your new project:','My Project'); if(!n||!n.trim()) return; root=uniq('Projects/'+n.trim().replace(/\//g,'-')); mkdir(root); fillPick(); }
-    LOG.push({role:'user',content:text}); busy=true; draw(); try{ window.RRXP&&RRXP.award('buddy'); }catch(e){}
+    if(!auto) LOG.push({role:'user',content:text}); busy=true; draw(); try{ window.RRXP&&RRXP.award('buddy'); }catch(e){}
     const files={}; for(const f of allFiles(root)){ const c=ST.f[join(root,f)]; files[f]=c.startsWith('data:')?'(picture file)':c; }
     let r=null; try{ r=await fetch(SRV+'/ai',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'code',task:'agent',project:base(root),files,ask:text,errors:(ERRS[root]||[]).slice(-8),round:auto?fixes:0,memory:window.RRMEM?RRMEM.notes():[],history:LOG.filter(m=>!m.note).slice(-5,-1).map(m=>({role:m.role,content:m.content.replace(/```file:[^\n`]+\n[\s\S]*?```/g,'[file]').slice(0,2500)}))})}).then(x=>x.json()); }catch(e){}
     busy=false; const reply=r&&r.reply?r.reply:'😕 '+((r&&r.err)||'Rival AI Code could not be reached. Try again.');
-    if(r&&r.understood) LOG.push({role:'assistant',content:'🧠 '+r.understood,note:true}); if(r&&r.remember&&window.RRMEM&&RRMEM.add(r.remember)) LOG.push({role:'assistant',content:'🧠 I\'ll remember: '+r.remember,note:true});
-    const ops=r&&r.reply?parseOps(reply):[]; const msg={role:'assistant',content:reply,ops};
-    if(ops.length){ const snap={}; for(const o of ops){ const k=join(root,o.p); snap[k]=k in ST.f?ST.f[k]:null; o.isNew=!(k in ST.f); }
-      for(const o of ops){ const k=join(root,o.p); if(o.del) delete ST.f[k]; else { if(dirOf(k)) mkdir(dirOf(k)); ST.f[k]=o.c; } }
-      save(true); bump(); UNDO.push(snap); msg.undo=UNDO.length-1; msg.applied=true;
-      const hasIdx=join(root,'index.html') in ST.f;
-      if(inst&&hasIdx&&!ST.pins.includes(root)){ install(root); try{ window.RRXP&&RRXP.award('app'); }catch(e){} toast(`${esc(appIcon(root))} <b>${esc(base(root))}</b> is installed on your desktop!`); }
-      if(!WINS.some(w=>w.kind==='browser'&&w.title.startsWith(base(root)))&&hasIdx) appBrowser(join(root,'index.html'),!!inst);
-      /* test it: wait for the page to run, then fix any errors by itself (up to 2 times) */
-      if(hasIdx){ msg.testing=true; testDrive(msg); } }
-    LOG.push(msg); draw(); logSave(); }
+    if(!auto){ if(r&&r.understood) LOG.push({role:'assistant',content:'🧠 '+r.understood,note:true}); if(r&&r.remember&&window.RRMEM&&RRMEM.add(r.remember)) LOG.push({role:'assistant',content:'🧠 I\'ll remember: '+r.remember,note:true}); }
+    const ops=r&&r.reply?parseOps(reply):[];
+    if(!ops.length){ if(job){ finish('⚠️ I could not finish fixing it (the AI did not send new files). Ask me to fix it again.'); return; } LOG.push({role:'assistant',content:reply,ops}); draw(); logSave(); return; }
+    /* apply the files quietly; the original files are kept once, so Undo puts everything back */
+    if(!job) job={msg:{role:'assistant',content:reply,ops:[]},snap:{},step:''};
+    for(const o of ops){ const k=join(root,o.p); if(!(k in job.snap)) job.snap[k]=k in ST.f?ST.f[k]:null; o.isNew=job.snap[k]==null;
+      if(o.del) delete ST.f[k]; else { if(dirOf(k)) mkdir(dirOf(k)); ST.f[k]=o.c; }
+      const had=job.msg.ops.find(x=>x.p===o.p); if(had) Object.assign(had,{del:o.del,c:o.c}); else job.msg.ops.push(o); }
+    save(true); bump();
+    if(join(root,'index.html') in ST.f) testDrive(); else finish(''); }
+  /* the finished message: what it made plus the test result, then open and install the app */
+  function finish(result){ const J=job; job=null; if(!J) return; const box=W.body.querySelector('.tdrive'); if(box) box.innerHTML='';
+    UNDO.push(J.snap); J.msg.undo=UNDO.length-1; J.msg.applied=true; if(result) J.msg.tested=result; LOG.push(J.msg);
+    const hasIdx=join(root,'index.html') in ST.f;
+    if(inst&&hasIdx&&!ST.pins.includes(root)){ install(root); try{ window.RRXP&&RRXP.award('app'); }catch(e){} toast(`${esc(appIcon(root))} <b>${esc(base(root))}</b> is installed on your desktop!`); }
+    if(hasIdx){ const bw=WINS.find(w=>w.kind==='browser'&&w.title.startsWith(base(root))); if(bw) bw.close&&bw.close(); appBrowser(join(root,'index.html'),!!inst); }
+    draw(); logSave(); }
   /* test drive: runs the project in a small window right in the chat, presses Play and the keys, checks for errors,
      a blank screen and walking through walls, then fixes what it finds by itself (up to 3 tries) */
-  async function testDrive(msg){ const box=W.body.querySelector('.tdrive'); if(!window.RRTEST||!box){ msg.testing=false; return; }
-    box.innerHTML='<div class="mut" style="font-size:12px;margin:4px 2px">🧪 Test-driving your project: pressing Play, moving, checking for errors and walls…</div><iframe sandbox="allow-scripts allow-pointer-lock" style="width:100%;height:190px;border:0;border-radius:10px;background:#000;display:block"></iframe>';
-    const f=box.querySelector('iframe'), w=f.contentWindow; let h=bundle(root,'index.html',W.id); h=h.replace('<meta charset="utf-8">','<meta charset="utf-8"><script>'+RRTEST.PROBE+'<\/script>'); f.srcdoc=h;
-    const rep=await RRTEST.listen(w,16000); box.innerHTML=''; msg.testing=false;
-    const errs=[...new Set(rep.errs||[])].slice(0,5), warn=(rep.warn||[]).slice(0,3), probs=[...errs.map(e=>'Error: '+e),...warn.map(x=>'Problem: '+x)];
-    if(probs.length&&fixes<3&&(errs.length||fixes<2)){ fixes++; LOG.push({role:'assistant',content:'🔧 The test drive found '+(probs.length===1?'a problem':probs.length+' problems')+':\n'+probs.map(x=>'- '+x).join('\n')+'\nFixing '+(probs.length===1?'it':'them')+' now (try '+fixes+' of 3)…',note:true}); draw();
-      ERRS[root]=errs; ask('Fix these errors that happened when the project ran in a real browser (I clicked Play and pressed WASD, arrows and Space): '+probs.join(' | ')+'. Fix the real cause and return the complete fixed files.',true); return; }
-    msg.tested=probs.length?'⚠️ Mostly works, but: '+probs[0]:'✅ Test-drove it: no errors'+(rep.info&&rep.info.length?', Play works':'')+', and it runs and responds to the keys.'; draw(); logSave(); }
+  async function testDrive(){ const box=W.body.querySelector('.tdrive'); if(!window.RRTEST||!box){ finish(''); return; }
+    box.innerHTML='<div style="position:relative;height:150px;border-radius:10px;overflow:hidden"><iframe sandbox="allow-scripts allow-pointer-lock" style="width:100%;height:100%;border:0;background:#000;display:block"></iframe><div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:8px;background:rgba(4,6,14,.88);color:#e2e8f0;font:700 13px system-ui;pointer-events:none">🧪 Testing your project…</div></div>';
+    const f=box.querySelector('iframe'); let passes=0, rep=null, probs=[];
+    while(passes<2){ job.step=fixes?'Fixing and testing again… (round '+(fixes+1)+')':passes?'Testing it one more time to be sure…':'Testing it: pressing Play, moving around, checking for errors and walls…'; draw();
+      const w=f.contentWindow; let h=bundle(root,'index.html',W.id); h=h.replace('<meta charset="utf-8">','<meta charset="utf-8"><script>'+RRTEST.PROBE+'<\/script>'); f.srcdoc=h;
+      rep=await RRTEST.listen(w,16000);
+      const errs=[...new Set(rep.errs||[])].slice(0,5), warn=(rep.warn||[]).slice(0,3); probs=[...errs.map(e=>'Error: '+e),...warn.map(x=>'Problem: '+x)];
+      if(!probs.length){ passes++; continue; }
+      if(fixes<4&&(errs.length||fixes<3)){ fixes++; job.step='Found '+(probs.length===1?'a problem':probs.length+' problems')+', fixing it… (round '+fixes+')'; draw(); ERRS[root]=errs;
+        ask('Fix these errors that happened when the project ran in a real browser (I clicked Play and pressed WASD, arrows and Space): '+probs.join(' | ')+'. Fix the real cause and return the complete fixed files.',true); return; }
+      break; }
+    finish(probs.length?'⚠️ Built and tested '+(fixes+1)+' times. It mostly works, but this is still off: '+probs.join(' · ')+' Ask me to fix it, or tell me what you see.'
+      :'✅ Built and fully tested: I ran it twice in a real browser with no errors'+(rep&&rep.info&&rep.info.length?', Play works':'')+', and it responds to the keys'+(fixes?' (I found and fixed '+fixes+(fixes===1?' problem':' problems')+' along the way)':'')+'.'); }
   W.body.addEventListener('click',e=>{ const a=e.target.closest('[data-a]'), h=e.target.closest('[data-h]'), v=e.target.closest('[data-v]'), u=e.target.closest('[data-u]');
     if(h) return ask(h.dataset.h.replace(/^\S+\s/,''));
     if(v){ const [i,j]=v.dataset.v.split(':').map(Number), o=LOG[i].ops[j]; if(!o.del&&(join(root,o.p) in ST.f)) open('code',join(root,o.p)); return; }
