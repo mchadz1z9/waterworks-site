@@ -84,7 +84,7 @@
   const SPOT=[
     {h:'city',ey:'🌍 Rival World',t:'One city. Every game.',p:'Drive through Rival City and walk into the hockey arena, the arcade, the docks and 50 more places, each with its own game.',a:'🏙️',bg:'linear-gradient(135deg,#0ea5e9,#6366f1 55%,#a855f7)'},
     {h:'rivalski',ey:'⛷️ New',t:'Rival Ski',p:'Corks, rodeos, grabs and rails on a real mountain. Slopestyle, Big Air and Superpipe.',a:'🎿',bg:'linear-gradient(135deg,#38bdf8,#818cf8 60%,#c084fc)'},
-    {h:'more',ey:'🌐 76,000+ games',t:'Play anything.',p:'The biggest game library at school: racing, shooters, sports, .io and more, with a search that finds what you want.',a:'🎮',bg:'linear-gradient(135deg,#f97316,#ec4899 60%,#8b5cf6)'},
+    {h:'./#safe',ey:'🌐 <span class="rrGN">5,000+</span> games',t:'Play anything.',p:'Thousands of games stored right here: 3D, racing, shooters, sports, puzzles and more, with a search that finds what you want.',a:'🎮',bg:'linear-gradient(135deg,#f97316,#ec4899 60%,#8b5cf6)'},
     {h:'br',ey:'🌪️ Battle royale',t:'Storm Royale',p:'Drop in, loot up, build fast and be the last one standing.',a:'🌪️',bg:'linear-gradient(135deg,#7c3aed,#db2777 60%,#f59e0b)'},
     {h:'market',ey:'📈 Rival Market',t:'Buy a whole team.',p:'Trade real teams with coins, become the owner and collect dividends every day.',a:'👑',bg:'linear-gradient(135deg,#16a34a,#0d9488 55%,#eab308)'},
     {h:'nights',ey:'🔥 Co-op survival',t:'Rival Nights',p:'Keep the campfire burning in a 3D forest. Survive the night with your friends.',a:'🌲',bg:'linear-gradient(135deg,#14532d,#9a3412 60%,#f97316)'},
@@ -95,6 +95,7 @@
     box.querySelector('.dots').onclick=e=>{ const d=e.target.closest('[data-i]'); if(d){ show(+d.dataset.i); t=0; } };
     let sx=null; box.addEventListener('pointerdown',e=>{ sx=e.clientX; }); box.addEventListener('pointerup',e=>{ if(sx!=null&&Math.abs(e.clientX-sx)>40){ show(cur+(e.clientX<sx?1:-1)); t=0; } sx=null; });
     let paused=false; box.onmouseenter=()=>paused=true; box.onmouseleave=()=>paused=false; setInterval(()=>{ if(paused||document.hidden) return; if(++t>=7){ t=0; show(cur+1); } },1000);
+    { const gn=()=>{ const H=window.HOSTED; if(!H||!H.R) return; const n=H.R.length+(document.querySelectorAll('.card[data-id], .gcard').length||60); document.querySelectorAll('.rrGN').forEach(e=>e.textContent=(Math.floor(n/100)*100).toLocaleString()+'+'); }; gn(); addEventListener('rr-hosted',gn); }
     /* the old hero text and spotlight are replaced by the carousel */ for(const sel of ['.eyebrow','h1','p','#spot']){ const e=hero.querySelector(':scope > '+sel); if(e) e.style.display='none'; } }
   function feat(){ const f=document.getElementById('rrFeat'), sp=document.getElementById('rrSpot'); if(f&&sp&&f.previousElementSibling!==sp) sp.after(f); }
   function sceneBtn(){ if(!HUB||document.getElementById('rrSceneB')) return; const b=document.createElement('button'); b.id='rrSceneB'; b.title='Change the background vibe'; b.textContent='🌆';
