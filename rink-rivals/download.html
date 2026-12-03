@@ -51,7 +51,7 @@ ol{margin:6px 0 0;padding-left:20px}li{margin:3px 0}
   function draw(){ const q=$('q').value.trim().toLowerCase();
     const list=PACKS.map((p,i)=>[p,i]).filter(([p])=>!q||p.name.toLowerCase().includes(q)||p.games.some(r=>(r[1]+' '+r[3]).toLowerCase().includes(q)));
     const total=PACKS.reduce((a,p)=>a+p.games.length,0), mb=Math.round(PACKS.reduce((a,p)=>a+p.kb,0)/1024);
-    $('packs').innerHTML=`<div class="card"><h3>📦 ${PACKS.length} packs · ${total.toLocaleString()} games · about ${(mb/1024).toFixed(1)} GB in all</h3><div class="grid">${list.map(([p,i])=>`<div class="pk"><b>${ICON[p.sec]||'🎮'} ${esc(p.name)}</b><small>${p.games.length} games · about ${Math.max(1,Math.round(p.kb/1024))} MB</small><small>${esc(p.games.slice(0,6).map(r=>r[1]).join(', '))}${p.games.length>6?'…':''}</small><button class="btn" data-dl="${i}">⬇️ Download</button><div class="bar"><i></i></div><div class="st"></div></div>`).join('')||'<span class="note">No pack has a game like that.</span>'}</div></div>`; }
+    $('packs').innerHTML=`<div class="card"><h3>📦 ${PACKS.length} packs · ${total.toLocaleString()} games · about ${(mb/1024).toFixed(1)} GB in all</h3><p class="note">Want everything? Press <b>Download all</b>. It saves the packs one after another. If your browser asks to allow many downloads, choose <b>Allow</b>. Leave this tab open until it finishes. You need about ${Math.ceil(mb/1024*2)} GB of free space.</p><button class="btn" id="all" style="margin-bottom:12px">⬇️ Download all ${PACKS.length} packs</button><div class="st" id="allst"></div><div class="grid">${list.map(([p,i])=>`<div class="pk"><b>${ICON[p.sec]||'🎮'} ${esc(p.name)}</b><small>${p.games.length} games · about ${Math.max(1,Math.round(p.kb/1024))} MB</small><small>${esc(p.games.slice(0,6).map(r=>r[1]).join(', '))}${p.games.length>6?'…':''}</small><button class="btn" data-dl="${i}">⬇️ Download</button><div class="bar"><i></i></div><div class="st"></div></div>`).join('')||'<span class="note">No pack has a game like that.</span>'}</div></div>`; }
   /* remove the website-only helper, and let packed games find their files even when a folder name has spaces (like "My Drive") */
   const strip=h=>h.replace('<script src="/g/_rrshim.js"><'+'/script>','').split("B=new URL('.',location.href).pathname;").join("B=decodeURIComponent(new URL('.',location.href).pathname);");
   /* games that load a library from a public CDN get a copy of it inside the file, so they still work with no internet */
@@ -79,8 +79,13 @@ ol{margin:6px 0 0;padding-left:20px}li{margin:3px 0}
     const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}},m=>{ fill.style.width=(90+m.percent/10).toFixed(0)+'%'; });
     const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='Arcade-Rivals-'+p.name.replace(/[^\w]+/g,'-')+'.zip'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },60000);
     fill.style.width='100%'; st.textContent=`✅ Saved ${ok} games (${Math.round(blob.size/1048576)} MB)${miss.length?' · '+miss.length+' could not be fetched':''}`; btn.disabled=false; btn.textContent='⬇️ Download again'; }
-  document.addEventListener('click',e=>{ const b=e.target.closest('[data-dl]'); if(b) download(+b.dataset.dl,b); });
-  $('q').oninput=draw;
+  let allRun=false;
+  async function downloadAll(btn){ if(allRun) return; allRun=true; btn.disabled=true; $('q').value=''; draw(); const b2=$('all'); b2.disabled=true;
+    for(let i=0;i<PACKS.length;i++){ $('allst').textContent=`Pack ${i+1} of ${PACKS.length}: ${PACKS[i].name}…`; const pb=document.querySelector('[data-dl="'+i+'"]');
+      if(pb){ pb.scrollIntoView({block:'center',behavior:'smooth'}); await download(i,pb); await new Promise(r=>setTimeout(r,1500)); } }
+    $('allst').textContent='✅ All packs saved! Extract each .zip and open START HERE.html.'; b2.disabled=false; allRun=false; }
+  document.addEventListener('click',e=>{ if(e.target.id==='all') return downloadAll(e.target); const b=e.target.closest('[data-dl]'); if(b) download(+b.dataset.dl,b); });
+  $('q').oninput=()=>{ if(!allRun) draw(); };
   addEventListener('rr-hosted',make); const s=document.createElement('script'); s.src='net-hosted.js'; document.head.appendChild(s);
 })();
 </script>
