@@ -319,7 +319,7 @@ const PHOTOS={alps:{f:'swissalps',pos:'center 40%',by:'Swiss Alps photo: Ximonic
     addEventListener('pagehide',()=>{ try{ ws&&ws.close(); }catch(e){} }); }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',start); else start();
   addEventListener('rr-name',e=>{ const v=String(e.detail||'').trim(); if(!v||v===name) return; name=v; if(inp) inp.placeholder='Message everyone…'; tx({t:'name',name:v}); });
-  window.RRC={ setAv(c){ tx({t:'av',av:c}); }, tvJoin(room){ RRC._tv=room; tx({t:'tvjoin',room}); }, tvSay(text){ tx({t:'say',text,room:RRC._tv}); }, get ready(){ return !!(ws&&ws.readyState===1); }, invite(id,game,room,cb){ invCb=cb||null; tx({t:'invite',to:id,game,room}); }, dm:(id,nm)=>openDM(id,nm), get role(){ return myRole; }, get pid(){ return pid; }, toggle:on=>toggle(on==null?!open:on), showWho, get online(){ return online; }, get roster(){ return roster; } };
+  window.RRC={ setAv(c){ tx({t:'av',av:c}); }, tvJoin(room){ RRC._tv=room; tx({t:'tvjoin',room}); }, tvSay(text){ tx({t:'say',text,room:RRC._tv}); }, get ready(){ return !!(ws&&ws.readyState===1); }, invite(id,game,room,cb){ invCb=cb||null; tx({t:'invite',to:id,game,room}); }, dm:(id,nm)=>openDM(id,nm), get role(){ return myRole; }, get pid(){ return pid; }, toggle:on=>toggle(on==null?!open:on), showWho, get online(){ return online; }, get roster(){ return roster; }, gameName:g=>g==='home'?'🏠 Browsing':(GN[g]||g), get unread(){ let n=0; for(const t of dms.values()) n+=t.unread||0; return n; } };
 })();
 
 /* Arcade Rivals player name: everyone picks a name once, before they play (it's the name on the chat, online games and the records) */
