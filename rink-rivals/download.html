@@ -31,6 +31,11 @@ ol{margin:6px 0 0;padding-left:20px}li{margin:3px 0}
     <ol class="note"><li>Open the .zip and choose <b>Extract all</b> (on a Chromebook, open it in Files and copy the folder out).</li><li>Open <b>START HERE.html</b> in the folder.</li><li>Click any game. It plays right from your computer, even with no Wi-Fi.</li></ol>
     <p class="note">Each pack is up to about 140 MB of games (the .zip is often smaller). Download them at home on Wi-Fi. Our own Arcade Rivals games need the internet for multiplayer, so they stay on the website. Every game here is open source, and each one keeps its license and credits inside the pack.</p>
     <input id="q" type="search" placeholder="Find a pack with a game in it… (for example: racing, snake, 3D)"></div>
+  <div class="card" id="whole"><h3>💾 Download the whole site at once</h3>
+    <p class="note">This saves <b>everything</b> into one folder on your computer: all our own games (Rival City, Rival Dash, Blockverse and the rest) plus every game that works offline. It is about <b id="wsz">12 GB</b>, so make sure you have room and are on Wi-Fi. Pick a folder (like Downloads), press <b>Allow</b> when the browser asks, and leave this tab open. If it stops, press the button again and pick the same folder: it carries on where it left off.</p>
+    <p class="note">When it is done, open the <b>Arcade Rivals</b> folder and double-click <b>START HERE.html</b>. Games that need other players (like online matches and chat) still need the internet.</p>
+    <button class="btn" id="wbtn">💾 Save the whole site to a folder</button> <span class="note" id="wno" style="display:none">Your browser can't save a whole folder. Use Chrome or Edge on a computer or Chromebook, or use <b>Download all packs</b> below.</span>
+    <div class="bar" id="wbar"><i></i></div><div class="st" id="wst"></div></div>
   <div id="packs"><div class="card note">Loading the game list…</div></div>
 </main>
 <script src="lib/jszip.min.js"></script>
@@ -79,6 +84,48 @@ ol{margin:6px 0 0;padding-left:20px}li{margin:3px 0}
     const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}},m=>{ fill.style.width=(90+m.percent/10).toFixed(0)+'%'; });
     const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='Arcade-Rivals-'+p.name.replace(/[^\w]+/g,'-')+'.zip'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },60000);
     fill.style.width='100%'; st.textContent=`✅ Saved ${ok} games (${Math.round(blob.size/1048576)} MB)${miss.length?' · '+miss.length+' could not be fetched':''}`; btn.disabled=false; btn.textContent='⬇️ Download again'; }
+  /* ---- whole site to a folder (Chrome/Edge folder access: writes straight to disk, so 12 GB is fine) ---- */
+  const FIX=`<script>/* offline: website links like "dash" open "dash.html" */(function(){if(location.protocol!=='file:')return;document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href');if(!h||/^(https?:|mailto:|javascript:|#|data:|blob:)/i.test(h))return;var m=h.match(/^(?:\\.\\/|\\/)?([^?#]*)(.*)$/);var path=m[1],rest=m[2];var g=path.match(/^g\\/([^\\/]+)\\/?$/);if(g){e.preventDefault();location.href='../games/'+g[1]+'.html';return;}if(path===''){e.preventDefault();location.href='index.html'+rest;return;}if(!/\\.[a-z0-9]+$/i.test(path)){e.preventDefault();location.href=path.replace(/\\/$/,'')+'.html'+rest;}},true);})();<\/script>`.replace('<\\/script>','</'+'script>');
+  function fixPage(h,pages){ h=h.replace(/(href=|location\.href\s*=\s*)(["'])(?:\.\/|\/)?([\w-]*)([?#][^"']*)?\2/g,(all,a,q,name,rest)=>{ rest=rest||''; if(name==='') return a+q+'index.html'+rest+q; if(pages.has(name)) return a+q+name+'.html'+rest+q; return all; });
+    return /<head[^>]*>/i.test(h)?h.replace(/<head[^>]*>/i,m=>m+FIX):FIX+h; }
+  async function fileAt(dir,path){ const parts=path.split('/'); let d=dir; for(const p of parts.slice(0,-1)) d=await d.getDirectoryHandle(p,{create:true}); return d.getFileHandle(parts[parts.length-1],{create:true}); }
+  async function exists(dir,path){ try{ const parts=path.split('/'); let d=dir; for(const p of parts.slice(0,-1)) d=await d.getDirectoryHandle(p); const f=await (await d.getFileHandle(parts[parts.length-1])).getFile(); return f.size>0; }catch(e){ return false; } }
+  async function put(dir,path,data){ const fh=await fileAt(dir,path); const w=await fh.createWritable(); await w.write(data); await w.close(); }
+  function bigLauncher(own,games){ const g=games.map(r=>`<a href="games/${encodeURIComponent(r[0])}.html"><b>${esc(r[1])}</b><small>${r[5]?'🧊 3D':''}</small></a>`).join('');
+    return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Arcade Rivals (offline)</title><style>body{margin:0;background:#05030d;color:#f4f0ff;font:15px system-ui;padding:20px}h1{margin:0 0 4px}h2{margin:22px 0 8px}p{color:#a59cc9}.big{display:inline-block;padding:14px 20px;border-radius:12px;background:linear-gradient(135deg,#22d3ee,#a855f7 55%,#f43f5e);color:#fff;font-weight:900;text-decoration:none;font-size:17px}input{width:100%;max-width:420px;padding:10px;border-radius:10px;border:1px solid #2d2450;background:#0a0716;color:#fff;font-size:15px;margin:8px 0 14px}#g{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}#g a{display:flex;flex-direction:column;gap:4px;padding:12px;border-radius:12px;background:#1c1536;border:1px solid #2d2450;color:inherit;text-decoration:none}#g a:hover{border-color:#22d3ee}small{color:#a59cc9}</style><h1>🕹️ Arcade Rivals, offline</h1><p>Everything from the website, saved on this computer.</p>${own?'<a class="big" href="site/index.html">▶ Open the Arcade Rivals site (our own games)</a>':''}<h2>🎮 ${games.length.toLocaleString()} more games</h2><input placeholder="Search games…" oninput="var q=this.value.toLowerCase();for(var a of document.querySelectorAll('#g a'))a.style.display=a.textContent.toLowerCase().includes(q)?'':'none'"><div id="g">${g}</div><p>Credits and licenses for these open-source games are in CREDITS.txt.</p>`; }
+  let wholeRun=false;
+  async function saveWhole(){ if(wholeRun) return; const bar=$('wbar'), fill=bar.querySelector('i'), st=$('wst'), btn=$('wbtn');
+    let dir; try{ dir=await window.showDirectoryPicker({id:'arcade-rivals',mode:'readwrite',startIn:'downloads'}); }catch(e){ if(e&&e.name!=='AbortError') st.textContent='Could not open that folder. Try another one (like Downloads).'; return; }
+    wholeRun=true; btn.disabled=true; bar.style.display='block';
+    try{ const root=await dir.getDirectoryHandle('Arcade Rivals',{create:true});
+      st.textContent='Getting the list of files…';
+      let site=[]; try{ const r=await fetch('site-files.json',{cache:'no-cache'}); if(r.ok) site=await r.json(); }catch(e){}
+      const games=window.HOSTED.R.filter(r=>r[6]>0).sort((a,b)=>(b[5]||0)-(a[5]||0)||a[1].localeCompare(b[1]));
+      const pages=new Set(site.map(f=>f[0]).filter(f=>/^[\w-]+\.html$/.test(f)).map(f=>f.slice(0,-5)));
+      const totalKB=site.reduce((a,f)=>a+f[1],0)/1024+games.reduce((a,r)=>a+r[6],0); let doneKB=0, ok=0, miss=0, skip=0; const credits=[];
+      const show=(what)=>{ fill.style.width=Math.min(100,doneKB/totalKB*100).toFixed(1)+'%'; st.textContent=`${what} · ${(doneKB/1048576).toFixed(1)} of ${(totalKB/1048576).toFixed(1)} GB · ${ok.toLocaleString()} saved${skip?` · ${skip.toLocaleString()} already there`:''}${miss?` · ${miss} could not be fetched`:''}`; };
+      /* 1) our own site */
+      const q1=site.slice();
+      async function w1(){ while(q1.length){ const [f,size]=q1.shift(); const path='site/'+f;
+          try{ if(await exists(root,path)){ skip++; } else { const res=await fetch(f); if(!res.ok) throw 0;
+              if(/\.html$/.test(f)) await put(root,path,fixPage(await res.text(),pages)); else await put(root,path,await res.blob()); ok++; } }
+          catch(e){ miss++; } doneKB+=size/1024; show('Saving our own games'); } }
+      await Promise.all([w1(),w1(),w1(),w1(),w1(),w1()]);
+      /* 2) every single-file game */
+      const q2=games.slice();
+      async function w2(){ while(q2.length){ const r=q2.shift(); const path='games/'+r[0]+'.html';
+          try{ if(await exists(root,path)){ skip++; credits.push(r[1]); } else { const res=await fetch('g/'+encodeURIComponent(r[0])+'/',{cache:'force-cache'}); if(!res.ok) throw 0;
+              const h=await inlineLibs(strip(await res.text())); await put(root,path,h); ok++;
+              const lic=(h.match(/<!-- Original game license:\n([\s\S]*?)-->/)||[])[1]; credits.push(r[1]+(lic?'\n'+lic.trim():'')); } }
+          catch(e){ miss++; } doneKB+=r[6]; show('Saving games'); } }
+      await Promise.all([w2(),w2(),w2(),w2()]);
+      await put(root,'START HERE.html',bigLauncher(site.length>0,games));
+      await put(root,'CREDITS.txt','These open-source games are shared under their own licenses. Thank you to every creator!\nFull list with links: https://'+location.host+'/g/credits.html\n\n'+credits.join('\n\n-----\n\n'));
+      fill.style.width='100%'; st.textContent=`✅ Done! Open the "Arcade Rivals" folder and double-click START HERE.html. (${ok.toLocaleString()} files saved${skip?', '+skip.toLocaleString()+' were already there':''}${miss?', '+miss+' could not be fetched, press the button again to retry them':''})`;
+    }catch(e){ st.textContent='Stopped: '+(e&&e.message||e)+'. Press the button again and pick the same folder to carry on.'; }
+    wholeRun=false; btn.disabled=false; }
+  if(!window.showDirectoryPicker){ $('wbtn').style.display='none'; $('wno').style.display='inline'; }
+  $('wbtn').onclick=()=>{ if(!window.HOSTED){ $('wst').textContent='Still loading the game list, try again in a second.'; return; } saveWhole(); };
   let allRun=false;
   async function downloadAll(btn){ if(allRun) return; allRun=true; btn.disabled=true; $('q').value=''; draw(); const b2=$('all'); b2.disabled=true;
     for(let i=0;i<PACKS.length;i++){ $('allst').textContent=`Pack ${i+1} of ${PACKS.length}: ${PACKS[i].name}…`; const pb=document.querySelector('[data-dl="'+i+'"]');
