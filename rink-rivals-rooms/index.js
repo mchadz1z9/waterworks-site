@@ -942,16 +942,27 @@ export class Site {
     /* Rival Market Day: weekend marketplace for shop items and cards. Coins and things move through "claims" the player's device picks up. */
     if(url.pathname.startsWith('/md/')){ const now=Date.now();
       if(!this.mdOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS mdl(id INTEGER PRIMARY KEY AUTOINCREMENT, pid TEXT, name TEXT, kind TEXT, k TEXT, label TEXT, price INTEGER, auc INTEGER, bid INTEGER, bpid TEXT, bname TEXT, ends INTEGER, st TEXT, ts INTEGER)'); this.sql.exec('CREATE TABLE IF NOT EXISTS mdc(id INTEGER PRIMARY KEY AUTOINCREMENT, pid TEXT, kind TEXT, k TEXT, n INTEGER, why TEXT, ts INTEGER)'); this.sql.exec('CREATE TABLE IF NOT EXISTS mdp(k TEXT, price INTEGER, ts INTEGER)'); this.mdOk=1; }
-      const et=new Date(new Date(now).toLocaleString('en-US',{timeZone:'America/New_York'})), dow=et.getDay(), open=dow===6||dow===0;
-      const closeAt=(()=>{ const d=new Date(et); d.setHours(24,0,0,0); if(dow===6) d.setDate(d.getDate()+1); return now+(d-et); })(), openAt=(()=>{ const d=new Date(et); d.setHours(0,0,0,0); d.setDate(d.getDate()+((6-dow+7)%7||7)); return now+(d-et); })();
+      /* schedule: 8:00 AM to 4:15 PM ET, open 20 minutes then closed 5, over and over. The owner can force it open or closed in HQ. */
+      if(this.mdMode===undefined) this.mdMode=(await this.s.get('mdMode'))||'auto';
+      const et=new Date(new Date(now).toLocaleString('en-US',{timeZone:'America/New_York'})), mins=et.getHours()*60+et.getMinutes()+et.getSeconds()/60, MIN=60000;
+      const inDay=mins>=480&&mins<975, cyc=((mins-480)%25+25)%25, autoOpen=inDay&&cyc<20;
+      const nextDay=()=>{ const d=new Date(et); d.setHours(8,0,0,0); if(mins>=480) d.setDate(d.getDate()+1); return now+(d-et); };
+      const open=this.mdMode==='open'?true:this.mdMode==='closed'?false:autoOpen;
+      const closeAt=Math.round(now+(cyc<20?(20-cyc):(45-cyc))*MIN), openAt=this.mdMode==='closed'?0:Math.round(inDay&&mins<955?now+(25-cyc)*MIN:nextDay());
       const claim=(pid,kind,k,n,why)=>this.sql.exec('INSERT INTO mdc(pid,kind,k,n,why,ts) VALUES(?,?,?,?,?,?)',pid,kind,k,n,why,now);
       /* settle: when the market is closed, auctions go to the top bidder and unsold things go back */
-      if(!open&&(!this.mdSet||now-this.mdSet>60000)){ this.mdSet=now; for(const l of this.sql.exec("SELECT * FROM mdl WHERE st='open'").toArray()){
-          if(l.auc&&l.bpid){ claim(l.bpid,l.kind,l.k,1,'Won the auction: '+l.label); claim(l.pid,'coins','',l.bid,'Sold at auction: '+l.label); this.sql.exec("UPDATE mdl SET st='sold',price=? WHERE id=?",l.bid,l.id); this.sql.exec('INSERT INTO mdp(k,price,ts) VALUES(?,?,?)',l.k,l.bid,now); }
-          else { claim(l.pid,l.kind,l.k,1,'Not sold, back to you: '+l.label); this.sql.exec("UPDATE mdl SET st='back' WHERE id=?",l.id); } } }
+      if(!this.mdSet||now-this.mdSet>30000){ this.mdSet=now; for(const l of this.sql.exec("SELECT * FROM mdl WHERE st='open'"+(open?' AND ends<?':''),...(open?[now]:[])).toArray()){
+          if(l.auc&&l.bpid){ claim(l.bpid,l.kind,l.k,1,'Won the auction: '+l.label); if(l.pid!=='house') claim(l.pid,'coins','',l.bid,'Sold at auction: '+l.label); this.sql.exec("UPDATE mdl SET st='sold',price=? WHERE id=?",l.bid,l.id); this.sql.exec('INSERT INTO mdp(k,price,ts) VALUES(?,?,?)',l.k,l.bid,now); }
+          else { if(l.pid!=='house') claim(l.pid,l.kind,l.k,1,'Not sold, back to you: '+l.label); this.sql.exec("UPDATE mdl SET st='back' WHERE id=?",l.id); } } }
+      /* the house puts 3 things up for auction every time the market opens */
+      if(open&&this.mdHouse!==closeAt&&this.sql.exec("SELECT COUNT(*) n FROM mdl WHERE pid='house' AND st='open'").one().n===0){ this.mdHouse=closeAt;
+        const POOL=[['item','crown','👑 Gold crown',900],['item','caperoyal','Royal cape',700],['item','petrobo','Robo Dog pet',700],['item','petshark','Sky Shark pet',1200],['item','petalien','Little Alien pet',1800],['item','brknight','Golden Knight',700],['item','brdragon','Dragon Scale',700],['item','brgalaxy','Galaxy',600],['item','badgecrown','Crown badge',1500],
+          ['card','hockey:Wayne Gretzky:L','🏒 Wayne Gretzky (Legend) · 99',800],['card','football:Tom Brady:L','🏈 Tom Brady (Legend) · 99',800],['card','basketball:Michael Jordan:L','🏀 Michael Jordan (Legend) · 99',800],['card','baseball:Babe Ruth:L','⚾ Babe Ruth (Legend) · 99',800],['card','soccer:Pelé:L','⚽ Pelé (Legend) · 99',800],['card','kid:Aiden Chad','🕹️ Aiden Chad (classmate) · 99',1000]];
+        for(let i=POOL.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [POOL[i],POOL[j]]=[POOL[j],POOL[i]]; }
+        for(const [kind,k,label,price] of POOL.slice(0,3)) this.sql.exec("INSERT INTO mdl(pid,name,kind,k,label,price,auc,bid,bpid,bname,ends,st,ts) VALUES('house','🏛️ Rival House',?,?,?,?,1,0,'','',?,'open',?)",kind,k,label,price,closeAt,now); }
       if(url.pathname==='/md/list'){ const L=this.sql.exec("SELECT id,name,kind,k,label,price,auc,bid,bname,ts FROM mdl WHERE st='open' ORDER BY id DESC LIMIT 400").toArray();
         const H={}; for(const r of this.sql.exec('SELECT k,price FROM mdp WHERE ts>? ORDER BY ts DESC LIMIT 3000',now-60*864e5)){ (H[r.k]=H[r.k]||[]).length<10&&H[r.k].push(r.price); }
-        return J({open,openAt,closeAt,list:L,hist:H,now}); }
+        return J({open,openAt,closeAt,mode:this.mdMode,list:L,hist:H,now}); }
       let m={}; try{ m=await req.json(); }catch(e){} const pid=cleanPid(m.pid); if(pid.length<8) return J({err:'bad'},400);
       if(url.pathname==='/md/claims'){ const C=this.sql.exec('SELECT id,kind,k,n,why FROM mdc WHERE pid=? ORDER BY id LIMIT 50',pid).toArray(); if(C.length) this.sql.exec('DELETE FROM mdc WHERE pid=? AND id<=?',pid,C[C.length-1].id);
         return J({claims:C,mine:this.sql.exec("SELECT id,kind,label,price,auc,bid,bname,st FROM mdl WHERE pid=? ORDER BY id DESC LIMIT 30",pid).toArray()}); }
@@ -1318,6 +1329,7 @@ export class Site {
     if(url.pathname==='/admin'){ let m={}; try{ m=await req.json(); }catch(e){}
       const role=req.headers.get('x-admin-role')||'full', full=role==='full';
       if(m.op==='get') return J({...await this.state(),role});
+      if(m.op==='mdMode'){ if(m.mode&&/^(auto|open|closed)$/.test(m.mode)){ if(!full) return J({err:'role'},403); this.mdMode=m.mode; await this.s.put('mdMode',m.mode); } return J({ok:true,mode:this.mdMode||(await this.s.get('mdMode'))||'auto'}); }
       if(m.op==='usage'&&role==='full'){ const d=new Date(), t=d.toISOString().slice(0,10), y=new Date(d-864e5).toISOString().slice(0,10), mem=this.use&&this.use.d===t?this.use:null, sv=(await this.s.get('use:'+t))||{req:0,beat:0,wr:0}, live=k=>(sv[k]||0)+(mem?(mem[k]||0)-(mem['_'+k]||0):0);
         let on=0; for(const [,tt] of (this.live||new Map())) if(Date.now()-tt<100000) on++;
         return J({today:{req:live('req'),beat:live('beat'),wr:live('wr')},yesterday:(await this.s.get('use:'+y))||null,online:on,limits:{req:333000,wr:1000000,paid:true},resetIn:Math.round((Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()+1)-d)/60000)}); }
