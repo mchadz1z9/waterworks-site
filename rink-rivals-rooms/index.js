@@ -291,6 +291,10 @@ async function scBoard(lg,date){ const path=SC_LG[lg]; if(!path) return null; co
     return {id:String(e.id),date:e.date,st:st.state||'pre',det:st.shortDetail||'',home:h?team(h):null,away:a?team(a):null,tv:(((c.broadcasts||[])[0]||{}).names||[]).join(', '),venue:(c.venue||{}).fullName||''}; }).filter(g=>g.home&&g.away);
   const out={lg,date:d||((j.day||{}).date||'').replace(/-/g,''),games}; const live=games.some(g=>g.st==='in');
   await c.put(key,new Response(JSON.stringify(out),{headers:{'content-type':'application/json','cache-control':'public, max-age='+(live?20:d?600:90)}})); return out; }
+/* Rival Sportsbook odds: each team's real win-loss record (log5) plus a small home edge, then a payout multiplier with a 5% house cut */
+function betOdds(g){ const r=t=>{ const p=String(t.rec||'').split('-').map(Number); const w=p[0]||0, l=(p[1]||0)+(p[2]||0)*.5, n=w+l; return n?(w+5)/(n+10):.5; };
+  const h=r(g.home), a=r(g.away); let ph=(h*(1-a))/((h*(1-a))+(a*(1-h))||1); ph=Math.min(.85,Math.max(.15,ph+.04)); const m=p=>Math.max(1.05,Math.round(95/p)/100);
+  return {[g.home.ab]:m(ph),[g.away.ab]:m(1-ph),ph:Math.round(ph*100)}; }
 async function scStand(lg){ const path=SC_LG[lg]; if(!path) return null; const key=new Request('https://sc.cache/stand/'+lg), c=caches.default; const hit=await c.match(key); if(hit) return hit.json();
   let j; try{ const r=await fetch('https://site.api.espn.com/apis/v2/sports/'+path+'/standings',{headers:{'user-agent':'ArcadeRivals/1.0'}}); if(!r.ok) return null; j=await r.json(); }catch(e){ return null; }
   const groups=[]; const walk=(n)=>{ if(n.standings&&n.standings.entries) groups.push({name:n.name,teams:n.standings.entries.map(e=>{ const S={}; for(const x of e.stats||[]) S[x.name]=x.displayValue; return {ab:e.team.abbreviation,name:e.team.shortDisplayName||e.team.displayName,logo:((e.team.logos||[])[0]||{}).href||'',w:S.wins||'0',l:S.losses||'0',t:S.ties||S.otLosses||'',pct:S.winPercent||'',gb:S.gamesBehind||'',pts:S.points||'',seed:+(S.playoffSeed||99),strk:S.streak||''}; }).sort((a,b)=>a.seed-b.seed)}); for(const ch of n.children||[]) walk(ch); }; walk(j);
@@ -436,7 +440,7 @@ export default {
     if(url.pathname==='/ai'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); if(req.method!=='POST') return J({err:'method'},405); return rrAI(req,env,RCF); }
     if(url.pathname==='/acct'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); return env.ACCT.get(env.ACCT.idFromName('ACCT')).fetch(req); }
     if(url.pathname==='/site'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); return env.SITE.get(env.SITE.idFromName('SITE')).fetch(req); }
-    if(url.pathname==='/tourney'||url.pathname==='/play'||url.pathname==='/popular'||url.pathname==='/daily'||url.pathname==='/like'||url.pathname==='/review'||url.pathname==='/vote'||url.pathname==='/namecheck'||url.pathname.startsWith('/feed/')||url.pathname.startsWith('/net/')||url.pathname==='/glitch'||url.pathname==='/sc/pick'||url.pathname==='/sc/my'||url.pathname==='/sc/lb'||url.pathname==='/gd/vote'||url.pathname.startsWith('/mkt/')||url.pathname.startsWith('/lg/')||url.pathname.startsWith('/es/')||url.pathname.startsWith('/st/')||url.pathname.startsWith('/cd/')||url.pathname.startsWith('/ap/')||url.pathname.startsWith('/pk/')||url.pathname.startsWith('/md/')||url.pathname.startsWith('/rw/')){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); const cf=RCF||req.cf||{}, h=new Headers(req.headers); h.set('x-rr-asn',String(cf.asn||'')); h.set('x-rr-aso',String(cf.asOrganization||'').slice(0,80)); h.set('x-rr-cc',String(cf.country||'')); return env.SITE.get(env.SITE.idFromName('SITE')).fetch(new Request(req,{headers:h})); }
+    if(url.pathname==='/tourney'||url.pathname==='/play'||url.pathname==='/popular'||url.pathname==='/daily'||url.pathname==='/like'||url.pathname==='/review'||url.pathname==='/vote'||url.pathname==='/namecheck'||url.pathname.startsWith('/feed/')||url.pathname.startsWith('/net/')||url.pathname==='/glitch'||url.pathname==='/sc/pick'||url.pathname==='/sc/my'||url.pathname==='/sc/lb'||url.pathname==='/gd/vote'||url.pathname.startsWith('/mkt/')||url.pathname.startsWith('/lg/')||url.pathname.startsWith('/es/')||url.pathname.startsWith('/st/')||url.pathname.startsWith('/cd/')||url.pathname.startsWith('/ap/')||url.pathname.startsWith('/pk/')||url.pathname.startsWith('/md/')||url.pathname.startsWith('/bet/')||url.pathname.startsWith('/rw/')){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); const cf=RCF||req.cf||{}, h=new Headers(req.headers); h.set('x-rr-asn',String(cf.asn||'')); h.set('x-rr-aso',String(cf.asOrganization||'').slice(0,80)); h.set('x-rr-cc',String(cf.country||'')); return env.SITE.get(env.SITE.idFromName('SITE')).fetch(new Request(req,{headers:h})); }
     const lb=url.pathname.match(/^\/lb\/([a-z0-9]{2,16})$/);
     if(lb){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); return env.BOARDS.get(env.BOARDS.idFromName(lb[1])).fetch(req); }
     const pm=url.pathname.match(/^\/party\/([A-Z0-9]{4,8})$/);
@@ -1212,6 +1216,30 @@ export class Site {
       if(Math.random()<.01) this.sql.exec('DELETE FROM gdvote WHERE ts<?',Date.now()-3*864e5);
       const r=this.sql.exec("SELECT SUM(CASE WHEN side='h' THEN 1 ELSE 0 END) h,SUM(CASE WHEN side='a' THEN 1 ELSE 0 END) a FROM gdvote WHERE gid=? AND state=?",gid,state).one(); return J({h:r.h||0,a:r.a||0}); }
     /* Sports Center pick'em: pick a winner before the game starts; settled from the final scores */
+    /* Rival Sportsbook: bet coins on real games, paid out from the real final score */
+    if(url.pathname.startsWith('/bet/')){ const now=Date.now();
+      if(!this.btOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS bet(id INTEGER PRIMARY KEY AUTOINCREMENT, pid TEXT, name TEXT, lg TEXT, gid TEXT, team TEXT, opp TEXT, day TEXT, gts INTEGER, amt INTEGER, mult REAL, ts INTEGER, res INTEGER DEFAULT 0, paid INTEGER DEFAULT 0)'); this.sql.exec('CREATE INDEX IF NOT EXISTS bet_pid ON bet(pid,id)'); this.sql.exec('CREATE INDEX IF NOT EXISTS bet_res ON bet(res,gts)'); this.btOk=1; }
+      const settle=async()=>{ if(this.btSet&&now-this.btSet<60000) return; this.btSet=now; for(const p of this.sql.exec('SELECT DISTINCT lg,day FROM bet WHERE res=0 AND gts<? LIMIT 12',now-90*60000).toArray()){ const b=await scBoard(p.lg,p.day); if(!b) continue;
+          for(const g of b.games){ if(g.st!=='post') continue; const hs=+g.home.score, as=+g.away.score; const win=hs>as?g.home.ab:as>hs?g.away.ab:'';
+            this.sql.exec("UPDATE bet SET res=CASE WHEN ?='' THEN 2 WHEN team=? THEN 1 ELSE -1 END WHERE gid=? AND res=0",win,win,g.id); } } };
+      if(url.pathname==='/bet/odds'){ const lg=url.searchParams.get('l')||'nba'; const b=await scBoard(lg,url.searchParams.get('d')||''); if(!b) return J({err:'espn'},502);
+        return J({lg,date:b.date,games:b.games.map(g=>({...g,odds:betOdds(g),open:g.st==='pre'&&Date.parse(g.date)>now}))}); }
+      if(url.pathname==='/bet/lb'){ await settle(); const wk=now-((new Date(now).getUTCDay()+6)%7)*864e5-(now%864e5);
+        const q=since=>this.sql.exec('SELECT name,SUM(CASE WHEN res=1 THEN CAST(amt*mult AS INTEGER)-amt WHEN res=-1 THEN -amt ELSE 0 END) net,SUM(CASE WHEN res=1 THEN 1 ELSE 0 END) w,COUNT(*) n FROM bet WHERE gts>=? AND res IN (1,-1) GROUP BY pid HAVING net>0 ORDER BY net DESC LIMIT 25',since).toArray();
+        return J({week:q(wk),all:q(0)}); }
+      let m={}; try{ m=await req.json(); }catch(e){} const pid=cleanPid(m.pid); if(pid.length<8) return J({err:'bad'},400);
+      if(url.pathname==='/bet/my'){ await settle(); const due=this.sql.exec('SELECT id,res,amt,mult,team,opp FROM bet WHERE pid=? AND res!=0 AND paid=0',pid).toArray(); let pay=0; const notes=[];
+        for(const b of due){ const n=b.res===1?Math.floor(b.amt*b.mult):b.res===2?b.amt:0; pay+=n; if(n) notes.push(b.res===1?`✅ ${b.team} beat ${b.opp}: +${n}`:`↩️ ${b.team} vs ${b.opp} tied: ${n} back`); this.sql.exec('UPDATE bet SET paid=1 WHERE id=?',b.id); }
+        return J({pay,notes,bets:this.sql.exec('SELECT id,lg,team,opp,gts,amt,mult,res FROM bet WHERE pid=? ORDER BY id DESC LIMIT 60',pid).toArray()}); }
+      if(url.pathname==='/bet/place'){ const lg=String(m.lg||''), gid=String(m.gid||'').replace(/\D/g,'').slice(0,14), day=String(m.day||'').replace(/\D/g,'').slice(0,8), amt=Math.floor(+m.amt||0);
+        if(!SC_LG[lg]||!gid||amt<10||amt>100000) return J({err:'bad'},400);
+        const b=await scBoard(lg,day); const g=b&&b.games.find(x=>x.id===gid); if(!g) return J({err:'nogame'},404);
+        if(g.st!=='pre'||Date.parse(g.date)<=now) return J({err:'locked'},400); const team=String(m.team||''); if(team!==g.home.ab&&team!==g.away.ab) return J({err:'team'},400);
+        if(this.sql.exec('SELECT COUNT(*) n FROM bet WHERE pid=? AND ts>?',pid,now-864e5).one().n>=40) return J({err:'limit'},429);
+        const mult=betOdds(g)[team], opp=team===g.home.ab?g.away.ab:g.home.ab;
+        this.sql.exec('INSERT INTO bet(pid,name,lg,gid,team,opp,day,gts,amt,mult,ts) VALUES(?,?,?,?,?,?,?,?,?,?,?)',pid,cleanName(m.name),lg,gid,team,opp,new Date(g.date).toLocaleDateString('en-CA',{timeZone:'America/New_York'}).replace(/-/g,''),Date.parse(g.date),amt,mult,now);
+        return J({ok:true,mult,win:Math.floor(amt*mult)}); }
+      return J({err:'nf'},404); }
     if(url.pathname==='/sc/pick'||url.pathname==='/sc/my'||url.pathname==='/sc/lb'){ const now=Date.now();
       if(!this.scOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS pick(pid TEXT, name TEXT, lg TEXT, gid TEXT, team TEXT, day TEXT, gts INTEGER, ts INTEGER, res INTEGER DEFAULT 0, PRIMARY KEY(pid,gid))'); this.sql.exec('CREATE INDEX IF NOT EXISTS pick_res ON pick(res,gts)'); this.scOk=1; }
       const settle=async()=>{ if(this.scSet&&now-this.scSet<90000) return; this.scSet=now; const pend=this.sql.exec('SELECT DISTINCT lg,day FROM pick WHERE res=0 AND gts<? LIMIT 12',now-2*3600000).toArray();
