@@ -28,7 +28,7 @@
   if(!D.m){ const r=seedR(today()+'m'), pool=MPOOL.slice(); D.m=[]; for(let i=0;i<3;i++){ const m=pool.splice(Math.floor(r()*pool.length),1)[0]; D.m.push({k:m.k,goal:m.g[Math.floor(r()*m.g.length)],got:0,r:m.r,claimed:false}); } D.pages=[]; D.spun=0; D.allClaimed=false; }
   function track(k,n){ let ch=false; for(const m of D.m||[]) if(m.k===k&&m.got<m.goal){ m.got=Math.min(m.goal,m.got+(n||1)); ch=true; if(m.got>=m.goal) toast(`✅ Mission done: ${mName(m)} — claim it in the shop`,'#4ade80'); } if(ch) save(); }
   const mName=m=>MPOOL.find(q=>q.k===m.k).n.replace('{g}',m.goal.toLocaleString());
-  const CAP=2000;   /* most you can earn in a day (the daily bonus doesn't count) */
+  const CAP=1000000;   /* most you can earn in a day (the daily bonus doesn't count) */
   const save=()=>{ ls.set('rrCoins',String(Math.round(bal))); ls.set('rrInv',JSON.stringify(inv)); ls.set('rrEquip',JSON.stringify(eq)); ls.set('rrCoinDay',JSON.stringify(D)); render(); try{ dispatchEvent(new CustomEvent('rrcoin-change')); }catch(e){} };
   const fmt=n=>isOwner()?'∞':Math.round(n).toLocaleString(), clamp01=v=>Math.max(0,Math.min(1,v||0));
   const dbl=()=>(+ls.get('rrCoin2x')||0)>Date.now();
@@ -218,9 +218,9 @@
     setTimeout(()=>{ spinning=false; const P=WHEEL[i]; if(P.c){ bal+=P.c; LIFE+=P.c; ls.set('rrCoinLife',String(LIFE)); logIt(P.c,'Lucky Wheel'); } else if(P.x2) ls.set('rrCoin2x',String(Math.max(Date.now(),+ls.get('rrCoin2x')||0)+1800000)); else mystery(); wheelMsg=`You won: ${P.t}!`; save(); toast(`🎡 ${wheelMsg}`,'#fde68a'); },3200); }
   /* ---- the Coin Bank: coins in the bank grow 2% a day (up to 100,000) ---- */
   const BANK=J('rrCoinBank',{a:0,t:Date.now()});
-  function bankTick(){ const days=(Date.now()-BANK.t)/864e5; if(days>0&&BANK.a>0){ const before=BANK.a; BANK.a=Math.min(100000,BANK.a*Math.pow(1.02,days)); const gain=BANK.a-before; if(gain>=1) logIt(gain,'Bank interest'); } BANK.t=Date.now(); ls.set('rrCoinBank',JSON.stringify(BANK)); }
+  function bankTick(){ const days=(Date.now()-BANK.t)/864e5; if(days>0&&BANK.a>0){ const before=BANK.a; BANK.a=Math.min(1000000,BANK.a*Math.pow(1.02,days)); const gain=BANK.a-before; if(gain>=1) logIt(gain,'Bank interest'); } BANK.t=Date.now(); ls.set('rrCoinBank',JSON.stringify(BANK)); }
   bankTick();
-  function bankMove(v){ bankTick(); if(v==='in'){ const n=Math.min(Math.floor(bal),Math.max(0,100000-Math.floor(BANK.a))); if(n<=0) return; bal-=n; BANK.a+=n; logIt(-n,'Deposited in the bank'); } else { const n=Math.floor(BANK.a); if(n<=0) return; BANK.a-=n; bal+=n; logIt(n,'Withdrew from the bank'); } ls.set('rrCoinBank',JSON.stringify(BANK)); save(); }
+  function bankMove(v){ bankTick(); if(v==='in'){ const n=Math.min(Math.floor(bal),Math.max(0,1000000-Math.floor(BANK.a))); if(n<=0) return; bal-=n; BANK.a+=n; logIt(-n,'Deposited in the bank'); } else { const n=Math.floor(BANK.a); if(n<=0) return; BANK.a-=n; bal+=n; logIt(n,'Withdrew from the bank'); } ls.set('rrCoinBank',JSON.stringify(BANK)); save(); }
   /* ---- the exchange: trade gym strength for coins ---- */
   function exchange(){ if(isOwner()){ toast('Owner: you already have ∞ of both 👑'); return; } const sv=window.RRSTR?RRSTR.level:(+ls.get('rrStrength')||0); if(sv<100){ toast('You need 100 strength to trade','#f87171'); return; }
     if(window.RRSTR&&RRSTR.spend) RRSTR.spend(100); else ls.set('rrStrength',String(Math.max(0,sv-100))); bal+=20; logIt(20,'Traded 100 strength'); save(); toast('💱 100 strength → 20 🪙'); }
@@ -408,7 +408,7 @@
   function mount(){ banners(); setTimeout(gcRender,1500); if(/^hq/.test(PAGE)||window.RR_ADMIN||document.getElementById('rrCoin')) return; css(); pill=document.createElement('button'); pill.id='rrCoin'; pill.title='Arcade Coins — open the shop'; pill.onclick=()=>open(); document.body.appendChild(pill); render(); }
   if(document.readyState==='loading') addEventListener('DOMContentLoaded',mount); else mount();
   addEventListener('storage',e=>{ if(e.key==='rrCoins'){ bal=Math.max(0,+e.newValue||0); render(); } });
-  window.RRCOIN={ itemOf:k=>ITEMS.find(i=>i.k===k)||null, eqKey:sl=>{ const k=eq[sl]; return k&&has(k)?k:null; }, owns:k=>!!has(k), toggleItem:k=>buy(k),  pirate:why=>pirateStart(why), pirateLeft:()=>Math.max(0,pirateEnd()-Date.now()), tradeable:()=>ITEMS.filter(i=>!i.many&&!i.buy).map(i=>({k:i.k,ic:i.ic,n:i.n,rar:i.rar||0,own:!!inv[i.k]||isOwner()})), itemName:k=>{ const i=ITEMS.find(x=>x.k===k); return i?`${i.ic} ${i.n}`:k; },
+  window.RRCOIN={ gift:(n,why)=>{ n=Math.round(+n||0); if(n<=0) return 0; bal+=n; logIt(n,why||'Gift from the owner'); save(); render&&render(); return n; }, itemOf:k=>ITEMS.find(i=>i.k===k)||null, eqKey:sl=>{ const k=eq[sl]; return k&&has(k)?k:null; }, owns:k=>!!has(k), toggleItem:k=>buy(k),  pirate:why=>pirateStart(why), pirateLeft:()=>Math.max(0,pirateEnd()-Date.now()), tradeable:()=>ITEMS.filter(i=>!i.many&&!i.buy).map(i=>({k:i.k,ic:i.ic,n:i.n,rar:i.rar||0,own:!!inv[i.k]||isOwner()})), itemName:k=>{ const i=ITEMS.find(x=>x.k===k); return i?`${i.ic} ${i.n}`:k; },
     tradeTake:(items,coins)=>{ coins=Math.max(0,Math.floor(coins||0)); if(!isOwner()){ if(bal<coins) return false; for(const k of items) if(!inv[k]) return false; for(const k of items){ delete inv[k]; for(const sl in eq) if(eq[sl]===k) eq[sl]=null; } if(coins){ bal-=coins; logIt(-coins,'Trade'); } } save(); return true; },
     tradeGive:(items,coins)=>{ for(const k of items) if(ITEMS.some(i=>i.k===k)) inv[k]=1; coins=Math.max(0,Math.floor(coins||0)); if(coins&&!isOwner()){ bal+=coins; logIt(coins,'Trade'); } save(); },
     giveCrate:k=>{ const C=CRATES[k]; if(!C) return; inv[C.inv]=(inv[C.inv]||0)+1; save(); }, achievements:()=>ACH.map(a=>({...a,got:ACHD[a.id]||0})), stat, mapWeek:MAPWEEK, season:SEASONNOW, featured:FEAT, event:EVENT, carPaint, carDeco, get bal(){ return isOwner()?Infinity:bal; }, get level(){ return lvl(); }, add, spend, has, equipped, open, items:ITEMS, toast, track };

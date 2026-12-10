@@ -2,7 +2,7 @@
    it makes your character look more muscular in the games that draw a person, and it makes the bar
    feel lighter in the gym.
    Tags (set by an admin, read from the chat) give a head start: OWNER starts at 1 trillion strength, gains
-   100,000 more every rep (or cardio lap) and can lift the heaviest bar, VIP starts at 100, PRO starts at 75. A full admin signed in on this device is the owner too. */
+   100,000 more every rep (or cardio lap) and can lift the heaviest bar, VIP gets +100 and PRO +75 on top of their training. A full admin signed in on this device is the owner too. */
 (function(){ if(window.RRSTR) return;
   const K='rrStrength', MAX=100, OWNER_LVL=1e12, FLOOR={VIP:100,PRO:75};
   const ls={ get:k=>{ try{ return localStorage.getItem(k); }catch(e){ return null; } }, set:(k,v)=>{ try{ localStorage.setItem(k,v); }catch(e){} } };
@@ -15,7 +15,8 @@
   const trainMul=()=>1+Math.min(4,workouts/40);
   /* the owner's strength is its own number: starts at 1 trillion and every rep adds another 100,000 */
   let ownerVal=(()=>{ const n=+ls.get('rrOwnerStr'); return isFinite(n)&&n>=OWNER_LVL?n:OWNER_LVL; })();
-  const base=()=>Math.max(val,FLOOR[tier()]||0);
+  /* the VIP/PRO head start is added on top, so every workout still raises the number (before, a VIP's strength sat at 100 until their own training passed 100) */
+  const base=()=>val+(FLOOR[tier()]||0);
   /* rebirths: start your strength over for a permanent boost (+50% strength gains each). The owner has infinite rebirths */
   let reb=(()=>{ const n=+ls.get('rrRebirths'); return isFinite(n)?Math.max(0,Math.floor(n)):0; })();
   const rebN=()=>isOwner()?Infinity:reb, rebMul=()=>isOwner()?Infinity:1+reb*.5, rebNeed=r=>Math.round(1000*Math.pow(1.6,r)/50)*50;
@@ -32,7 +33,7 @@
     add(n){ try{ if(JSON.parse(localStorage.getItem('rrSiteEvents')||'{}').str2x) n=(+n||0)*2; }catch(e){} if(isOwner()){ ownerVal+=100000; ls.set('rrOwnerStr',String(ownerVal)); changed(); return level(); } n=+n||0; if(n>0){ workouts++; ls.set('rrWorkouts',String(workouts)); n*=trainMul()*rebMul(); } val=Math.max(0,val+n); save(); return level(); },
     get workouts(){ return workouts; }, get multiplier(){ return +trainMul().toFixed(2); },
     /* spend strength (the potion shop). false if you don't have enough */
-    spend(n){ n=Math.max(0,+n||0); if(level()<n) return false; if(isOwner()){ ownerVal=Math.max(OWNER_LVL,ownerVal-n); ls.set('rrOwnerStr',String(ownerVal)); changed(); return true; } val=Math.max(0,base()-n); save(); return true; },
+    spend(n){ n=Math.max(0,+n||0); if(level()<n) return false; if(isOwner()){ ownerVal=Math.max(OWNER_LVL,ownerVal-n); ls.set('rrOwnerStr',String(ownerVal)); changed(); return true; } val=Math.max(0,val-n); save(); return true; },
     set(n){ val=Math.max(0,+n||0); save(); return level(); },
     get rebirths(){ return rebN(); }, get rebirthMul(){ return rebMul(); }, rebirthNeed:()=>isOwner()?0:rebNeed(reb),
     rebirth(){ if(isOwner()) return true; if(base()<rebNeed(reb)) return false; reb++; ls.set('rrRebirths',String(reb)); val=0; save(); return true; },
