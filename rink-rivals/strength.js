@@ -44,7 +44,8 @@
     get workouts(){ return workouts; }, get multiplier(){ return +trainMul().toFixed(2); },
     /* spend strength (the potion shop). false if you don't have enough */
     spend(n){ n=Math.max(0,+n||0); if(level()<n) return false; if(isOwner()){ ownerVal=Math.max(OWNER_LVL,ownerVal-n); ls.set('rrOwnerStr',String(ownerVal)); changed(); return true; } val=Math.max(0,val-n); save(); return true; },
-    set(n){ val=Math.max(0,+n||0); save(); return level(); },
+    set(n){ val=Math.max(0,+n||0); if(isOwner()){ ownerVal=Math.max(OWNER_LVL,val); ls.set('rrOwnerStr',String(ownerVal)); } save(); return level(); },
+    setReb(n){ reb=Math.max(0,Math.floor(+n||0)); ls.set('rrRebirths',String(reb)); changed(); return reb; },
     get rebirths(){ return rebN(); }, get rebirthMul(){ return rebMul(); }, rebirthNeed:()=>isOwner()?0:rebNeed(reb),
     /* several rebirths at once: each one costs the next rebirth's price, all paid from the strength you have now */
     rebirthMax(){ if(isOwner()) return 0; let k=0, cost=0, have=base(); while(k<100000){ const c=rebNeed(reb+k); if(cost+c>have) break; cost+=c; k++; } return k; },
