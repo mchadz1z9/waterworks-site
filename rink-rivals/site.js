@@ -48,14 +48,17 @@
   }
 
   /* a slim dismissible banner across the top of every page, set from /admin */
+  const SITEPAGES=['index','clips','rivalclips','tv','sports','gameday','market','avatar','league','esports','studio','code','rivalpc','updates','rivalworld','pranks','live','marketday','sportsbook','exchange','stocks','remix','runway','more','free-games','messages','sports-arcade','admin','today','worlds','call','chat','download','crypto','cardmarket','fantasy','vault'];
+  /* on site pages (not games) push the page down so the announcement bar doesn't cover the top of it */
+  const padBanner=on=>{ try{ if(PAGE&&!SITEPAGES.includes(PAGE)) return; const b=document.getElementById('rrBanner'); document.body.style.paddingTop=on&&b?b.offsetHeight+'px':''; }catch(e){} };
   function showBanner(s){ if(PAGE==='admin') return; const ex=document.getElementById('rrBanner'); if(ex) ex.remove();
-    const off=()=>{ try{ document.body.classList.remove('rrHasBanner'); }catch(e){} };
+    const off=()=>{ try{ document.body.classList.remove('rrHasBanner'); }catch(e){} padBanner(false); };
     if(!s||!s.bannerOn||!s.banner||!s.banner.text){ off(); return; } const bid=s.bannerId||'b'; if(ls.get('rrBannerSeen')===bid){ off(); return; }
     const th=THEMES[s.banner.theme]||THEMES.blue; const d=document.createElement('div'); d.id='rrBanner';
     d.style.background=`linear-gradient(90deg,${th[0]},${th[1]})`;
     d.innerHTML=`<span>${esc(s.banner.text)}</span><button aria-label="Dismiss">×</button>`;
     d.querySelector('button').onclick=()=>{ ls.set('rrBannerSeen',bid); d.remove(); off(); };
-    (document.body||document.documentElement).appendChild(d); try{ document.body.classList.add('rrHasBanner'); }catch(e){} }
+    (document.body||document.documentElement).appendChild(d); try{ document.body.classList.add('rrHasBanner'); }catch(e){} padBanner(true); setTimeout(()=>padBanner(!!document.getElementById('rrBanner')),300); }
   /* ---------- tournaments ---------- */
   function pid(){ let p=ls.get('rrPid'); if(!p||p.length<8){ p=Array.from({length:12},()=>'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random()*36)]).join(''); ls.set('rrPid',p); } return p; }
   function joinedIds(){ try{ return JSON.parse(ls.get('rrTourJoined')||'[]'); }catch(e){ return []; } }
@@ -156,6 +159,8 @@
       if(c.kind==='sagift'&&d.what==='puck'){ const n=+d.n||0; try{ if(PAGE==='sa-puckclicker'&&typeof window.eval('typeof S')==='string'&&window.eval('typeof S')==='object'){ window.eval('S.cur[S.lv]+='+n+';S.life[S.lv]+='+n+';try{localStorage.pk1=JSON.stringify(S)}catch(e){}'); } else { const j=JSON.parse(localStorage.getItem('pk1')||'null'); if(j&&j.cur){ j.cur[j.lv||0]=(j.cur[j.lv||0]||0)+n; j.life[j.lv||0]=(j.life[j.lv||0]||0)+n; localStorage.setItem('pk1',JSON.stringify(j)); } else ls.set('saPuckGift',String((+ls.get('saPuckGift')||0)+n)); } }catch(e){} fx('confetti',3500); popup('🎁 Sports Arcade gift',`You got ${n.toLocaleString()} Puck Clicker points!`); }
       if(c.kind==='heal'){ city({heal:true}); popup('❤️ Healed','An admin healed you to full health in Rival City.'); }
       if(c.kind==='wanted'){ city({wanted:+d.n||0}); popup('🚨 Wanted level',`An admin set your Rival City wanted level to ${+d.n||0} star${+d.n===1?'':'s'}.`); }
+      if(c.kind==='pay'){ const n=Math.max(0,Math.floor(+d.n||0)); if(n&&window.RRCOIN&&RRCOIN.tradeGive) RRCOIN.tradeGive([],n); popup('🪙 +'+n.toLocaleString()+' coins',String(d.why||'')); }
+      if(c.kind==='card'){ try{ const own=JSON.parse(localStorage.getItem('pk_own')||'{}')||{}, id=String(d.id||''); if(id){ own[id]=(own[id]||0)+1; localStorage.setItem('pk_own',JSON.stringify(own)); } }catch(e){} popup('🎴 Card',String(d.why||'A card was added to your Pack Rip collection')); }
       if(c.kind==='gift'){ const n=+d.n||0; if(d.what==='str'&&window.RRSTR){ RRSTR.give?RRSTR.give(n):RRSTR.add(n); popup('🎁 Gift from the admin',`+${n} strength${d.note?'\n'+d.note:''}`); }
         if(d.what==='coins'){ let done=false; try{ if(window.RRCOIN&&RRCOIN.gift){ RRCOIN.gift(n,'Gift from the owner'+(d.note?': '+d.note:'')); done=true; } }catch(e){} if(!done){ ls.set('rrCoins',String(Math.max(0,+ls.get('rrCoins')||0)+n)); } popup('🎁 Gift from the admin',`+${n.toLocaleString()} 🪙 Rival coins${d.note?'\n'+d.note:''}`); }
         if(d.what==='cash'){ if(PAGE==='city') dispatchEvent(new CustomEvent('rr-gift',{detail:{cash:n}})); else { try{ const sv=JSON.parse(ls.get('rrCity')||'{}'); sv.money=(sv.money||2500)+n; ls.set('rrCity',JSON.stringify(sv)); }catch(e){} } popup('🎁 Gift from the admin',`+$${n.toLocaleString()} in Rival City${d.note?'\n'+d.note:''}`); } } } }
@@ -319,7 +324,7 @@ body.rrHasBanner #rrTourBtn{top:48px}
     for(const f of ['scenes.js','lobby3d.js']){ const sc=document.createElement('script'); sc.src=f; sc.async=false; (document.head||de).appendChild(sc); } }
 
   /* focus mode: on game pages the floating buttons fade while you're playing (keys or taps on the game), and come back when you move the mouse */
-  if(PAGE&&!['index','clips','rivalclips','tv','sports','gameday','market','avatar','league','esports','studio','code','rivalpc','updates','rivalworld','pranks','live','marketday','sportsbook','exchange','stocks','remix','runway','more','free-games','messages','sports-arcade','admin','today','worlds','call','chat','download'].includes(PAGE)){
+  if(PAGE&&!SITEPAGES.includes(PAGE)){
     const fst=document.createElement('style'); fst.textContent='html.rrPlay #rrTog,html.rrPlay #rrpF,html.rrPlay #rrcF,html.rrPlay #rrCoin,html.rrPlay #rrEmoB,html.rrPlay #rrPhotoB,html.rrPlay #rrAcctB,html.rrPlay #rrGC,html.rrPlay #rrCoinT,html.rrPlay #saFs,html.rrPlay #rrOss,html.rrPlay #back,html.rrPlay #saBack{opacity:.08!important;transition:opacity .5s!important}#rrTog,#rrpF,#rrcF,#rrCoin,#rrEmoB,#rrPhotoB,#rrAcctB,#rrGC,#rrCoinT,#saFs{transition:opacity .3s}';
     (document.head||document.documentElement).appendChild(fst);
     let lastKey=0, mx=-1, my=-1; const de=document.documentElement;
