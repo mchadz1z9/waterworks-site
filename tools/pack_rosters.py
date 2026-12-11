@@ -3,14 +3,21 @@ Players already in packs-data.js keep their rating; everyone else gets a lower r
 import json, urllib.request, hashlib, sys, os, time
 OUT = os.path.join(os.path.dirname(__file__), '..', 'rink-rivals', 'packs-extra.js')
 LEAGUES = [('NHL','hockey/nhl','nhl'),('NFL','football/nfl','nfl'),('NBA','basketball/nba','nba'),('MLB','baseball/mlb','mlb'),
-           ('SOC','soccer/eng.1','soc'),('SOC','soccer/esp.1','soc'),('SOC','soccer/ita.1','soc'),('SOC','soccer/ger.1','soc'),('SOC','soccer/fra.1','soc'),('SOC','soccer/usa.1','soc')]
+           ('SOC','soccer/eng.1','soc'),('SOC','soccer/esp.1','soc'),('SOC','soccer/ita.1','soc'),('SOC','soccer/ger.1','soc'),('SOC','soccer/fra.1','soc'),('SOC','soccer/usa.1','soc'),('WNBA','basketball/wnba','wnba')]
 def get(u):
     for t in range(3):
         try:
             with urllib.request.urlopen(urllib.request.Request(u, headers={'user-agent':'curl/8.5.0'}), timeout=30) as r: return json.load(r)
         except Exception as e: time.sleep(2)
     return None
+# current stars who aren't in packs-data.js yet: their final card rating (Gold 72+, Elite 85+, Icon 94+)
+STARS = {"A'ja Wilson":95,'Napheesa Collier':93,'Caitlin Clark':92,'Breanna Stewart':90,'Alyssa Thomas':87,'Paige Bueckers':87,'Sabrina Ionescu':86,'Aliyah Boston':85,
+  'Kelsey Mitchell':84,'Allisha Gray':84,'Jonquel Jones':84,'Kelsey Plum':84,'Jackie Young':84,'Angel Reese':83,'Arike Ogunbowale':82,'Nneka Ogwumike':82,'Chelsea Gray':82,
+  'Satou Sabally':82,'Rhyne Howard':82,'Kahleah Copper':81,'Jewell Loyd':80,'Skylar Diggins':80,'Dearica Hamby':80,'Courtney Williams':80,'Brittney Sykes':78,'Ezi Magbegor':78,
+  'Gabby Williams':78,'Sonia Citron':76,'Cameron Brink':76,'Kiki Iriafen':75,'Natasha Cloud':76,'DiJonai Carrington':75,'Marina Mabrey':76,'Kayla McBride':78,
+  'Travis Hunter':74,'Vinícius Júnior':90,'Omarion Hampton':66,'Mason Graham':62}
 def rate(name):
+    if name in STARS: return STARS[name]
     h = int(hashlib.md5(name.encode()).hexdigest()[:8], 16)
     return 40 + (h % 27)            # 40..66: role players
 def main():
@@ -19,7 +26,7 @@ def main():
     for k in ['NHL_NOW','NFL_NOW','NBA_NOW','MLB_NOW','SOC_NOW']:
         i = base.index('"%s":' % k); j = base.index(']]', i)
         for p in json.loads(base[i+len(k)+3:j+2]): have.add((k[:3], p[0]))
-    out = {'NHL':[], 'NFL':[], 'NBA':[], 'MLB':[], 'SOC':[], 'TEAMS':{}}
+    out = {'NHL':[], 'NFL':[], 'NBA':[], 'MLB':[], 'SOC':[], 'WNBA':[], 'TEAMS':{}}
     for K, path, lg in LEAGUES:
         d = get('https://site.api.espn.com/apis/site/v2/sports/%s/teams' % path)
         if not d: print('skip', path); continue
