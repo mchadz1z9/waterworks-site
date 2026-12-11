@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Neon Drift</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#05010f;color:#fff;font-family:system-ui,-apple-system,sans-serif;touch-action:none;user-select:none}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.bk{position:fixed;left:12px;top:12px;z-index:5;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;font:800 20px system-ui;text-decoration:none;border:1px solid #ffffff33}
+#hud{position:fixed;left:0;right:0;top:0;display:flex;justify-content:center;gap:10px;padding:12px 60px;pointer-events:none;z-index:4;flex-wrap:wrap}
+.pill{background:rgba(10,4,30,.65);border:1px solid #a855f766;border-radius:14px;padding:7px 14px;font:800 15px system-ui;text-shadow:0 0 8px #a855f7}
+.pill b{font-size:20px;color:#f0abfc}
+#spd{position:fixed;right:18px;bottom:18px;z-index:4;text-align:right;pointer-events:none}
+#spd b{display:block;font:900 54px system-ui;line-height:1;color:#67e8f9;text-shadow:0 0 18px #22d3ee}#spd small{font:800 13px system-ui;color:#a5b4fc}
+#boost{width:180px;height:10px;border-radius:6px;background:#ffffff22;overflow:hidden;margin-top:8px;margin-left:auto}#boost i{display:block;height:100%;width:0;background:linear-gradient(90deg,#f472b6,#facc15);box-shadow:0 0 12px #f472b6}
+#msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:6;pointer-events:none}
+#msg .big{font:900 min(18vw,140px) system-ui;color:#fff;text-shadow:0 0 30px #f0abfc,0 0 60px #a855f7}
+#menu{position:fixed;inset:0;z-index:7;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 30%,#3b0764cc,#05010fee);padding:16px}
+#menu .box{max-width:520px;width:100%;text-align:center}
+#menu h1{font:900 clamp(40px,10vw,72px) system-ui;margin:0;background:linear-gradient(90deg,#f0abfc,#67e8f9);-webkit-background-clip:text;color:transparent;filter:drop-shadow(0 0 18px #a855f7)}
+#menu p{color:#c4b5fd;font:600 15px system-ui;line-height:1.5}
+.row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:10px 0}
+.btn{border:0;border-radius:14px;padding:13px 20px;font:900 17px system-ui;background:linear-gradient(135deg,#ec4899,#8b5cf6);color:#fff;cursor:pointer;box-shadow:0 0 24px #a855f788}
+.btn.g{background:#ffffff18;box-shadow:none;border:1px solid #ffffff33}.btn.on{outline:3px solid #67e8f9}
+.keys{font:600 13px system-ui;color:#a5b4fc}
+#touch{position:fixed;left:0;right:0;bottom:0;display:none;justify-content:space-between;padding:16px;z-index:5;pointer-events:none}
+#touch div{display:flex;gap:10px;pointer-events:auto}#touch button{width:74px;height:74px;border-radius:50%;border:2px solid #ffffff44;background:#ffffff1a;color:#fff;font:900 22px system-ui}
+@media (pointer:coarse){#touch{display:flex}#spd{bottom:110px}}
+#btnKeys,#rrEmoB,#rrPhotoB,#rrGC,#rrTourBtn{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<a class="bk" href="./" title="Back">←</a>
+<div id="hud"><span class="pill">Lap <b id="lap">1</b>/3</span><span class="pill">Place <b id="pos">1</b>/6</span><span class="pill">⏱ <b id="time">0.00</b></span><span class="pill">Best <b id="best">—</b></span></div>
+<div id="spd"><b id="kmh">0</b><small>KM/H · DRIFT TO CHARGE BOOST</small><div id="boost"><i id="bst"></i></div></div>
+<div id="msg"></div>
+<div id="touch"><div><button data-k="left">◀</button><button data-k="right">▶</button></div><div><button data-k="drift">↯</button><button data-k="boost">🔥</button><button data-k="gas">▲</button></div></div>
+<div id="menu"><div class="box">
+  <h1>NEON DRIFT</h1>
+  <p>Race 5 rivals around a glowing night city. Hold the drift button through corners to charge boost, then fire it on the straights. 3 laps. Win for coins!</p>
+  <div class="row" id="trk"></div>
+  <div class="row"><button class="btn" id="go">▶ Race</button></div>
+  <p class="keys">↑/W gas · ↓/S brake · ←→/AD steer · Space drift · Shift boost · R reset car</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+const $=id=>document.getElementById(id), V3=THREE.Vector3, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const LS={get(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }};
+/* ---------- renderer: crisp (device pixel ratio), filmic colour, bloom for the neon ---------- */
+const canvas=$('gl'); let R;
+try{ R=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'}); }catch(e){ $('menu').querySelector('p').textContent='This device can\'t run 3D graphics (WebGL is off).'; throw e; }
+R.setPixelRatio(Math.min(devicePixelRatio||1,1.75)); R.toneMapping=THREE.ACESFilmicToneMapping; R.toneMappingExposure=1.1; R.outputColorSpace=THREE.SRGBColorSpace;
+const scene=new THREE.Scene(); scene.fog=new THREE.FogExp2(0x12052b,.0022);
+const cam=new THREE.PerspectiveCamera(68,1,.1,3000);
+const comp=new EffectComposer(R); comp.addPass(new RenderPass(scene,cam)); const bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.6,.45,.78); comp.addPass(bloom); comp.addPass(new OutputPass());
+const fit=()=>{ const w=innerWidth,h=innerHeight; R.setSize(w,h,false); comp.setSize(w,h); cam.aspect=w/h; cam.updateProjectionMatrix(); }; fit(); addEventListener('resize',fit);
+/* sky: synthwave gradient with a striped sun */
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(1500,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+  vertexShader:'varying vec3 v; void main(){ v=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader:`varying vec3 v; void main(){ float h=v.y; vec3 c=mix(vec3(.33,.05,.38),vec3(.02,.0,.08),smoothstep(0.,.6,h)); c=mix(vec3(.9,.25,.45),c,smoothstep(-.02,.18,h));
+    vec2 sp=vec2(atan(v.x,v.z),h); float d=length(vec2(sp.x-0.,sp.y-.12)*vec2(1.,1.4)); float sun=smoothstep(.26,.25,d); float stripe=step(.5,fract((sp.y)*38.))*step(sp.y,.11); sun*=1.-stripe*smoothstep(.12,-.05,sp.y);
+    c=mix(c,mix(vec3(1.,.85,.3),vec3(1.,.2,.55),smoothstep(.35,-.05,sp.y)),sun); c+=vec3(.9,.3,.6)*.25*smoothstep(.5,0.,d);
+    float st=fract(sin(dot(floor(v.xz*300.),vec2(12.9,78.2)))*43758.5); c+=step(.997,st)*smoothstep(.15,.5,h)*.8; gl_FragColor=vec4(c,1.); }`})));
+scene.add(new THREE.HemisphereLight(0x8b5cf6,0x0b0420,.9)); const dl=new THREE.DirectionalLight(0xffb3e6,1.2); dl.position.set(-200,300,-400); scene.add(dl);
+/* ground: dark glossy floor with a glowing grid */
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(4000,4000),new THREE.ShaderMaterial({fog:true,uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog]),
+  vertexShader:'varying vec3 wp;\n#include <fog_pars_vertex>\nvoid main(){ vec4 w=modelMatrix*vec4(position,1.); wp=w.xyz; vec4 mvPosition=viewMatrix*w; gl_Position=projectionMatrix*mvPosition; \n#include <fog_vertex>\n}',
+  fragmentShader:'varying vec3 wp;\n#include <fog_pars_fragment>\nvoid main(){ vec2 g=abs(fract(wp.xz/20.-.5)-.5)/fwidth(wp.xz/20.); float l=1.-min(min(g.x,g.y),1.); vec3 c=vec3(.03,.0,.07)+vec3(.55,.15,.9)*l*.55; gl_FragColor=vec4(c,1.); \n#include <fog_fragment>\n}'}));
+ground.rotation.x=-Math.PI/2; scene.add(ground);
+/* ---------- tracks ---------- */
+const TRACKS=[{n:'Downtown Loop',seed:3,pts:14,r:260,w:.32},{n:'Harbor Hairpins',seed:11,pts:18,r:300,w:.45},{n:'Skyline Sprint',seed:27,pts:11,r:340,w:.25}];
+let TI=LS.get('ndTrack',0)|0; const W=16;   /* road width */
+let curve, N=1200, SP=[], TAN=[], trackObj=null;
+function rng(s){ return ()=>{ s=(s*16807)%2147483647; return (s-1)/2147483646; }; }
+function buildTrack(){ if(trackObj){ scene.remove(trackObj); trackObj.traverse(o=>{ if(o.geometry) o.geometry.dispose(); }); }
+  const T=TRACKS[TI], rnd=rng(T.seed*7919+1), P=[];
+  for(let i=0;i<T.pts;i++){ const a=i/T.pts*Math.PI*2, r=T.r*(1-T.w/2+rnd()*T.w); P.push(new V3(Math.cos(a)*r*1.25,0,Math.sin(a)*r)); }
+  curve=new THREE.CatmullRomCurve3(P,true,'centripetal',.5); SP=[]; TAN=[];
+  for(let i=0;i<N;i++){ const t=i/N; SP.push(curve.getPointAt(t)); TAN.push(curve.getTangentAt(t)); }
+  const g=new THREE.Group(); trackObj=g;
+  /* road ribbon */
+  const pos=[], uv=[], idx=[]; for(let i=0;i<=N;i++){ const p=SP[i%N], t=TAN[i%N], n=new V3(-t.z,0,t.x); const a=p.clone().addScaledVector(n,W/2), b=p.clone().addScaledVector(n,-W/2); pos.push(a.x,.02,a.z,b.x,.02,b.z); uv.push(0,i/6,1,i/6); if(i<N) idx.push(i*2,i*2+1,i*2+2,i*2+1,i*2+3,i*2+2); }
+  const rg=new THREE.BufferGeometry(); rg.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); rg.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2)); rg.setIndex(idx); rg.computeVertexNormals();
+  const road=new THREE.Mesh(rg,new THREE.ShaderMaterial({side:THREE.DoubleSide,fog:true,uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog]),
+    vertexShader:'varying vec2 vu;\n#include <fog_pars_vertex>\nvoid main(){ vu=uv; vec4 mvPosition=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*mvPosition; \n#include <fog_vertex>\n}',
+    fragmentShader:'varying vec2 vu;\n#include <fog_pars_fragment>\nvoid main(){ vec3 c=vec3(.05,.04,.09); float dash=step(.5,fract(vu.y))*smoothstep(.015,.0,abs(vu.x-.5)); c+=vec3(.9,.8,1.)*dash*.7; float e=smoothstep(.04,.0,min(vu.x,1.-vu.x)); c+=vec3(1.,.2,.8)*e*1.6; gl_FragColor=vec4(c,1.); \n#include <fog_fragment>\n}'}));
+  g.add(road);
+  /* glowing rails on both edges */
+  for(const s of [1,-1]){ const pts=[]; for(let i=0;i<=N;i+=4){ const p=SP[i%N], t=TAN[i%N]; pts.push(p.clone().addScaledVector(new V3(-t.z,0,t.x),s*(W/2+1.2)).setY(.8)); }
+    const tube=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,true),N/2,.25,6,true),new THREE.MeshBasicMaterial({color:s>0?0x22d3ee:0xf472b6})); tube.material.color.multiplyScalar(2.2); g.add(tube); }
+  /* start line arch */
+  const s0=SP[0], t0=TAN[0], n0=new V3(-t0.z,0,t0.x), arch=new THREE.Group();
+  for(const s of [1,-1]){ const post=new THREE.Mesh(new THREE.BoxGeometry(1,9,1),new THREE.MeshBasicMaterial({color:new THREE.Color(0xfacc15).multiplyScalar(1.15)})); post.position.copy(s0).addScaledVector(n0,s*(W/2+2)).setY(4.5); arch.add(post); }
+  const bar=new THREE.Mesh(new THREE.BoxGeometry(W+5,1,1),new THREE.MeshBasicMaterial({color:new THREE.Color(0xfacc15).multiplyScalar(1.15)})); bar.position.copy(s0).setY(9); bar.lookAt(s0.clone().add(n0).setY(9)); bar.rotateY(Math.PI/2); arch.add(bar); g.add(arch);
+  /* city: instanced towers with lit windows, kept off the road */
+  const box=new THREE.BoxGeometry(1,1,1); box.translate(0,.5,0);
+  const winMat=new THREE.ShaderMaterial({fog:true,uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog,{hue:{value:0}}]),
+    vertexShader:'varying vec3 lp; varying vec3 sc; varying float id;\n#include <fog_pars_vertex>\nvoid main(){ lp=position; sc=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz)); id=instanceMatrix[3].x*.13+instanceMatrix[3].z*.71; vec4 mvPosition=viewMatrix*modelMatrix*instanceMatrix*vec4(position,1.); gl_Position=projectionMatrix*mvPosition; \n#include <fog_vertex>\n}',
+    fragmentShader:'varying vec3 lp; varying vec3 sc; varying float id;\n#include <fog_pars_fragment>\nfloat h(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5); } void main(){ vec2 f=vec2((lp.x+lp.z)*sc.x*.5,lp.y*sc.y/3.2); vec2 c=floor(f); vec2 q=fract(f); float win=step(.25,q.x)*step(q.x,.75)*step(.3,q.y)*step(q.y,.75)*step(.55,h(c+id)); vec3 col=mix(vec3(1.,.55,.2),vec3(.3,.8,1.),h(c*.7+id)); vec3 base=vec3(.04,.02,.08); vec3 o=base+col*win*1.4; float roof=step(.995,lp.y); o+=vec3(1.,.2,.7)*roof; gl_FragColor=vec4(o,1.); \n#include <fog_fragment>\n}'});
+  const CNT=420, city=new THREE.InstancedMesh(box,winMat,CNT), m=new THREE.Matrix4(), rr=rng(T.seed*31+5); let k=0, tries=0;
+  while(k<CNT&&tries<8000){ tries++; const x=(rr()-.5)*1700, z=(rr()-.5)*1400; let near=1e9; for(let i=0;i<N;i+=12){ const d=(SP[i].x-x)**2+(SP[i].z-z)**2; if(d<near) near=d; } near=Math.sqrt(near); if(near<W+22) continue;
+    const w=10+rr()*22, h=(near<120?20:40)+rr()*rr()*180; m.compose(new V3(x,0,z),new THREE.Quaternion().setFromAxisAngle(new V3(0,1,0),rr()*Math.PI),new V3(w,h,w*(0.7+rr()*.6))); city.setMatrixAt(k++,m); }
+  city.count=k; g.add(city); scene.add(g); }
+/* ---------- cars ---------- */
+const COLORS=[0x22d3ee,0xf472b6,0xfacc15,0x4ade80,0xa78bfa,0xfb923c];
+function makeCar(col){ const g=new THREE.Group(), paint=new THREE.MeshStandardMaterial({color:col,metalness:.6,roughness:.3,emissive:col,emissiveIntensity:.15});
+  const body=new THREE.Mesh(new THREE.BoxGeometry(2.2,.7,4.4),paint); body.position.y=.65; g.add(body);
+  const cab=new THREE.Mesh(new THREE.BoxGeometry(1.8,.6,2),new THREE.MeshStandardMaterial({color:0x0b1020,metalness:.9,roughness:.1})); cab.position.set(0,1.25,-.2); g.add(cab);
+  const tl=new THREE.Mesh(new THREE.BoxGeometry(2,.18,.1),new THREE.MeshBasicMaterial({color:new THREE.Color(0xff2255).multiplyScalar(3)})); tl.position.set(0,.8,2.21); g.add(tl);
+  const hl=new THREE.Mesh(new THREE.BoxGeometry(1.9,.14,.1),new THREE.MeshBasicMaterial({color:new THREE.Color(0xffffff).multiplyScalar(2.5)})); hl.position.set(0,.75,-2.21); g.add(hl);
+  const under=new THREE.Mesh(new THREE.PlaneGeometry(2.6,4.8),new THREE.MeshBasicMaterial({color:new THREE.Color(col).multiplyScalar(1.6),transparent:true,opacity:.55,depthWrite:false})); under.rotation.x=-Math.PI/2; under.position.y=.06; g.add(under);
+  const wg=new THREE.CylinderGeometry(.42,.42,.36,14); wg.rotateZ(Math.PI/2); const wm=new THREE.MeshStandardMaterial({color:0x111111,roughness:.6});
+  g.userData.wheels=[]; for(const [x,z] of [[1.1,1.4],[-1.1,1.4],[1.1,-1.4],[-1.1,-1.4]]){ const w=new THREE.Mesh(wg,wm); w.position.set(x,.42,z); g.add(w); g.userData.wheels.push(w); }
+  scene.add(g); return g; }
+let cars=[], me=null, race=null, keys={};
+function nearestIdx(p,hint){ let best=hint, bd=1e18; const from=hint==null?0:hint-60, to=hint==null?N:hint+60; for(let j=from;j<to;j+=hint==null?3:1){ const i=((j%N)+N)%N, d=(SP[i].x-p.x)**2+(SP[i].z-p.z)**2; if(d<bd){ bd=d; best=i; } } return [best,Math.sqrt(bd)]; }
+function newRace(){ for(const c of cars) scene.remove(c.mesh); cars=[]; buildTrack();
+  for(let i=0;i<6;i++){ const row=Math.floor(i/2), side=i%2?-1:1, idx=(N-8-row*14)%N, p=SP[idx], t=TAN[idx], n=new V3(-t.z,0,t.x);
+    const c={mesh:makeCar(COLORS[i]),x:p.x+n.x*side*4,z:p.z+n.z*side*4,yaw:Math.atan2(-t.x,-t.z),vx:0,vz:0,spd:0,steer:0,idx,lap:0,prog:0,boost:0,drift:0,ai:i>0,done:false,fin:0,
+      skill:.9+Math.random()*.16,off:(Math.random()-.5)*W*.5,last:idx}; if(i===0){ c.skill=1; } cars.push(c); }
+  me=cars[0]; race={t:-3.2,laps:3,lapStart:0,best:null,over:false}; }
+/* ---------- input ---------- */
+const KM={ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',Space:'drift',ShiftLeft:'boost',ShiftRight:'boost'};
+addEventListener('keydown',e=>{ if(KM[e.code]){ keys[KM[e.code]]=1; e.preventDefault(); } if(e.code==='KeyR'&&me) resetCar(me); });
+addEventListener('keyup',e=>{ if(KM[e.code]) keys[KM[e.code]]=0; });
+document.querySelectorAll('#touch button').forEach(b=>{ const k=b.dataset.k; b.addEventListener('pointerdown',e=>{ keys[k]=1; e.preventDefault(); }); for(const ev of ['pointerup','pointerleave','pointercancel']) b.addEventListener(ev,()=>keys[k]=0); });
+function resetCar(c){ const p=SP[c.idx], t=TAN[c.idx]; c.x=p.x; c.z=p.z; c.yaw=Math.atan2(-t.x,-t.z); c.vx=c.vz=0; }
+/* ---------- physics: arcade grip + drift ---------- */
+const MAXV=62, ACC=26;
+function drive(c,dt){ let gas=0, brake=0, steer=0, drift=0, boost=0;
+  if(c.ai){ const look=(c.idx+Math.round(18+c.spdF()*0.35))%N, p=SP[look], t=TAN[look], n=new V3(-t.z,0,t.x), tx=p.x+n.x*c.off, tz=p.z+n.z*c.off;
+    const want=Math.atan2(-(tx-c.x),-(tz-c.z)); let d=want-c.yaw; d=Math.atan2(Math.sin(d),Math.cos(d)); steer=clamp(d*2.4,-1,1);
+    const curv=Math.abs(Math.atan2(Math.sin(Math.atan2(TAN[(c.idx+40)%N].x,TAN[(c.idx+40)%N].z)-Math.atan2(TAN[c.idx].x,TAN[c.idx].z)),Math.cos(Math.atan2(TAN[(c.idx+40)%N].x,TAN[(c.idx+40)%N].z)-Math.atan2(TAN[c.idx].x,TAN[c.idx].z))));
+    const target=MAXV*c.skill*(1-clamp(curv*.9,0,.45)); gas=c.spdF()<target?1:0; brake=c.spdF()>target+6?1:0; if(c.boost>.6&&curv<.12){ boost=1; } drift=curv>.5&&c.spdF()>30?1:0; }
+  else { gas=keys.gas||0; brake=keys.brake||0; steer=(keys.left?1:0)-(keys.right?1:0); drift=keys.drift||0; boost=keys.boost||0; }
+  if(race.t<0||c.done){ gas=0; if(c.done) brake=.4; }
+  const fx=-Math.sin(c.yaw), fz=-Math.cos(c.yaw); let fwd=c.vx*fx+c.vz*fz, lat=c.vx*fz-c.vz*fx;
+  const [i,dist]=nearestIdx({x:c.x,z:c.z},c.idx); const offroad=dist>W/2+.5;
+  let a=gas*ACC-brake*(fwd>0?40:14); if(boost&&c.boost>0){ a+=34; c.boost=Math.max(0,c.boost-dt*.45); c.boosting=1; } else c.boosting=0;
+  fwd+=a*dt; fwd-=fwd*(offroad?1.6:.18)*dt; fwd=clamp(fwd,-14,(offroad?26:MAXV)+(c.boosting?24:0));
+  c.steer+=(steer-c.steer)*Math.min(1,dt*8); const turn=c.steer*clamp(Math.abs(fwd)/14,0,1)*(drift?2.25:1.55)*(fwd<0?-1:1)*(1-clamp((Math.abs(fwd)-40)/80,0,.35));
+  c.yaw+=turn*dt; const grip=drift?1.4:9; lat-=lat*Math.min(1,grip*dt);
+  if(drift&&Math.abs(fwd)>22&&Math.abs(c.steer)>.3){ c.drift=Math.min(1,c.drift+dt); c.boost=Math.min(1,c.boost+dt*.32); lat+=c.steer*fwd*.9*dt; } else c.drift=Math.max(0,c.drift-dt*2);
+  const nfx=-Math.sin(c.yaw), nfz=-Math.cos(c.yaw); c.vx=nfx*fwd+nfz*lat; c.vz=nfz*fwd-nfx*lat; c.x+=c.vx*dt; c.z+=c.vz*dt; c.fwd=fwd;
+  /* walls: keep cars near the road */
+  if(dist>W/2+7){ const p=SP[i], dx=c.x-p.x, dz=c.z-p.z, l=Math.hypot(dx,dz)||1; c.x=p.x+dx/l*(W/2+7); c.z=p.z+dz/l*(W/2+7); c.vx*=.6; c.vz*=.6; }
+  /* progress + laps */
+  let di=i-c.idx; if(di<-N/2) di+=N; if(di>N/2) di-=N; if(Math.abs(di)<80){ c.prog+=di; c.idx=i; }
+  if(c.prog>=N*(c.lap+1)&&!c.done){ c.lap++; if(c===me&&race.t>0){ const lt=race.t-race.lapStart; race.lapStart=race.t; if(race.best==null||lt<race.best) race.best=lt; if(c.lap<race.laps) flash('LAP '+(c.lap+1)); }
+    if(c.lap>=race.laps){ c.done=true; c.fin=race.t; } } }
+function spdOf(c){ return Math.hypot(c.vx,c.vz); }
+/* car vs car bumps */
+function bumps(){ for(let a=0;a<cars.length;a++) for(let b=a+1;b<cars.length;b++){ const A=cars[a],B=cars[b], dx=B.x-A.x, dz=B.z-A.z, d=Math.hypot(dx,dz); if(d<3.2&&d>0){ const p=(3.2-d)/2, nx=dx/d, nz=dz/d; A.x-=nx*p; A.z-=nz*p; B.x+=nx*p; B.z+=nz*p; const rv=(B.vx-A.vx)*nx+(B.vz-A.vz)*nz; if(rv<0){ A.vx+=nx*rv*.5; A.vz+=nz*rv*.5; B.vx-=nx*rv*.5; B.vz-=nz*rv*.5; } } } }
+/* ---------- drift smoke ---------- */
+const SM=260, smG=new THREE.BufferGeometry(), smP=new Float32Array(SM*3), smA=new Float32Array(SM); smG.setAttribute('position',new THREE.BufferAttribute(smP,3)); smG.setAttribute('a',new THREE.BufferAttribute(smA,1));
+const smoke=new THREE.Points(smG,new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,vertexShader:'attribute float a; varying float va; void main(){ va=a; vec4 mv=modelViewMatrix*vec4(position,1.); gl_PointSize=(1.-a)*220./-mv.z+4.; gl_Position=projectionMatrix*mv; }',fragmentShader:'varying float va; void main(){ float d=length(gl_PointCoord-.5); if(d>.5) discard; gl_FragColor=vec4(vec3(.9,.5,1.)*(1.-va)*.35*(1.-d*2.),1.); }'}));
+smoke.frustumCulled=false; scene.add(smoke); let smI=0; for(let i=0;i<SM;i++) smA[i]=1;
+function puff(x,z){ smP[smI*3]=x+(Math.random()-.5); smP[smI*3+1]=.4; smP[smI*3+2]=z+(Math.random()-.5); smA[smI]=0; smI=(smI+1)%SM; }
+/* ---------- UI ---------- */
+function flash(t,ms){ $('msg').innerHTML=`<div class="big">${t}</div>`; clearTimeout(flash.t); flash.t=setTimeout(()=>$('msg').innerHTML='',ms||900); }
+const fmtT=t=>t==null?'—':t.toFixed(2);
+function menu(text){ const rec=LS.get('ndBest',{}); $('trk').innerHTML=TRACKS.map((t,i)=>`<button class="btn g${i===TI?' on':''}" data-t="${i}">${t.n}</button>`).join('');
+  $('rec').textContent=text||(rec[TI]?`Your best race on ${TRACKS[TI].n}: ${fmtT(rec[TI])}s`:''); $('menu').style.display='flex'; }
+$('trk').onclick=e=>{ const b=e.target.closest('[data-t]'); if(!b) return; TI=+b.dataset.t; LS.set('ndTrack',TI); newRace(); menu(); };
+$('go').onclick=()=>{ $('menu').style.display='none'; newRace(); };
+/* ---------- loop ---------- */
+let last=performance.now(), slow=0;
+function frame(now){ requestAnimationFrame(frame); let dt=Math.min(.05,(now-last)/1000); last=now; if(!race) return;
+  const running=$('menu').style.display==='none'; if(running){ const pt=race.t; race.t+=dt; if(pt<-2&&race.t>=-2) flash('3'); if(pt<-1&&race.t>=-1) flash('2'); if(pt<0&&race.t>=0) flash('1'); if(pt<0&&race.t>=0) setTimeout(()=>flash('GO!',700),900); }
+  for(const c of cars){ c.spdF=()=>spdOf(c); const steps=2; for(let s=0;s<steps;s++) drive(c,running?dt/steps:0); }
+  bumps();
+  for(const c of cars){ const m=c.mesh; m.position.set(c.x,0,c.z); m.rotation.y=c.yaw; const lean=-c.steer*clamp(spdOf(c)/60,0,1)*(c.drift?.12:.05); m.rotation.z=lean;
+    for(const w of m.userData.wheels) w.rotation.x-= (c.fwd||0)*dt/0.42; if(c.drift>.3||c.boosting){ puff(c.x+Math.sin(c.yaw)*2,c.z+Math.cos(c.yaw)*2); } }
+  for(let i=0;i<SM;i++){ if(smA[i]<1){ smA[i]=Math.min(1,smA[i]+dt*.9); smP[i*3+1]+=dt*1.5; } } smG.attributes.position.needsUpdate=true; smG.attributes.a.needsUpdate=true;
+  /* chase camera */
+  const back=new V3(Math.sin(me.yaw),0,Math.cos(me.yaw)), sp=spdOf(me), want=new V3(me.x,0,me.z).addScaledVector(back,9+sp*.06).setY(4+sp*.02);
+  cam.position.lerp(want,1-Math.pow(.0015,dt)); cam.lookAt(me.x-back.x*6,1.4,me.z-back.z*6); cam.fov+=((68+(me.boosting?14:0)+sp*.12)-cam.fov)*Math.min(1,dt*4); cam.updateProjectionMatrix();
+  /* HUD */
+  const order=[...cars].sort((a,b)=>(b.done&&a.done)?a.fin-b.fin:b.done?1:a.done?-1:b.prog-a.prog), place=order.indexOf(me)+1;
+  $('lap').textContent=Math.min(me.lap+1,race.laps); $('pos').textContent=place; $('time').textContent=race.t>0?race.t.toFixed(2):'0.00'; $('best').textContent=fmtT(race.best);
+  $('kmh').textContent=Math.round(sp*3.6); $('bst').style.width=(me.boost*100)+'%';
+  if(me.done&&!race.over){ race.over=true; const rec=LS.get('ndBest',{}); const pb=!rec[TI]||me.fin<rec[TI]; if(pb){ rec[TI]=me.fin; LS.set('ndBest',rec); }
+    const pay=[250,120,70,40,25,15][place-1]; try{ if(window.RRCOIN) RRCOIN.add(pay,'Neon Drift: '+['1st','2nd','3rd','4th','5th','6th'][place-1]+' place'); }catch(e){}
+    flash(place===1?'🏆 WINNER!':'P'+place,2200); setTimeout(()=>menu(`You finished ${['1st','2nd','3rd','4th','5th','6th'][place-1]} in ${fmtT(me.fin)}s${pb?' · NEW RECORD!':''} · +${pay} coins`),2300); }
+  /* keep 60fps on slower devices by lowering the resolution a little */
+  if(dt>.034){ slow++; if(slow>90&&R.getPixelRatio()>.8){ R.setPixelRatio(R.getPixelRatio()-.25); fit(); slow=0; } } else slow=Math.max(0,slow-1);
+  comp.render(); }
+newRace(); menu(); requestAnimationFrame(frame);
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
