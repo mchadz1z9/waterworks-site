@@ -381,6 +381,10 @@ body.rrHasBanner #rrTourBtn{top:48px}
     /* presence: check in right away when the tab comes back, and say goodbye when it closes so you show offline at once */
     document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&Date.now()-lastB>4000){ lastB=Date.now(); beat(); } });
     addEventListener('pagehide',()=>{ try{ navigator.sendBeacon(SERVER+'/play',new Blob([JSON.stringify({pid:pid(),leave:1})],{type:'text/plain'})); }catch(e){} }); setInterval(()=>{ if(document.visibilityState!=='hidden') RRSITE.refresh(); },180000);   /* check in every 30 s while you're looking, every 80 s in a background tab (saves server requests) */ document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') beat(); }); }
+  /* stock price alerts set on the Stocks page: checked every 3 minutes on any other page */
+  if(!OFF&&PAGE!=='stocks'&&PAGE!=='admin'){ const chk=async()=>{ let A=[]; try{ A=JSON.parse(ls.get('rrStAlerts')||'[]'); }catch(e){} if(!A.length||document.hidden) return; try{ const d=await fetch(SERVER+'/rs/quotes').then(r=>r.json()); const Q={}; for(const x of d.q||[]) Q[x.s]=x; let ch=false;
+      A=A.filter(a=>{ const q=Q[a.s]; if(q&&((a.dir==='up'&&q.px>=a.px)||(a.dir==='down'&&q.px<=a.px))){ ch=true; popup('🔔 Stock alert',`${q.ic} ${q.n} is ${a.dir==='up'?'up to':'down to'} ${q.px} coins (your alert was ${a.px}). Open 📈 Stocks to trade.`); return false; } return true; }); if(ch) ls.set('rrStAlerts',JSON.stringify(A)); }catch(e){} };
+    setTimeout(chk,20000); setInterval(chk,180000); }
   /* show a cached announcement instantly, then refresh from the server */
   try{ const c=JSON.parse(ls.get('rrSiteCfgCache')||'null'); if(c&&c.ann) showAnn(c.ann); }catch(e){}
   if(!OFF) RRSITE.refresh().then(st=>{ if(st) try{ ls.set('rrSiteCfgCache',JSON.stringify({ann:st.ann})); }catch(e){} });
