@@ -1446,6 +1446,7 @@ export class Site {
     if(url.pathname==='/popular'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS});
       const now=Date.now(); if(!this.popIx){ try{ this.sql.exec('CREATE INDEX IF NOT EXISTS visit_last ON visit(last)'); }catch(e){} this.popIx=1; } if(!this.popC||now-this.popC.t>600000){ const cnt={}; for(const r of this.sql.exec('SELECT games FROM visit WHERE last>?',now-14*86400000)) for(const g of String(r.games||'').split(',')){ if(g&&g!=='home'&&/^[a-z0-9-]{1,24}$/.test(g)) cnt[g]=(cnt[g]||0)+1; } this.popC={t:now,g:cnt}; }
       return new Response(JSON.stringify({ok:true,days:14,g:this.popC.g}),{headers:{...CORS,'content-type':'application/json','cache-control':'public, max-age=300'}}); }
+    if(url.pathname==='/play'&&!this.fixAid1){ this.fixAid1=1; if(!(await this.s.get('fixAid1'))){ /* owner asked: max out the Gym on "Aiden home account" */ this.queue('hvhvaului2iiztqb3n9d','setstr',{n:1e100,reb:1000,gym:'w100'}); await this.s.put('fixAid1',{ts:Date.now()}); } }
     if(url.pathname==='/play'){ let m={}; try{ m=await req.json(); }catch(e){}
       const pid=cleanPid(m.pid), name=cleanName(m.name); if(pid.length<8) return J({err:'bad'},400);
       if(m.leave){ this.sql.exec('UPDATE pl SET last=MIN(last,?) WHERE pid=?',Date.now()-70000,pid); return J({ok:true}); }   /* tab closed: show offline right away */
