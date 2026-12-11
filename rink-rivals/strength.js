@@ -39,6 +39,8 @@
     /* one rep with a weight: +8% of the pounds you lifted, times any boost */
     lift(lb,bonus){ bonus=Math.max(1,+bonus||1); try{ if(JSON.parse(localStorage.getItem('rrSiteEvents')||'{}').str2x) bonus*=2; }catch(e){} workouts++; ls.set('rrWorkouts',String(workouts));
       const g=Math.max(1,(+lb||0)*.08)*bonus; if(isOwner()){ ownerVal+=g; ls.set('rrOwnerStr',String(ownerVal)); changed(); return g; } val+=g; save(); return g; },
+    /* add strength straight (the coin exchange), no multipliers */
+    give(n){ n=Math.max(0,+n||0); if(isOwner()){ ownerVal+=n; ls.set('rrOwnerStr',String(ownerVal)); changed(); return level(); } val+=n; save(); return level(); },
     get workouts(){ return workouts; }, get multiplier(){ return +trainMul().toFixed(2); },
     /* spend strength (the potion shop). false if you don't have enough */
     spend(n){ n=Math.max(0,+n||0); if(level()<n) return false; if(isOwner()){ ownerVal=Math.max(OWNER_LVL,ownerVal-n); ls.set('rrOwnerStr',String(ownerVal)); changed(); return true; } val=Math.max(0,val-n); save(); return true; },
