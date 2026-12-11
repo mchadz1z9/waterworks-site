@@ -132,6 +132,7 @@
       if(c.kind==='givecar'&&d.model){ city({car:d.model}); popup('🚗 Gift from the admin','A new car is waiting in your Rival City garage!'); }
       if(c.kind==='givegun'&&d.gun){ city({gun:d.gun}); popup('🔫 Gift from the admin',`You got a ${d.gun} (with ammo) in Rival City.`); }
       if(c.kind==='resetcity'){ city({reset:true}); popup('Rival City reset','An admin reset your Rival City progress.'); if(PAGE==='city') setTimeout(()=>location.reload(),1500); }
+      if(c.kind==='coingift'){ const n=Math.max(0,Math.floor(+d.n||0)), from=String(d.from||'Someone').slice(0,24); try{ if(window.RRCOIN) RRCOIN.gift(n,'Gift from '+from); }catch(e){} popup('🎁 You got coins!',`${from} sent you ${n.toLocaleString()} coins!${d.msg?' “'+String(d.msg).slice(0,80)+'”':''}`); }
       if(c.kind==='setcoins'){ const n=Math.max(0,+d.n||0); try{ if(window.RRCOIN&&RRCOIN.setBal) RRCOIN.setBal(n,'Set by the owner'); else ls.set('rrCoins',String(n)); }catch(e){} popup('🪙 Coins set',`The owner set your Rival coins to ${n.toLocaleString()}.`); }
       /* bug fix: undo coins that came from the strength-exchange and stock bugs, back to what you had before them */
       if(c.kind==='coinfix'){ try{ const L=JSON.parse(ls.get('rrCoinLog')||'[]'), cur=window.RRCOIN&&typeof RRCOIN.bal==='number'?RRCOIN.bal:(+ls.get('rrCoins')||0); let idx=-1; L.forEach((e,i)=>{ if(/Exchange: sold strength|stock|Stock price/i.test(e.w||'')) idx=i; });
