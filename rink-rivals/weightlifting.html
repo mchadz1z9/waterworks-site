@@ -169,6 +169,13 @@ const GYMS={iron:{n:'Iron Gym',ic:'🏋️',cap:1200,need:0,tint:''},gold:{n:'Go
   titan:{n:'Titan Gym',ic:'🗿',cap:1e10,need:2500,tint:'rgba(148,163,184,.16)'},olympus:{n:'Olympus Gym',ic:'⚡',cap:1e13,need:1500,rb:1,tint:'rgba(253,224,71,.16)'},
   volcano:{n:'Volcano Gym',ic:'🌋',cap:1e15,need:4000,rb:3,tint:'rgba(239,68,68,.16)'},cosmic:{n:'Cosmic Gym',ic:'🌌',cap:1e18,need:8000,rb:5,tint:'rgba(168,85,247,.18)'},
   infinity:{n:'Infinity Gym',ic:'♾️',cap:1e21,need:15000,rb:10,tint:'rgba(236,72,153,.18)'}};
+/* 100 more worlds after the Infinity Gym. Each needs about 3x the strength of the one before, and each gym's bar cap is set so that,
+   grinding at the cap, reaching the next world takes roughly 15 minutes of steady reps (about 300 reps). */
+const XW_A=[['Frost','❄️'],['Storm','⛈️'],['Shadow','🌑'],['Crystal','🔮'],['Plasma','⚡'],['Solar','☀️'],['Lunar','🌙'],['Thunder','🌩️'],['Phantom','👻'],['Mythic','🐉']],
+  XW_B=['Peak','Forge','Temple','Arena','Citadel','Rift','Nexus','Throne','Abyss','Dimension'], XW_DECO=['crystal','statue','cloud','lava','space','infinity','gold'];
+const XW=[]; for(let i=1;i<=100;i++){ const [adj,ic]=XW_A[(i-1)%10], noun=XW_B[Math.floor((i-1)/10)], need=1e24*Math.pow(3,i-1), mult=Math.round(20*Math.pow(1.25,i)), cap=Math.round(need/(24*mult)), h=(i*37)%360;
+  XW.push({k:'w'+i,i,h,mult,deco:XW_DECO[i%XW_DECO.length]}); GYMS['w'+i]={n:`${adj} ${noun} Gym`,ic,cap,need,rb:10,world:i,tint:`hsla(${h},85%,60%,.17)`}; }
+const fmtBig=v=>{ v=+v||0; if(!isFinite(v)) return '∞'; if(v<1e6) return Math.round(v).toLocaleString(); const U=['','K','M','B','T','Qa','Qi','Sx','Sp','Oc','No','Dc','Ud','Dd','Td','Qad','Qid','Sxd','Spd','Ocd','Nod','Vg']; const e=Math.floor(Math.log10(v)/3); if(e<U.length) return (v/Math.pow(1000,e)).toFixed(2).replace(/\.?0+$/,'')+U[e]; return v.toExponential(2).replace('e+','e'); };
 const rebs=()=>window.RRSTR?RRSTR.rebirths:0, gymOk=g=>owner()||(strLv()>=g.need&&rebs()>=(g.rb||0));
 const strLv=()=>owner()?Infinity:(window.RRSTR?RRSTR.level:0);
 const gymKey=()=>{ const g=(SV&&SV.gym)||'iron'; return GYMS[g]&&gymOk(GYMS[g])?g:'iron'; };
@@ -226,15 +233,15 @@ function enter(s){ const u=busyBy(s.k); if(u){ banner('STATION IN USE',`${u.name
 function leave(){ if(!PL.at) return; endSet('leave'); const s=SK[PL.at]; const a=approach(s); PL.x=a.x; PL.z=a.z; PL.yaw=s.yaw; PL.at=null; X=null; syncUI(); }
 function endSet(reason){ if(!X||X.ended) return; X.ended=true; SV.sets+=X.reps?1:0; saveSV();
   if(reason==='fail') sfx.fail(); else if(X.reps) sfx.rack();
-  if(X.reps&&X.reps>=5) netEv(`finished ${X.reps} ${X.s.t==='c'?'laps on the ':''}${X.s.n.toLowerCase()}${X.s.t==='w'?` at ${weightOf(X.s).toLocaleString()} lb`:''}${X.best>=5?` · ${X.best}x combo`:''}`);
-  if(X.reps){ const gn=X.gained, g=gn>=1000?Math.round(gn).toLocaleString():Math.round(gn*10)/10; const un=X.s.t==='c'?'lap':'rep'; banner(reason==='fail'?(X.s.t==='c'?'OUT OF GAS — SET OVER':'REP FAILED — SET OVER'):'SET DONE',`${X.reps} ${un}${X.reps===1?'':'s'} · ${X.perfects} perfect · best combo ${X.best}${gn>=.05?` · +${g} strength`:''}`,reason==='fail'?'#f87171':'#fde047'); }
+  if(X.reps&&X.reps>=5) netEv(`finished ${X.reps} ${X.s.t==='c'?'laps on the ':''}${X.s.n.toLowerCase()}${X.s.t==='w'?` at ${fmtBig(weightOf(X.s))} lb`:''}${X.best>=5?` · ${X.best}x combo`:''}`);
+  if(X.reps){ const gn=X.gained, g=gn>=1000?fmtBig(Math.round(gn)):Math.round(gn*10)/10; const un=X.s.t==='c'?'lap':'rep'; banner(reason==='fail'?(X.s.t==='c'?'OUT OF GAS — SET OVER':'REP FAILED — SET OVER'):'SET DONE',`${X.reps} ${un}${X.reps===1?'':'s'} · ${X.perfects} perfect · best combo ${X.best}${gn>=.05?` · +${g} strength`:''}`,reason==='fail'?'#f87171':'#fde047'); }
   refreshStats(); }
 function restart(){ if(!PL.at) return; const s=SK[PL.at]; X={s,reps:0,combo:0,best:0,stam:1,b:0,state:'aim',t:0,gained:0,perfects:0,grade:'',gradeT:0,fail:false}; newNeedle(); }
 /* the button / Space / click during a set */
 function hit(){ if(!X) return; audio(); if(X.ended){ restart(); return; }
   if(X.s.t==='c'){ X.pace=Math.min(1,X.pace+.075); X.idle=0; return; }   /* cardio: every tap is a stride / pedal push */
   if(X.state!=='aim') return;
-  if(X.s.t==='w'&&ratioOf(X.s)<1){ X.state='fail'; X.t=0; X.grade='TOO HEAVY'; X.gradeT=1.4; X.combo=0; banner('❌ FAILED LIFT',`${weightOf(X.s).toLocaleString()} lb is too heavy. Your max ${X.s.n.toLowerCase()} is ${Math.floor(maxLift(X.s)).toLocaleString()} lb${X.s.each?' each hand':''}`,'#ef4444'); return; }
+  if(X.s.t==='w'&&ratioOf(X.s)<1){ X.state='fail'; X.t=0; X.grade='TOO HEAVY'; X.gradeT=1.4; X.combo=0; banner('❌ FAILED LIFT',`${fmtBig(weightOf(X.s))} lb is too heavy. Your max ${X.s.n.toLowerCase()} is ${fmtBig(Math.floor(maxLift(X.s)))} lb${X.s.each?' each hand':''}`,'#ef4444'); return; }
   const u=.5+.5*Math.sin(X.ph), d=Math.abs(u-X.zone.c), s=X.s, l=loadOf(s), cost=(.07+.12*Math.min(l,2.5))*(boostOn('trn')?.5:1)*(potionOn('energy')?.25:1);
   let grade; if(d<=X.zone.pw/2) grade='PERFECT'; else if(d<=X.zone.w/2) grade='GOOD'; else grade='MISS';
   if(grade==='MISS'&&X.stam-cost*2.2<=0&&spotter()&&!X.spotUsed){ X.spotUsed=true; X.stam=.35; floaters.push({text:`🤝 ${spotter().name} spotted you!`,t:0,size:26,col:'#4ade80'}); netEv(`spotted a rep on the ${s.n}`); }
@@ -249,7 +256,7 @@ function repDone(){ const s=X.s, w=weightOf(s), mult=X.lastGrade==='PERFECT'?1.6
   const bx=boostOn('str')?2:1; if(window.RRSTR){ const lb=s.t==='w'?liftLb(s):45; if(owner()){ X.gained+=RRSTR.lift(lb,bx); } else { X.gained+=RRSTR.lift(lb,bx*WM()); petXP(X.lastGrade==='PERFECT'?2:1); if(window.RRCOIN&&X.reps%3===0) RRCOIN.add(1,'',true); } }   /* the owner gets +100,000 a rep (or lap) */
   /* records: heaviest weight moved, or most reps in one set */
   const best=SV.best[s.k]||0;
-  if(s.t==='w'&&w>best){ SV.best[s.k]=w; netEv(`hit a PR: ${s.n} ${w.toLocaleString()} lb${s.each?' each':''} 🏆`); banner('NEW PERSONAL RECORD!',`${s.n} · ${w} lb${s.each?' each':''}`,'#fde047'); sfx.pr(); }
+  if(s.t==='w'&&w>best){ SV.best[s.k]=w; netEv(`hit a PR: ${s.n} ${fmtBig(w)} lb${s.each?' each':''} 🏆`); banner('NEW PERSONAL RECORD!',`${s.n} · ${w} lb${s.each?' each':''}`,'#fde047'); sfx.pr(); }
   if(s.t!=='w'&&X.reps>best){ SV.best[s.k]=X.reps; const what=s.t==='c'?`${X.reps} laps on the ${s.n.toLowerCase()}`:`${X.reps} ${s.n.toLowerCase()}`; if(best>0&&X.reps===best+1){ netEv(`set a record: ${what} 🏆`); banner('NEW RECORD!',`${what} in one set`,'#fde047'); sfx.pr(); } }
   saveSV(); wodRep(s.k,w,X.lastGrade==='PERFECT'); if(boostOn('trn')) wodRep(s.k,w,X.lastGrade==='PERFECT'); refreshStats(); }
 
@@ -310,6 +317,9 @@ const WORLD={iron:{floor:'#262d3b',grid:'#323b4d',wall:'#2b344d',side:'#27304a',
   volcano:{floor:'#1c1917',grid:[2.4,.7,.1],wall:'#292524',trim:'#f97316',sky:[.22,.06,.03],open:1,mult:8,deco:'lava'},
   cosmic:{floor:'#0f0a1f',grid:[.9,.4,2.2],wall:'#1e1b4b',trim:'#a855f7',sky:[.015,.01,.05],open:1,mult:12,deco:'space'},
   infinity:{floor:'#09090b',grid:'rainbow',wall:'#18181b',trim:'#ec4899',sky:[.1,.02,.09],open:1,mult:20,deco:'infinity'}};
+{ const hx=(h,s2,l)=>{ s2/=100; l/=100; const f=n=>{ const k=(n+h/30)%12, c=l-s2*Math.min(l,1-l)*Math.max(-1,Math.min(k-3,9-k,1)); return Math.round(c*255).toString(16).padStart(2,'0'); }; return '#'+f(0)+f(8)+f(4); };
+  const rgb=(h,sat,l)=>{ const t=hx(h,sat,l); return [1,3,5].map(j=>parseInt(t.slice(j,j+2),16)/255); };
+  for(const w of XW){ const h=w.h, g=rgb(h,90,55); WORLD[w.k]={floor:hx(h,35,10),grid:[g[0]*2.2,g[1]*2.2,g[2]*2.2],wall:hx(h,40,14),side:hx(h,40,12),trim:hx(h,90,62),sky:rgb((h+20)%360,70,8),open:1,mult:w.mult,deco:w.deco}; } }
 const world=()=>WORLD[gymKey()]||WORLD.iron;
 /* pets follow you around and boost every rep. Bought once with strength, yours forever (even after a rebirth) */
 const PETS=[{k:'dog',n:'Puppy',ic:'🐶',m:1.1,cost:100,c:['#d6a35c','#7c4a1e']},{k:'cat',n:'Kitten',ic:'🐱',m:1.2,cost:300,c:['#9ca3af','#4b5563']},
@@ -375,13 +385,13 @@ function worldFX(dt){ const W=world(), dk=W.deco;
   if(dk==='cloud'){ for(let i=0;i<3;i++){ const t=(T0*.03+i/3)%1; R3.part(R3.US,R3.mm(R3.T((-40+t*80)*K,(6+i)*K,(-20-i*6)*K),R3.S(2.4*K,1*K,1.6*K)),'#ffffff'); } } }
 /* pets panel + the daily chest */
 function renderPets(){ const el=$('petBox'); if(!el||!window.RRSTR) return; const own=owner(), lv=RRSTR.level, rb=RRSTR.rebirths, today=new Date().toDateString(), chest=own||SV.chestDay!==today, W=world();
-  el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px"><b>🐾 Pets · ${W===WORLD.iron?'':'world boost ×'+W.mult+' · '}total boost ×${(WM()).toLocaleString()}</b><button id="chestBtn" ${chest?'':'disabled'}>${chest?'🎁 Open daily chest':'🎁 Come back tomorrow'}</button></div><div class="pills">`+
+  el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px"><b>🐾 Pets · ${W===WORLD.iron?'':'world boost ×'+W.mult+' · '}total boost ×${fmtBig((WM()))}</b><button id="chestBtn" ${chest?'':'disabled'}>${chest?'🎁 Open daily chest':'🎁 Come back tomorrow'}</button></div><div class="pills">`+
     (petOf()?(()=>{ const p=petOf(), l=petLv(p.k), xp=SV.petXP[p.k]||0, a=15*l*l, b2=15*(l+1)*(l+1); return `<div style="margin:0 0 8px;padding:8px 10px;border-radius:10px;background:rgba(74,222,128,.1);border:1px solid rgba(74,222,128,.35)"><b>${p.ic} Lv ${l} ${petName(p)}</b> · boost ×${petMult(p)}${l<50?` · ${xp-a}/${b2-a} XP to level ${l+1}`:' · MAX LEVEL'}${l<10?' · evolves at Lv 10':l<25?' · Mega evolution at Lv 25':''}<div style="height:6px;border-radius:4px;background:#1e293b;margin-top:4px"><div style="height:100%;width:${l>=50?100:Math.round((xp-a)/(b2-a)*100)}%;background:#4ade80;border-radius:4px"></div></div></div>`; })():'')+
-    PETS.map(p=>{ const have=ownsPet(p.k), eq=SV.pet===p.k&&have, lock=!own&&(p.rb||0)>rb; return `<button data-pet="${p.k}" class="${eq?'on':''}" ${lock?'disabled':''} title="${p.n}: every rep ×${petMult(p)}">${p.ic} ${have&&petLv(p.k)?'Lv'+petLv(p.k)+' ':''}${petName(p)} ×${petMult(p)}${eq?' ✓':have?'':lock?` 🔒 ${p.rb} rebirth${p.rb>1?'s':''}`:p.coin?' · 🪙 coin shop':` · ${own?'free':p.cost.toLocaleString()+' 💪'}`}</button>`; }).join('')+'</div>';
-  const cb=$('chestBtn'); if(cb) cb.onclick=()=>{ if(!own&&SV.chestDay===today) return; SV.chestDay=today; saveSV(); const g=own?1e9:Math.round(Math.max(25,lv*.08+rb*50)*W.mult); RRSTR.add(own?1:g); banner('🎁 DAILY CHEST!',own?'Owner chest: +100,000 strength':`+${g.toLocaleString()} strength · come back tomorrow`,'#facc15',2.6); sfx.pr&&sfx.pr(); renderPets(); refreshStats(); }; }
+    PETS.map(p=>{ const have=ownsPet(p.k), eq=SV.pet===p.k&&have, lock=!own&&(p.rb||0)>rb; return `<button data-pet="${p.k}" class="${eq?'on':''}" ${lock?'disabled':''} title="${p.n}: every rep ×${petMult(p)}">${p.ic} ${have&&petLv(p.k)?'Lv'+petLv(p.k)+' ':''}${petName(p)} ×${petMult(p)}${eq?' ✓':have?'':lock?` 🔒 ${p.rb} rebirth${p.rb>1?'s':''}`:p.coin?' · 🪙 coin shop':` · ${own?'free':fmtBig(p.cost)+' 💪'}`}</button>`; }).join('')+'</div>';
+  const cb=$('chestBtn'); if(cb) cb.onclick=()=>{ if(!own&&SV.chestDay===today) return; SV.chestDay=today; saveSV(); const g=own?1e9:Math.round(Math.max(25,lv*.08+rb*50)*W.mult); RRSTR.add(own?1:g); banner('🎁 DAILY CHEST!',own?'Owner chest: +100,000 strength':`+${fmtBig(g)} strength · come back tomorrow`,'#facc15',2.6); sfx.pr&&sfx.pr(); renderPets(); refreshStats(); }; }
 document.addEventListener('click',e=>{ const b=e.target.closest('[data-pet]'); if(!b||b.disabled||!window.RRSTR) return; const p=PETS.find(q=>q.k===b.dataset.pet); if(!p) return;
   if(!ownsPet(p.k)&&p.coin){ if(window.RRCOIN) RRCOIN.open(p.pass?'pass':'shop'); return; }
-  if(!ownsPet(p.k)){ if(!RRSTR.spend(p.cost)){ banner('Not enough strength',`${p.n} costs ${p.cost.toLocaleString()} strength`,'#f87171',1.8); return; } SV.pets.push(p.k); banner(`${p.ic} NEW PET: ${p.n}!`,`Every rep ×${p.m} while it follows you`,'#4ade80',2.5); }
+  if(!ownsPet(p.k)){ if(!RRSTR.spend(p.cost)){ banner('Not enough strength',`${p.n} costs ${fmtBig(p.cost)} strength`,'#f87171',1.8); return; } SV.pets.push(p.k); banner(`${p.ic} NEW PET: ${p.n}!`,`Every rep ×${p.m} while it follows you`,'#4ade80',2.5); }
   SV.pet=b.classList.contains('on')?null:p.k; syncPet(); PET.x=PL.x; PET.z=PL.z; saveSV(); renderPets(); refreshStats(); });
 
 let built=null;
@@ -480,7 +490,7 @@ function drawHUD(){ ctx.clearRect(0,0,HW,HH); const st=window.RRSTR?RRSTR.state(
     else if(near) { rrct(HW/2-230,HH-104,460,52,14,'rgba(5,10,24,.82)'); txt(`Press E or click to use ${near.n}`,HW/2,HH-70,26,'#fde047'); }
     else txt('WASD / arrows to walk · click the floor to walk there · click a station to use it',HW/2,HH-24,19,'#cbd5e1');
   } else if(X){ const s=X.s, w=weightOf(s);
-    txt(`${s.ic} ${s.n}${s.t==='w'?` · ${w.toLocaleString()} lb${s.each?' each':''}`:''}`,HW/2,40,26,'#e2e8f0');
+    txt(`${s.ic} ${s.n}${s.t==='w'?` · ${fmtBig(w)} lb${s.each?' each':''}`:''}`,HW/2,40,26,'#e2e8f0');
     txt(X.ended?'':`${X.reps} ${s.t==='c'?'LAP':'REP'}${X.reps===1?'':'S'}`,HW/2,92,52,'#fde047');
     if(X.combo>=2&&!X.ended) txt(`🔥 ${X.combo}x COMBO`,HW/2,124,24,'#fb923c');
     /* energy */ rrct(34,120,40,280,10,'rgba(0,0,0,.45)'); const eh=280*X.stam; rrct(34,400-eh,40,eh,10,X.stam<.25?'#ef4444':'#38bdf8'); txt('ENERGY',54,110,15,'#fff');
@@ -500,20 +510,20 @@ function drawHUD(){ ctx.clearRect(0,0,HW,HH); const st=window.RRSTR?RRSTR.state(
   if(bannerT>0){ ctx.globalAlpha=clamp(bannerT,0,1); rrct(HW/2-300,150,600,92,16,'rgba(5,10,24,.88)'); txt(bannerTxt[0],HW/2,196,38,bannerCol); txt(bannerTxt[1],HW/2,228,19,'#e2e8f0'); ctx.globalAlpha=1; }
   drawAuras(); netHUD(); boostHUD();
   const done=WOD.tasks.filter(t=>t.got>=t.n).length; txt(`WORKOUT ${done}/3${WOD.done?' ✓':''}`,HW-18,30,19,WOD.done?'#4ade80':'#cbd5e1','right');
-  txt('STRENGTH '+(st.owner?'∞ · REBIRTHS ∞':st.level.toLocaleString()+(st.rebirths?' · 🔁 '+st.rebirths:''))+(st.badge?'  '+st.badge:'')+(world().mult>1?'  · '+gymKey().toUpperCase()+' ×'+world().mult:''),18,30,19,'#e2e8f0','left'); }
+  txt('STRENGTH '+(st.owner?'∞ · REBIRTHS ∞':fmtBig(st.level)+(st.rebirths?' · 🔁 '+st.rebirths:''))+(st.badge?'  '+st.badge:'')+(world().mult>1?'  · '+(GYMS[gymKey()].world?'WORLD '+GYMS[gymKey()].world:gymKey().toUpperCase())+' ×'+fmtBig(world().mult):''),18,30,19,'#e2e8f0','left'); }
 
 /* ---------- panel ---------- */
 
 /* rebirths: trade your strength for a permanent gain boost and the rebirth-only gyms */
 function renderRebirth(){ const el=$('rebirthBox'); if(!el||!window.RRSTR) return; const own=owner(), r=RRSTR.rebirths, need=RRSTR.rebirthNeed(), lv=strLv(), mx=own?0:RRSTR.rebirthMax();
   const opts=own?[]:[1,5,10,25,100].filter(k=>k<mx); if(mx>0) opts.push(mx);
-  el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><b style="font-size:16px">🔁 Rebirths: ${own?'∞ (max)':r.toLocaleString()}</b><div class="muted" style="font-size:12px">${own?'Owner: infinite rebirths, infinite boost':`Gains ×${RRSTR.rebirthMul} now · next rebirth needs ${need.toLocaleString()} strength (you have ${lv.toLocaleString()})${mx>1?` · you can do <b>${mx.toLocaleString()}</b> at once`:''}`}</div></div>`+
-    (own?'<span class="tag owner">♾️ MAX REBIRTH</span>':mx<1?`<button disabled style="font-weight:800">🔒 ${Math.max(0,need-lv).toLocaleString()} to go</button>`:`<div style="display:flex;gap:6px;flex-wrap:wrap">${opts.map(k=>`<button data-reb="${k}" style="font-weight:800">🔁 ${k===mx&&k>1?'MAX ×'+k.toLocaleString():'×'+k}</button>`).join('')}</div>`)+'</div>';
+  el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><b style="font-size:16px">🔁 Rebirths: ${own?'∞ (max)':fmtBig(r)}</b><div class="muted" style="font-size:12px">${own?'Owner: infinite rebirths, infinite boost':`Gains ×${RRSTR.rebirthMul} now · next rebirth needs ${fmtBig(need)} strength (you have ${fmtBig(lv)})${mx>1?` · you can do <b>${fmtBig(mx)}</b> at once`:''}`}</div></div>`+
+    (own?'<span class="tag owner">♾️ MAX REBIRTH</span>':mx<1?`<button disabled style="font-weight:800">🔒 ${fmtBig(Math.max(0,need-lv))} to go</button>`:`<div style="display:flex;gap:6px;flex-wrap:wrap">${opts.map(k=>`<button data-reb="${k}" style="font-weight:800">🔁 ${k===mx&&k>1?'MAX ×'+fmtBig(k):'×'+k}</button>`).join('')}</div>`)+'</div>';
   el.querySelectorAll('[data-reb]').forEach(b=>b.onclick=()=>{ const k=+b.dataset.reb; if(!confirm(`Rebirth ${k} time${k>1?'s':''}? Your strength goes back to 0, and every workout gives ×${1+(r+k)*.5} strength forever.`)) return;
     if(RRSTR.rebirthMany(k)){ banner(`🔁 REBIRTH ×${k}! (${RRSTR.rebirths} total)`,`Strength gains are now ×${RRSTR.rebirthMul}`,'#e879f9',3); SV.gym='iron'; saveSV(); renderGyms(); refreshStats(); } }); }
 function refreshStats(){ try{ setTimeout(renderRebirth,0); }catch(e){}  const st=window.RRSTR?RRSTR.state():{level:0,frac:0,badge:'',owner:false}, own=st.owner;
-  const best=k=>{ const s=SK[k], v=SV.best[k]; if(own) return '∞'; return v?(s.t==='w'?v.toLocaleString():v):'—'; };
-  const INF='∞'; $('stats').innerHTML=[['Strength',own?INF:st.level.toLocaleString()],['Rebirths',own?INF:(st.rebirths||0).toLocaleString()],['Gain boost',own?INF:'×'+(window.RRSTR?RRSTR.rebirthMul:1)],['Bench',best('bench')],['Squat',best('squat')],['Deadlift',best('dead')],['Press',best('press')],['Curls',best('curl')],['Pull-ups',best('pullup')],['Push-ups',best('pushup')],['Sit-ups',best('situp')],['Treadmill laps',best('tread')],['Bike laps',best('bike')],['Perfect reps',own?'∞':(SV.perfect||0).toLocaleString()],['Lifted (lb)',own?'∞':Math.round(SV.vol||0).toLocaleString()]]
+  const best=k=>{ const s=SK[k], v=SV.best[k]; if(own) return '∞'; return v?(s.t==='w'?fmtBig(v):v):'—'; };
+  const INF='∞'; $('stats').innerHTML=[['Strength',own?INF:fmtBig(st.level)],['Rebirths',own?INF:fmtBig((st.rebirths||0))],['Gain boost',own?INF:'×'+(window.RRSTR?RRSTR.rebirthMul:1)],['Bench',best('bench')],['Squat',best('squat')],['Deadlift',best('dead')],['Press',best('press')],['Curls',best('curl')],['Pull-ups',best('pullup')],['Push-ups',best('pushup')],['Sit-ups',best('situp')],['Treadmill laps',best('tread')],['Bike laps',best('bike')],['Perfect reps',own?'∞':fmtBig((SV.perfect||0))],['Lifted (lb)',own?'∞':fmtBig(Math.round(SV.vol||0))]]
     .map(([n,v])=>`<div class="stat"><b>${v}</b><span>${n}</span></div>`).join('');
   $('sBarFill').style.width=(st.frac*100)+'%';
   $('sBarTxt').textContent=own?'Owner — ∞ strength, ∞ rebirths, ∞ boost: every gym is open, the Infinity Gym included, and every potion is free 👑':st.tier==='VIP'?'VIP — you start maxed at 100 strength ⭐':st.level>=100?'Maxed out — you are a Professional! 💪':st.tier==='PRO'?`PRO — you started at 75 · ${100-st.level} to max`:`${100-st.level} strength to go until Professional`;
@@ -521,14 +531,14 @@ function refreshStats(){ try{ setTimeout(renderRebirth,0); }catch(e){}  const st
   syncUI(); }
 function syncUI(){ const s=PL.at?SK[PL.at]:null, wt=s&&s.t==='w';
   $('goPills').innerHTML=ST.map(x=>`<button data-go="${x.k}" class="${PL.at===x.k?'on':''}">${x.ic} ${esc(x.n)}</button>`).join('');
-  $('wVal').textContent=wt?`${weightOf(s).toLocaleString()} lb${s.each?' each':''}${owner()?'':' · max '+Math.floor(maxLift(s)).toLocaleString()}`:(s?'bodyweight':'—');
+  $('wVal').textContent=wt?`${fmtBig(weightOf(s))} lb${s.each?' each':''}${owner()?'':' · max '+fmtBig(Math.floor(maxLift(s)))}`:(s?'bodyweight':'—');
   document.querySelectorAll('[data-w]').forEach(b=>b.disabled=!wt); $('maxW').style.display=''; $('maxW').disabled=!wt;
   $('leaveBtn').disabled=!s; $('endBtn').disabled=!(X&&!X.ended&&X.reps>0); }
 function renderWOD(){ $('wod').innerHTML=WOD.tasks.map(t=>`<div class="${t.got>=t.n?'done':''}"><b>${t.got>=t.n?'✅':'⬜'} ${esc(wodLabel(t))}</b><small>${Math.min(t.got,t.n)} / ${t.n}</small></div>`).join('');
   $('wodMsg').textContent=WOD.done?'Done for today — nice work! New workout tomorrow.':'Finish all three for a +5 strength bonus.'; }
 function setWeight(d,abs){ if(!PL.at) return; const s=SK[PL.at]; if(s.t!=='w') return; const step=s.each?2.5:5; if(X&&!X.ended&&X.reps) endSet('change');
-  const want=abs!=null?abs:Math.round((weightOf(s)+d)/step)*step; if(!owner()&&want>maxLift(s)&&want<=wCap(s)) banner('⚠️ Over your max',`Your max is ${Math.floor(maxLift(s)).toLocaleString()} lb${s.each?' each':''}: you will fail this lift`,'#fb923c',1.8);
-  if(want>wCap(s)&&!owner()){ const g=GYMS[gymKey()], w2=s.each?want*6:want; banner(w2>g.cap?`${g.ic} ${g.n} tops out at ${g.cap.toLocaleString()} lb`:`Too heavy! You need ${needFor(w2).toLocaleString()} strength for that`,'Train more to lift heavier','#f87171',1.8); }
+  const want=abs!=null?abs:Math.round((weightOf(s)+d)/step)*step; if(!owner()&&want>maxLift(s)&&want<=wCap(s)) banner('⚠️ Over your max',`Your max is ${fmtBig(Math.floor(maxLift(s)))} lb${s.each?' each':''}: you will fail this lift`,'#fb923c',1.8);
+  if(want>wCap(s)&&!owner()){ const g=GYMS[gymKey()], w2=s.each?want*6:want; banner(w2>g.cap?`${g.ic} ${g.n} tops out at ${fmtBig(g.cap)} lb`:`Too heavy! You need ${fmtBig(needFor(w2))} strength for that`,'Train more to lift heavier','#f87171',1.8); }
   SV.w[s.k]=clamp(want,s.each?5:45,wCap(s)); saveSV(); sfx.clank(); if(X&&(X.ended||!X.reps)) restart(); syncUI(); }
 
 const typedW=()=>{ const v=+$('wIn').value; if(!(v>0)||!PL.at) return; setWeight(0,v); $('wIn').value=''; $('wIn').blur(); };
@@ -537,10 +547,11 @@ $('goPills').addEventListener('click',e=>{ const b=e.target.closest('[data-go]')
 document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>setWeight(+b.dataset.w));
 $('maxW').onclick=()=>{ if(!PL.at) return; const s2=SK[PL.at], step=s2.each?2.5:5; setWeight(0,owner()?wCap(s2):Math.min(wCap(s2),Math.max(s2.each?5:45,Math.floor(maxLift(s2)/step)*step))); };
 function renderGyms(){ const el=$('gymPills'); if(!el) return; const lv=strLv(), cur=gymKey();
-  el.innerHTML=Object.entries(GYMS).map(([k,g])=>{ const ok=gymOk(g); return `<button data-gym="${k}" class="${cur===k?'on':''}" ${ok?'':'disabled'} title="${ok?'':'Needs '+g.need.toLocaleString()+' strength'+(g.rb?' and '+g.rb+' rebirth'+(g.rb>1?'s':''):'')}">${g.ic} ${g.n}${ok?'':' 🔒'}</button>`; }).join('');
-  const g=GYMS[cur], nx=Object.values(GYMS).find(q=>!gymOk(q)), fmtL=v=>v>=1e21?'∞':v.toLocaleString(); $('gymInfo').textContent=`${g.ic} ${g.n}: bars up to ${fmtL(g.cap)} lb · your strength lets you load ${owner()?'anything — ∞':fmtL(Math.min(g.cap,strCap()))+' lb'}${!owner()&&nx?` · next: ${nx.ic} ${nx.n} at ${nx.need.toLocaleString()} strength${nx.rb?' + '+nx.rb+' rebirth'+(nx.rb>1?'s':''):''}`:''} · world boost ×${world().mult}`; renderRebirth(); renderPets();
+  const E=Object.entries(GYMS); let lk=0; const show=E.filter(([k,g])=>{ if(!g.world) return true; if(gymOk(g)) return true; return lk++<2; }); const unl=XW.filter(w=>gymOk(GYMS[w.k])).length;
+  el.innerHTML=(unl||strLv()>=15000?`<div class="muted" style="width:100%;font-size:12px;margin:2px 0">🌍 Extra worlds unlocked: <b>${unl}/100</b></div>`:'')+show.map(([k,g])=>{ const ok=gymOk(g); return `<button data-gym="${k}" class="${cur===k?'on':''}" ${ok?'':'disabled'} title="${ok?'':'Needs '+fmtBig(g.need)+' strength'+(g.rb?' and '+g.rb+' rebirth'+(g.rb>1?'s':''):'')}">${g.ic} ${g.n}${ok?'':' 🔒'}</button>`; }).join('');
+  const g=GYMS[cur], nx=Object.values(GYMS).find(q=>!gymOk(q)), fmtL=v=>fmtBig(v); $('gymInfo').textContent=`${g.ic} ${g.n}: bars up to ${fmtL(g.cap)} lb · your strength lets you load ${owner()?'anything — ∞':fmtL(Math.min(g.cap,strCap()))+' lb'}${!owner()&&nx?` · next: ${nx.ic} ${nx.n} at ${fmtBig(nx.need)} strength${nx.rb?' + '+nx.rb+' rebirth'+(nx.rb>1?'s':''):''}`:''} · world boost ×${fmtBig(world().mult)}`; renderRebirth(); renderPets();
   let t=document.getElementById('gymTint'); if(!t){ t=document.createElement('div'); t.id='gymTint'; t.style.cssText='position:absolute;inset:0;pointer-events:none;border-radius:inherit;mix-blend-mode:screen;transition:background .4s'; const st=$('stage'); if(st){ if(getComputedStyle(st).position==='static') st.style.position='relative'; st.appendChild(t); } } t.style.background=g.tint?`radial-gradient(ellipse at 50% 30%,${g.tint},transparent 70%)`:'transparent'; }
-document.addEventListener('click',e=>{ const b=e.target.closest('[data-gym]'); if(!b||b.disabled) return; SV.gym=b.dataset.gym; for(const s2 of ST) if(SV.w[s2.k]>wCap(s2)) SV.w[s2.k]=wCap(s2); saveSV(); renderGyms(); syncUI(); const g=GYMS[SV.gym]; banner(`${g.ic} Welcome to the ${g.n}`,`Bars up to ${g.cap>=1e21?"∞":g.cap.toLocaleString()} lb`,'#facc15',2); });
+document.addEventListener('click',e=>{ const b=e.target.closest('[data-gym]'); if(!b||b.disabled) return; SV.gym=b.dataset.gym; for(const s2 of ST) if(SV.w[s2.k]>wCap(s2)) SV.w[s2.k]=wCap(s2); saveSV(); renderGyms(); syncUI(); const g=GYMS[SV.gym]; banner(`${g.ic} Welcome to the ${g.n}`,`Bars up to ${fmtBig(g.cap)} lb${g.world?" · world "+g.world+" of 100":""}`,'#facc15',2); });
 addEventListener('rrstr-change',()=>renderGyms()); setTimeout(renderGyms,300); setInterval(renderGyms,3000);
 $('leaveBtn').onclick=leave;
 $('endBtn').onclick=()=>{ if(X&&!X.ended) endSet('stop'); syncUI(); };
@@ -713,12 +724,12 @@ function openShop(){ if(shopEl) return renderShop(); shopEl=document.createEleme
   renderShop(); }
 function closeShop(){ if(shopEl){ shopEl.remove(); shopEl=null; } }
 function renderShop(){ if(!shopEl) return; const lv=window.RRSTR?RRSTR.level:0, now=Date.now();
-  const h=`<div class="box"><h2>🧪 Potion Shop</h2><div class="bal">Your strength: ${lv.toLocaleString()} 💪</div><div class="muted" style="color:#c4b5fd">Potions cost strength and last 3 minutes. Buy one again to stack more time.</div>
-    <div class="grid">${POTS.map(p=>{ const c=potCost(p), on=potionOn(p.k); return `<div class="pot ${on?'on':''}"><b>${p.ic} ${p.n}</b><span>${p.d}</span>${on?`<i>Active · ${mmss(FX.p[p.k]-now)} left</i>`:''}<button data-buy="${p.k}" ${lv<c?'disabled':''}>${on?'Add 3 min':'Buy'} · ${c.toLocaleString()} 💪</button></div>`; }).join('')}</div>
+  const h=`<div class="box"><h2>🧪 Potion Shop</h2><div class="bal">Your strength: ${fmtBig(lv)} 💪</div><div class="muted" style="color:#c4b5fd">Potions cost strength and last 3 minutes. Buy one again to stack more time.</div>
+    <div class="grid">${POTS.map(p=>{ const c=potCost(p), on=potionOn(p.k); return `<div class="pot ${on?'on':''}"><b>${p.ic} ${p.n}</b><span>${p.d}</span>${on?`<i>Active · ${mmss(FX.p[p.k]-now)} left</i>`:''}<button data-buy="${p.k}" ${lv<c?'disabled':''}>${on?'Add 3 min':'Buy'} · ${fmtBig(c)} 💪</button></div>`; }).join('')}</div>
     <button class="x">Close</button> <span class="muted" style="color:#c4b5fd" id="shopMsg"></span></div>`;
   const box=shopEl.querySelector('.box'), msg=shopEl.querySelector('#shopMsg'), keep=msg?msg.textContent:''; if(shopEl.__h!==h){ shopEl.__h=h; shopEl.innerHTML=h; const m2=shopEl.querySelector('#shopMsg'); if(m2) m2.textContent=keep; } }
 function buyPotion(k){ const p=POTS.find(x=>x.k===k); if(!p||!window.RRSTR) return; const c=potCost(p);
-  if(!RRSTR.spend(c)){ const m=shopEl&&shopEl.querySelector('#shopMsg'); if(m) m.textContent=`Not enough strength — you need ${c.toLocaleString()}.`; return; }
+  if(!RRSTR.spend(c)){ const m=shopEl&&shopEl.querySelector('#shopMsg'); if(m) m.textContent=`Not enough strength — you need ${fmtBig(c)}.`; return; }
   FX.p=FX.p||{}; FX.p[k]=Math.max(Date.now(),FX.p[k]||0)+p.min*60000; saveFX(); if(sfx.pr) sfx.pr(); netT=0;
   if(k==='energy'&&X&&!X.ended) X.stam=1;
   banner(`${p.ic} ${p.n.toUpperCase()}!`,`${p.d} · 3 minutes`,'#e879f9'); feedAdd(`🧪 You drank a ${p.n}`,'#e879f9'); netEv(`drank a ${p.n} ${p.ic}`);
