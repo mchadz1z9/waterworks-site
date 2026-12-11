@@ -1218,22 +1218,26 @@ export class Site {
       if(Math.random()<.01) this.sql.exec('DELETE FROM gdvote WHERE ts<?',Date.now()-3*864e5);
       const r=this.sql.exec("SELECT SUM(CASE WHEN side='h' THEN 1 ELSE 0 END) h,SUM(CASE WHEN side='a' THEN 1 ELSE 0 END) a FROM gdvote WHERE gid=? AND state=?",gid,state).one(); return J({h:r.h||0,a:r.a||0}); }
     /* Sports Center pick'em: pick a winner before the game starts; settled from the final scores */
-    /* one-time fix (Dec 2026): Max got coins from two bugs (selling strength with no limit, and pumping a stock then selling).
-       Take back the bug coins and his pumped stocks, then give him 100,000 coins from the owner. */
-    if(false&&!this.fixMax1){ this.fixMax1=1; if(!(await this.s.get('fixMax1'))){ const P=new Set(), log=[];
-        try{ for(const r of this.sql.exec("SELECT DISTINCT pid,name FROM gsh WHERE lower(name) IN ('max','maxbtheking','maxbetheking') AND qty>0")){ P.add(r.pid); log.push(r.name); } }catch(e){}
-        try{ for(const r of this.sql.exec("SELECT pid,name FROM pl WHERE lower(replace(name,' ','')) IN ('max','maxbtheking','maxbetheking')")){ P.add(r.pid); log.push(r.name); } }catch(e){}
-        for(const p of P){ try{ this.sql.exec('DELETE FROM gsh WHERE pid=?',p); }catch(e){} this.queue(p,'coinfix',{}); this.queue(p,'gift',{what:'coins',n:100000,note:'A present from the owner 🎁'}); }
-        await this.s.put('fixMax1',{ts:Date.now(),n:P.size,names:log.slice(0,10)}); } }
-    if(url.pathname==='/gs/fixinfo') return J((await this.s.get('fixMax1'))||{});
-    /* temporary check for the Max fix: names only, no player ids */
-    if(url.pathname==='/gs/diag'){ const P=new Map(); for(const r of this.sql.exec("SELECT pid,name FROM pl WHERE lower(replace(name,' ','')) IN ('max','maxbtheking','maxbetheking')")) P.set(r.pid,r.name);
-      try{ for(const r of this.sql.exec("SELECT DISTINCT pid,name FROM gsh WHERE lower(name) IN ('max','maxbtheking','maxbetheking')")) P.set(r.pid,r.name); }catch(e){}
-      const mk={}; for(const r of this.sql.exec('SELECT pid,name,COUNT(*) n,SUM(qty) q FROM mkh WHERE qty>0 GROUP BY pid')) mk[r.pid]=r;
-      const gg=[...new Set(this.sql.exec("SELECT pid FROM mkh WHERE name='gg'").toArray().map(r=>r.pid))];
-      const nm=p=>{ const r=this.sql.exec('SELECT name FROM pl WHERE pid=?',p).toArray()[0]; return r?r.name:'?'; };
-      let cl=[]; try{ cl=this.sql.exec("SELECT pid,why FROM mkc WHERE why LIKE '%bought out%' ORDER BY id LIMIT 200").toArray().map(r=>({to:nm(r.pid)+(mk[r.pid]?'/'+mk[r.pid].name:''),why:r.why})); }catch(e){}
-      return J({max:[...P.entries()].map(([p,n])=>({name:n,mkName:mk[p]?mk[p].name:null,teams:mk[p]?mk[p].n:0})),gg:gg.map(p=>({plName:nm(p),isMax:P.has(p),teams:mk[p]?mk[p].n:0})),claims:cl}); }
+    /* one-time fix (Dec 2026): Max (maxbtheking, "gg" in the team market) got coins from two bugs (selling strength with no limit,
+       and pumping a game stock then selling). Undo it: every team he bought goes to the owner, his game stocks are removed,
+       his coins go back to what he had before the bugs, then he gets 100,000 coins as a present from the owner. */
+    if(!this.fixMax2){ this.fixMax2=1; if(!(await this.s.get('fixMax2'))){ await this.s.put('fixMax2',{started:Date.now()}); const M=new Map(), out={teams:[],names:[]};
+        try{ for(const r of this.sql.exec("SELECT pid,name FROM pl WHERE lower(replace(name,' ','')) IN ('max','maxbtheking','maxbetheking')")) M.set(r.pid,r.name); }catch(e){}
+        try{ for(const r of this.sql.exec("SELECT DISTINCT pid,name FROM gsh WHERE lower(name) IN ('max','maxbtheking','maxbetheking')")) if(!M.has(r.pid)) M.set(r.pid,r.name); }catch(e){}
+        const ownerOk=async p=>{ try{ const r=await this.env.CHAT.get(this.env.CHAT.idFromName('SITE')).fetch('https://do/authpid',{method:'POST',body:JSON.stringify({pid:p})}); return (await r.json()).lvl==='full'; }catch(e){ return false; } };
+        let owner=null; try{ for(const r of this.sql.exec("SELECT pid,SUM(qty) q FROM mkh WHERE lower(name)='aiden' GROUP BY pid ORDER BY q DESC").toArray()) if(await ownerOk(r.pid)){ owner=r.pid; break; } }catch(e){}
+        for(const [p,n] of M){ out.names.push(n);
+          try{ this.sql.exec('DELETE FROM gsh WHERE pid=?',p); }catch(e){}
+          if(owner){ try{ for(const r of this.sql.exec('SELECT sym,qty FROM mkh WHERE pid=? AND qty>0',p).toArray()){
+              const cur=this.sql.exec('SELECT qty FROM mkh WHERE pid=? AND sym=?',owner,r.sym).toArray()[0];
+              if(cur) this.sql.exec('UPDATE mkh SET qty=MIN(500,qty+?) WHERE pid=? AND sym=?',r.qty,owner,r.sym); else this.sql.exec("INSERT INTO mkh(pid,name,sym,qty,cost,dday) VALUES(?,'aiden',?,?,0,'')",owner,r.sym,r.qty);
+              this.sql.exec('DELETE FROM mkh WHERE pid=? AND sym=?',p,r.sym); this.sql.exec('DELETE FROM mko WHERE sym=?',r.sym); out.teams.push(r.sym); } }catch(e){ out.err=String(e).slice(0,120); } }
+          this.queue(p,'coinfix',{}); }
+        if(owner) try{ this.sql.exec("DELETE FROM mkc WHERE pid=? AND why LIKE '%gg bought out%'",owner); }catch(e){}
+        const main=[...M.entries()].find(([p,n])=>/maxb/i.test(n.replace(/\s/g,'')))||[...M.entries()][0];
+        if(main) this.queue(main[0],'gift',{what:'coins',n:100000,note:'A present from the owner 🎁'});
+        await this.s.put('fixMax2',{ts:Date.now(),people:M.size,names:out.names,teams:out.teams,ownerFound:!!owner,gift:main?main[1]:null,err:out.err||null}); } }
+    if(url.pathname==='/gs/fixinfo') return J((await this.s.get('fixMax2'))||{});
     /* Rival Stocks: always open. Prices follow how many people play each game (last day and last 2 weeks), drift up and down on their own, and rise when players buy */
     if(url.pathname.startsWith('/gs/')){ const now=Date.now(), H=Math.floor(now/3600000);
       if(!this.gsOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS gsh(pid TEXT, name TEXT, sym TEXT, qty INTEGER, cost INTEGER, PRIMARY KEY(pid,sym))'); this.sql.exec('CREATE TABLE IF NOT EXISTS gsp(sym TEXT, h INTEGER, price INTEGER, PRIMARY KEY(sym,h))'); this.gsOk=1; }
