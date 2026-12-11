@@ -7,7 +7,7 @@
   const J=(k,d)=>{ try{ return JSON.parse(ls.get(k)||'null')||d; }catch(e){ return d; } };
   const isOwner=()=>{ if(ls.get('rrOwner')==='1'||/\bowner\b/.test(String(ls.get('rrMyTag')||'').toLowerCase())) return true; try{ return sessionStorage.getItem('rrRole')==='full'; }catch(e){ return false; } };
   const PAGE=(location.pathname.split('/').pop()||'').replace(/\.html$/,'')||'index';
-  const NOGAME=['','index','clips','rivalclips','tv','sports','gameday','market','avatar','league','cards','esports','studio','code','rivalpc','updates','rivalworld','pranks','live','marketday','sportsbook','exchange','stocks','crypto','cardmarket','fantasy','vault','remix','runway','about','hq-src','sports-arcade','launch','admin','hub','download']; if(/^hq/.test(PAGE)) NOGAME.push(PAGE);
+  const NOGAME=['','index','clips','rivalclips','tv','sports','gameday','market','avatar','league','cards','esports','studio','code','rivalpc','updates','rivalworld','pranks','live','marketday','sportsbook','exchange','stocks','crypto','cardmarket','fantasy','vault','bank','clans','trade','crates','trophy','pass','remix','runway','about','hq-src','sports-arcade','launch','admin','hub','download']; if(/^hq/.test(PAGE)) NOGAME.push(PAGE);
   const today=()=>new Date().toDateString();
   let bal=Math.max(0,+ls.get('rrCoins')||0); const inv=J('rrInv',{}), eq=J('rrEquip',{});
   let D=J('rrCoinDay',{}); if(D.d!==today()) D={d:today(),earned:0,play:0,res:0};
@@ -206,6 +206,8 @@
       const st=J('rrCoinStreak',{n:pd.n}), n=pd.n, day=((n-1)%7)+1, CAL=[50,75,100,150,200,300,0], mile=STREAKMILE[n];
       streakPop(st,day,pd.saved,mile); if(mile){ inv.crateLegend=(inv.crateLegend||0)+mile[1]; save(); add(mile[0],`🔥 ${n}-day streak milestone!`,true,true); }
       if(day===7){ inv.crateEpic=(inv.crateEpic||0)+1; save(); toast('📅 Day 7! A free EPIC crate — open it in the shop','#c084fc'); add(150,'day 7 login',true,true); } else add(CAL[day-1],`login day ${day}/7 · ${n} day streak 🔥`,false,true); },2600); }
+  /* season pass XP: resets every month */
+  function passXP(n){ try{ const d=new Date(), m=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); let p=JSON.parse(localStorage.getItem('rrPass')||'null'); if(!p||p.s!==m) p={s:m,xp:0,claimed:[]}; const before=Math.floor(p.xp/300); p.xp+=n; localStorage.setItem('rrPass',JSON.stringify(p)); const t=Math.floor(p.xp/300); if(t>before&&t<=30) toast(`🎫 Season Pass tier ${t} unlocked! Claim it on the Season Pass page.`); }catch(e){} }
   /* active playtime: 50 coins every 30 seconds you're really playing (100 a minute). Idle / AFK players get nothing:
      there must have been a key press, click, touch, mouse move or controller input in the last 30 seconds. */
   let topWin=true; try{ topWin=window.top===window.self; }catch(e){ topWin=false; }
@@ -215,10 +217,10 @@
     setInterval(()=>{ for(const f of document.querySelectorAll('iframe')){ try{ const w=f.contentWindow; if(w&&!w.__rrAp){ w.__rrAp=1; for(const ev of EVS) w.addEventListener(ev,mark,{passive:true,capture:true}); } }catch(e){} } },3000);
     setInterval(()=>{ try{ const g=navigator.getGamepads&&navigator.getGamepads(); for(const p of g||[]) if(p&&(p.buttons.some(b=>b.pressed)||p.axes.some(a=>Math.abs(a)>.3))) mark(); }catch(e){} },1000);
     let mins=0; setInterval(()=>{ if(document.hidden||!document.hasFocus()) return; if(Date.now()-lastIn>30000) return; if(D.d!==today()) D={d:today(),earned:0,play:0,res:0};
-      const got=add(50,'Active play',true,true); if(firstPay&&got){ firstPay=false; toast(`⏱️ +${got} 🪙 for playing — you earn coins every 30 seconds while you play!`); }
+      let ev2=false; try{ ev2=!!JSON.parse(localStorage.getItem('rrSiteEvents')||'{}').coin2x; }catch(e){} const got=add(ev2?100:50,ev2?'Active play (Double Coins event)':'Active play',true,true); passXP(10); if(firstPay&&got){ firstPay=false; toast(`⏱️ +${got} 🪙 for playing — you earn coins every 30 seconds while you play!`); }
       if(++mins%2===0){ track('mins',1); gcTrack('mins',1); } },30000); }
   if(!NOGAME.includes(PAGE)&&D.pages&&!D.pages.includes(PAGE)){ D.pages.push(PAGE); setTimeout(()=>track('pages',1),3000); }
-  const lastRes={}; addEventListener('rr-result',()=>{ const now=Date.now(); if(lastRes[PAGE]&&now-lastRes[PAGE]<45000) return; lastRes[PAGE]=now; cwAdd(10); if(D.res>=900) return; D.res+=25; add(25,'game finished'); track('games',1); gcTrack('games',1); });
+  const lastRes={}; addEventListener('rr-result',()=>{ const now=Date.now(); if(lastRes[PAGE]&&now-lastRes[PAGE]<45000) return; lastRes[PAGE]=now; passXP(20); cwAdd(10); if(D.res>=900) return; D.res+=25; add(25,'game finished'); track('games',1); gcTrack('games',1); });
   /* ---- the Lucky Wheel: one free spin a day, more for 100 coins ---- */
   const WHEEL=[{t:'25 🪙',c:25,w:24,col:'#334155'},{t:'50 🪙',c:50,w:20,col:'#1d4ed8'},{t:'100 🪙',c:100,w:16,col:'#15803d'},{t:'⚡ ×2 30 min',x2:1,w:10,col:'#7c3aed'},{t:'200 🪙',c:200,w:10,col:'#b45309'},{t:'🎁 Mystery',mys:1,w:10,col:'#db2777'},{t:'500 🪙',c:500,w:6,col:'#dc2626'},{t:'💎 2,500 🪙',c:2500,w:1.5,col:'#0891b2'}];
   let spinning=false, wheelRot=0, wheelMsg='';

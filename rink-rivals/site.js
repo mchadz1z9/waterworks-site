@@ -48,7 +48,7 @@
   }
 
   /* a slim dismissible banner across the top of every page, set from /admin */
-  const SITEPAGES=['index','clips','rivalclips','tv','sports','gameday','market','avatar','league','esports','studio','code','rivalpc','updates','rivalworld','pranks','live','marketday','sportsbook','exchange','stocks','remix','runway','more','free-games','messages','sports-arcade','admin','today','worlds','call','chat','download','crypto','cardmarket','fantasy','vault'];
+  const SITEPAGES=['index','clips','rivalclips','tv','sports','gameday','market','avatar','league','esports','studio','code','rivalpc','updates','rivalworld','pranks','live','marketday','sportsbook','exchange','stocks','remix','runway','more','free-games','messages','sports-arcade','admin','today','worlds','call','chat','download','crypto','cardmarket','fantasy','vault','bank','clans','trade','crates','trophy','pass'];
   /* on site pages (not games) push the page down so the announcement bar doesn't cover the top of it */
   const padBanner=on=>{ try{ if(PAGE&&!SITEPAGES.includes(PAGE)) return; const b=document.getElementById('rrBanner'); document.body.style.paddingTop=on&&b?b.offsetHeight+'px':''; }catch(e){} };
   function showBanner(s){ if(PAGE==='admin') return; const ex=document.getElementById('rrBanner'); if(ex) ex.remove();
@@ -111,7 +111,11 @@
   /* ---------- admin controls that reach every page ---------- */
   const admDev=()=>!!ls.get('rrAdmUrl');
   function cover2(id,html){ let o=document.getElementById(id); if(!html){ if(o) o.remove(); return; } if(!document.body) return void addEventListener('DOMContentLoaded',()=>cover2(id,html)); if(!o){ o=document.createElement('div'); o.id=id; o.style.cssText='position:fixed;inset:0;z-index:'+(id==='rrBan'?2147483640:2147483600)+';display:flex;align-items:center;justify-content:center;padding:20px;background:#05080f;color:#f8fafc;font:600 18px system-ui,sans-serif;text-align:center'; document.body.appendChild(o); } o.innerHTML=html; }
-  function gate(set){ set=set||{}; try{ ls.set('rrSiteGate',JSON.stringify({maint:set.maint,maintMsg:set.maintMsg,off:set.off,hidden:set.hidden,events:set.events})); ls.set('rrSiteEvents',JSON.stringify(set.events||{})); }catch(e){}
+  /* world events (weekly ones + admin ones): a small pill at the bottom left of site pages */
+  function evPill(names){ if(!document.body) return void addEventListener('DOMContentLoaded',()=>evPill(names)); let p=document.getElementById('rrEvPill'); if(!names.length||(PAGE&&!SITEPAGES.includes(PAGE))){ if(p) p.remove(); return; }
+    if(!p){ p=document.createElement('div'); p.id='rrEvPill'; p.style.cssText='position:fixed;left:10px;bottom:10px;z-index:2147482000;background:linear-gradient(90deg,#7c3aed,#db2777);color:#fff;font:800 12px system-ui,sans-serif;padding:6px 11px;border-radius:999px;box-shadow:0 4px 14px #0007;max-width:70vw;cursor:pointer'; p.onclick=()=>popup('🌍 World events right now',names.join('\n')); document.body.appendChild(p); }
+    p.textContent='🌍 '+(names.length>1?names.length+' world events live!':names[0]); }
+  function gate(set){ set=set||{}; try{ ls.set('rrSiteGate',JSON.stringify({maint:set.maint,maintMsg:set.maintMsg,off:set.off,hidden:set.hidden,events:set.events,wev:set.wev,wevN:set.wevN})); ls.set('rrSiteEvents',JSON.stringify(Object.assign({},set.events||{},set.wev||{}))); }catch(e){} evPill(set.wevN||[]);
     if(PAGE==='admin') return; const adm=admDev();
     cover2('rrMaint',set.maint&&!adm?`<div><div style="font-size:64px">🛠️</div><h2 style="margin:8px 0">Arcade Rivals is down for maintenance</h2><p style="color:#cbd5e1;max-width:520px">${esc(set.maintMsg||'We\'re making some changes. Check back soon!')}</p></div>`:'');
     const off=(set.off||[]).includes(PAGE); cover2('rrOff',off&&!adm?`<div><div style="font-size:64px">⛔</div><h2 style="margin:8px 0">This game is switched off for now</h2><p style="color:#cbd5e1">An admin has turned it off for a while. Try another game!</p><a href="./" style="display:inline-block;margin-top:10px;background:#fbbf24;color:#0a0d18;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:800">🏠 Home</a></div>`:'');
@@ -160,6 +164,8 @@
       if(c.kind==='heal'){ city({heal:true}); popup('❤️ Healed','An admin healed you to full health in Rival City.'); }
       if(c.kind==='wanted'){ city({wanted:+d.n||0}); popup('🚨 Wanted level',`An admin set your Rival City wanted level to ${+d.n||0} star${+d.n===1?'':'s'}.`); }
       if(c.kind==='pay'){ const n=Math.max(0,Math.floor(+d.n||0)); if(n&&window.RRCOIN&&RRCOIN.tradeGive) RRCOIN.tradeGive([],n); popup('🪙 +'+n.toLocaleString()+' coins',String(d.why||'')); }
+      if(c.kind==='note') popup(d.title||'📨 News',String(d.text||''));
+      if(c.kind==='cards'){ try{ const own=JSON.parse(localStorage.getItem('pk_own')||'{}')||{}; for(const id of (Array.isArray(d.ids)?d.ids:[])){ const k=String(id); own[k]=(own[k]||0)+1; } localStorage.setItem('pk_own',JSON.stringify(own)); }catch(e){} const n=Math.max(0,Math.floor(+d.n||0)); if(n&&window.RRCOIN&&RRCOIN.tradeGive) RRCOIN.tradeGive([],n); popup('🤝 Trade',String(d.why||'')+((d.ids&&d.ids.length)||n?'\n'+[(d.ids&&d.ids.length)?d.ids.length+' card'+(d.ids.length>1?'s':''):'',n?n.toLocaleString()+' coins':''].filter(Boolean).join(' + ')+' added':'')); }
       if(c.kind==='card'){ try{ const own=JSON.parse(localStorage.getItem('pk_own')||'{}')||{}, id=String(d.id||''); if(id){ own[id]=(own[id]||0)+1; localStorage.setItem('pk_own',JSON.stringify(own)); } }catch(e){} popup('🎴 Card',String(d.why||'A card was added to your Pack Rip collection')); }
       if(c.kind==='gift'){ const n=+d.n||0; if(d.what==='str'&&window.RRSTR){ RRSTR.give?RRSTR.give(n):RRSTR.add(n); popup('🎁 Gift from the admin',`+${n} strength${d.note?'\n'+d.note:''}`); }
         if(d.what==='coins'){ let done=false; try{ if(window.RRCOIN&&RRCOIN.gift){ RRCOIN.gift(n,'Gift from the owner'+(d.note?': '+d.note:'')); done=true; } }catch(e){} if(!done){ ls.set('rrCoins',String(Math.max(0,+ls.get('rrCoins')||0)+n)); } popup('🎁 Gift from the admin',`+${n.toLocaleString()} 🪙 Rival coins${d.note?'\n'+d.note:''}`); }
