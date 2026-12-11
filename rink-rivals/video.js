@@ -159,7 +159,7 @@
   function serveWatch(c,label){ let s; try{ s=captureGame(); }catch(e){ try{ c.close(); }catch(x){} return; } if(!s){ try{ c.close(); }catch(x){} return; }
     watchers++; showWatchChip(label); try{ c.answer(s); }catch(e){} c.on('close',()=>{ watchers=Math.max(0,watchers-1); stopCaptureIfIdle(); }); c.on('error',()=>{ watchers=Math.max(0,watchers-1); stopCaptureIfIdle(); }); }
   async function handleWatch(c,md){ const a=acct(); if(!a){ try{ c.close(); }catch(e){} return; }
-    if(md.watch==='admin'){ const r=await api('watchChk',{token:a.token}); if(!r||!r.ok){ try{ c.close(); }catch(e){} return; } serveWatch(c,(md.by||'An admin')+' is watching'); return; }
+    if(md.watch==='admin'){ const r=await api('watchChk',{token:a.token}); if(!r||!r.ok){ try{ c.close(); }catch(e){} return; } serveWatch(c,'An admin is watching you'); return; }
     /* a player wants to spectate — ask first */
     css(); const el=document.createElement('div'); el.id='rrRing'; el.style.top='90px'; const from=String(md.from||'Someone').slice(0,20);
     el.innerHTML=`<div style="font-size:30px">👁️</div><b style="font-size:17px">${esc(from)}</b> wants to watch your game<div class="row"><button class="b go" data-w="yes">Allow</button><button class="b red" data-w="no">No</button></div>`;
@@ -178,5 +178,48 @@
   /* start listening a few seconds after the page loads, so games load first */
   if(!ADMIN) setTimeout(()=>{ if(!document.hidden) listen(); else addEventListener('visibilitychange',function v(){ if(!document.hidden){ removeEventListener('visibilitychange',v); listen(); } }); },2500);
   if(/[?&]test\b/.test(location.search)) window.__rrCap=()=>captureGame();
-  window.RRVIDEO={ open, callUser, end, listen, invite, watch, get state(){ return state; }, get line(){ return mePeer?{id:mePeer.id,mine:!!mePeer.__mine,open:mePeer.open,disc:mePeer.disconnected,dead:mePeer.destroyed}:null; } };
+  /* ===== admin spectate of ANY page (home, stocks, messages, menus, games) =====
+     HQ asks the server, the server tells this player (through the normal heartbeat) which watcher to connect to.
+     This page then sends a live copy of itself every 1.5 s, plus a video of the game screen when there is one.
+     The player always sees "An admin is watching you" while it runs. It follows them from page to page. */
+  let wm=null, wmLeaving=false; const WMK='rrWatchMe'; addEventListener('pagehide',()=>{ wmLeaving=true; });
+  function wmSnap(full){ const doc=document.documentElement, base={w:innerWidth,h:innerHeight,sx:Math.round(scrollX),sy:Math.round(scrollY),url:location.pathname.replace(/^.*\//,'')+location.search,title:document.title,page:PAGE||'home',vis:document.visibilityState,ts:Date.now()};
+    let cl; try{ cl=doc.cloneNode(true); }catch(e){ return base; }
+    const oc=[...doc.querySelectorAll('canvas')], cc=[...cl.querySelectorAll('canvas')];
+    cc.forEach((c,i)=>{ const o=oc[i], img=document.createElement('img'); img.setAttribute('style',(o&&o.getAttribute('style')||'')+';object-fit:fill'); img.className=o&&o.className||''; let src='';
+      try{ const r=o.getBoundingClientRect(); img.setAttribute('width',Math.round(r.width)); img.setAttribute('height',Math.round(r.height)); if(r.width>16&&r.height>16&&r.bottom>0&&r.top<innerHeight){ const sc=Math.min(1,420/Math.max(1,o.width)), t=document.createElement('canvas'); t.width=Math.max(1,Math.round(o.width*sc)); t.height=Math.max(1,Math.round(o.height*sc)); const x=t.getContext('2d'); x.drawImage(o,0,0,t.width,t.height);
+          const px=x.getImageData(t.width>>1,t.height>>1,1,1).data, px2=x.getImageData(t.width>>2,t.height>>2,1,1).data; if(px[3]||px2[3]) src=t.toDataURL('image/jpeg',.5); } }catch(e){}
+      if(src) img.setAttribute('src',src); else img.setAttribute('alt',''); c.replaceWith(img); });
+    cl.querySelectorAll('script,noscript,#rrWatchChip,link[rel=preload],link[rel=modulepreload]').forEach(e=>e.remove());
+    /* big drawings far off-screen are left out (keeps the copy small); an empty box of the same size holds their place */
+    const os=[...doc.querySelectorAll('svg')], cs=[...cl.querySelectorAll('svg')]; if(os.length===cs.length) cs.forEach((c,i)=>{ const o=os[i]; if(o.parentNode&&o.parentNode.closest&&o.parentNode.closest('svg')) return; let r; try{ r=o.getBoundingClientRect(); }catch(e){ return; } if(r.bottom<-300||r.top>innerHeight+300||r.right<-300||r.left>innerWidth+300||r.width===0){ const ph=document.createElement('i'); ph.setAttribute('style',`display:inline-block;width:${Math.round(r.width)}px;height:${Math.round(r.height)}px`); c.replaceWith(ph); } });
+    cl.querySelectorAll('iframe,video').forEach(e=>{ const d=document.createElement('div'); d.setAttribute('style',(e.getAttribute('style')||'')+';background:#111827;color:#94a3b8;display:flex;align-items:center;justify-content:center;font:700 14px system-ui'); d.className=e.className; d.textContent=e.tagName==='IFRAME'?'📺 embedded game / page':'🎬 video'; e.replaceWith(d); });
+    const oi=[...doc.querySelectorAll('input,textarea,select')], ci=[...cl.querySelectorAll('input,textarea,select')];
+    ci.forEach((c,i)=>{ const o=oi[i]; if(!o) return; try{ if(o.type==='password') c.setAttribute('value','••••'); else if(o.tagName==='TEXTAREA') c.textContent=o.value; else if(o.tagName==='SELECT'){ const op=c.options[o.selectedIndex]; if(op) op.setAttribute('selected',''); } else if(o.type==='checkbox'||o.type==='radio'){ if(o.checked) c.setAttribute('checked',''); else c.removeAttribute('checked'); } else c.setAttribute('value',o.value); }catch(e){} });
+    cl.querySelectorAll('[src],[href]').forEach(e=>{ for(const at of ['src','href']){ const v=e.getAttribute(at); if(v&&!/^(data:|blob:|#|javascript:|mailto:)/i.test(v)){ try{ e.setAttribute(at,new URL(v,location.href).href); }catch(x){} } } });
+    let h=''; try{ h='<!doctype html>'+cl.outerHTML.replace(/url\((['"]?)(?!data:|https?:|blob:|#)([^'")]+)\1\)/g,(m,q,u)=>{ try{ return 'url('+q+new URL(u,location.href).href+q+')'; }catch(e){ return m; } }); }catch(e){}
+    if(h.length>4e6) h=h.replace(/src="data:image\/jpeg[^"]*"/g,'');
+    return {...base,html:h}; }
+  function wmHash(t){ let a=0; const n=t.length, st=Math.max(1,Math.floor(n/4000)); for(let i=0;i<n;i+=st) a=(a*31+t.charCodeAt(i))|0; return n+':'+a; }
+  function wmGame(){ return [...document.querySelectorAll('canvas')].some(c=>{ const r=c.getBoundingClientRect(); return r.width>=240&&r.height>=160&&getComputedStyle(c).display!=='none'; }); }
+  function wmSend(){ const W=wm; if(!W||!W.c||!W.c.open) return; let s; try{ s=wmSnap(); }catch(e){ return; } const hh=s.html?wmHash(s.html):''; if(hh&&((hh===W.lh&&Date.now()-W.lf<15000)||(s.html.length>300000&&Date.now()-W.lf<3000))){ delete s.html; } else { W.lh=hh; W.lf=Date.now(); } s.game=!!W.call; try{ W.c.send(s); }catch(e){} }
+  function wmVid(){ const W=wm; if(!W||W.call||!W.p||!wmGame()) return; let st; try{ st=captureGame(); }catch(e){ return; } if(!st) return; watchers++; let c; try{ c=W.p.call(W.peerId,st,{metadata:{wm:1}}); }catch(e){ c=null; } if(!c){ watchers=Math.max(0,watchers-1); return; } W.call=c;
+    const done=()=>{ if(W.call===c){ W.call=null; watchers=Math.max(0,watchers-1); stopCaptureIfIdle(); } }; c.on('close',done); c.on('error',done); }
+  function watchStop(keep){ const W=wm; wm=null; if(!keep&&!wmLeaving){ try{ sessionStorage.removeItem(WMK); }catch(e){} } if(W){ clearInterval(W.t); clearInterval(W.t2); try{ W.call&&W.call.close(); }catch(e){} try{ W.c&&W.c.close(); }catch(e){} try{ W.p&&W.p.destroy(); }catch(e){} }
+    if(watchers<=0&&watchChip){ watchChip.remove(); watchChip=null; } }
+  async function watchMe(d){ if(ADMIN) return; d=d||{}; const peerId=String(d.peer||''), exp=+d.exp||0; if(!/^arcrivw-[a-z0-9-]+$/i.test(peerId)||exp<Date.now()) return;
+    try{ sessionStorage.setItem(WMK,JSON.stringify({peer:peerId,exp})); }catch(e){}
+    if(wm&&wm.peerId===peerId) return; watchStop(true); const W=wm={peerId,tries:0};
+    showWatchChip('An admin is watching you');
+    try{ await loadPeer(); }catch(e){ return; } if(wm!==W) return;
+    const go=()=>{ if(wm!==W) return; const p=W.p=NP(); 
+      p.on('open',()=>{ if(wm!==W) return; const c=W.c=p.connect(peerId,{reliable:true});
+        c.on('open',()=>{ W.tries=0; wmSend(); clearInterval(W.t); W.t=setInterval(wmSend,1500); clearInterval(W.t2); W.t2=setInterval(wmVid,4000); wmVid(); });
+        c.on('data',m=>{ if(m&&m.stop) watchStop(); });
+        c.on('close',()=>{ if(wm===W) watchStop(); }); });
+      p.on('error',e=>{ if(wm!==W) return; if(e&&e.type==='peer-unavailable'){ watchStop(); return; } if(W.tries++<4){ try{ p.destroy(); }catch(x){} setTimeout(go,3000); } }); };
+    go(); }
+  /* keep being watched after moving to another page */
+  setTimeout(()=>{ try{ const o=JSON.parse(sessionStorage.getItem(WMK)||'null'); if(o&&o.exp>Date.now()) watchMe(o); else sessionStorage.removeItem(WMK); }catch(e){} },400);
+  window.RRVIDEO={ watchMe, watchStop, open, callUser, end, listen, invite, watch, get state(){ return state; }, get line(){ return mePeer?{id:mePeer.id,mine:!!mePeer.__mine,open:mePeer.open,disc:mePeer.disconnected,dead:mePeer.destroyed}:null; } };
 })();

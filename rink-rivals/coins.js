@@ -206,7 +206,17 @@
       const st=J('rrCoinStreak',{n:pd.n}), n=pd.n, day=((n-1)%7)+1, CAL=[50,75,100,150,200,300,0], mile=STREAKMILE[n];
       streakPop(st,day,pd.saved,mile); if(mile){ inv.crateLegend=(inv.crateLegend||0)+mile[1]; save(); add(mile[0],`🔥 ${n}-day streak milestone!`,true,true); }
       if(day===7){ inv.crateEpic=(inv.crateEpic||0)+1; save(); toast('📅 Day 7! A free EPIC crate — open it in the shop','#c084fc'); add(150,'day 7 login',true,true); } else add(CAL[day-1],`login day ${day}/7 · ${n} day streak 🔥`,false,true); },2600); }
-  if(!NOGAME.includes(PAGE)) setInterval(()=>{ if(document.hidden) return; if(D.d!==today()) D={d:today(),earned:0,play:0,res:0}; if(D.play>=240) return; D.play+=4; add(4,'for playing',true); track('mins',1); gcTrack('mins',1); },60000);
+  /* active playtime: 50 coins every 30 seconds you're really playing (100 a minute). Idle / AFK players get nothing:
+     there must have been a key press, click, touch, mouse move or controller input in the last 30 seconds. */
+  let topWin=true; try{ topWin=window.top===window.self; }catch(e){ topWin=false; }
+  if(!NOGAME.includes(PAGE)&&topWin){ let lastIn=0, firstPay=true; const mark=()=>{ lastIn=Date.now(); }, EVS=['keydown','pointerdown','pointermove','touchstart','wheel'];
+    for(const ev of EVS) addEventListener(ev,mark,{passive:true,capture:true});
+    /* games that run inside a frame on this page: listen there too */
+    setInterval(()=>{ for(const f of document.querySelectorAll('iframe')){ try{ const w=f.contentWindow; if(w&&!w.__rrAp){ w.__rrAp=1; for(const ev of EVS) w.addEventListener(ev,mark,{passive:true,capture:true}); } }catch(e){} } },3000);
+    setInterval(()=>{ try{ const g=navigator.getGamepads&&navigator.getGamepads(); for(const p of g||[]) if(p&&(p.buttons.some(b=>b.pressed)||p.axes.some(a=>Math.abs(a)>.3))) mark(); }catch(e){} },1000);
+    let mins=0; setInterval(()=>{ if(document.hidden||!document.hasFocus()) return; if(Date.now()-lastIn>30000) return; if(D.d!==today()) D={d:today(),earned:0,play:0,res:0};
+      const got=add(50,'Active play',true,true); if(firstPay&&got){ firstPay=false; toast(`⏱️ +${got} 🪙 for playing — you earn coins every 30 seconds while you play!`); }
+      if(++mins%2===0){ track('mins',1); gcTrack('mins',1); } },30000); }
   if(!NOGAME.includes(PAGE)&&D.pages&&!D.pages.includes(PAGE)){ D.pages.push(PAGE); setTimeout(()=>track('pages',1),3000); }
   const lastRes={}; addEventListener('rr-result',()=>{ const now=Date.now(); if(lastRes[PAGE]&&now-lastRes[PAGE]<45000) return; lastRes[PAGE]=now; cwAdd(10); if(D.res>=900) return; D.res+=25; add(25,'game finished'); track('games',1); gcTrack('games',1); });
   /* ---- the Lucky Wheel: one free spin a day, more for 100 coins ---- */
@@ -219,6 +229,9 @@
   /* ---- the Coin Bank: coins in the bank grow 10% a day (the bank holds up to 400,000) ---- */
   const BANK_CAP=400000, BANK_RATE=1.10;
   const BANK=J('rrCoinBank',{a:0,t:Date.now()});
+  /* economy reset (Dec 11, 2026): everyone's coins become 10,000 once, and new players start with 10,000. Items, gear and progress are kept. */
+  const ECON='2026-12-11';
+  if(ls.get('rrEcon')!==ECON){ if(!isOwner()){ const fresh=ls.get('rrCoins')==null; bal=10000; BANK.a=0; BANK.t=Date.now(); ls.set('rrCoinBank',JSON.stringify(BANK)); ls.set('rrCoins','10000'); logIt(0,fresh?'Welcome! You start with 10,000 coins':'Economy reset: everyone now has 10,000 coins'); if(!fresh) setTimeout(()=>{ try{ toast('🪙 Economy reset! Everyone now has 10,000 coins. Your items are safe.'); }catch(e){} },2500); } ls.set('rrEcon',ECON); }
   function bankTick(){ const days=(Date.now()-BANK.t)/864e5; if(days>0&&BANK.a>0&&BANK.a<BANK_CAP){ const before=BANK.a; BANK.a=Math.min(BANK_CAP,BANK.a*Math.pow(BANK_RATE,days)); const gain=BANK.a-before; if(gain>=1) logIt(gain,'Bank interest'); } BANK.t=Date.now(); ls.set('rrCoinBank',JSON.stringify(BANK)); }
   bankTick();
   function bankMove(v){ bankTick(); if(v==='in'){ const n=Math.min(Math.floor(bal),Math.max(0,BANK_CAP-Math.floor(BANK.a))); if(n<=0) return; bal-=n; BANK.a+=n; logIt(-n,'Deposited in the bank'); } else { const n=Math.floor(BANK.a); if(n<=0) return; BANK.a-=n; bal+=n; logIt(n,'Withdrew from the bank'); } ls.set('rrCoinBank',JSON.stringify(BANK)); save(); }
@@ -428,7 +441,7 @@
   function mount(){ banners(); setTimeout(gcRender,1500); if(/^hq/.test(PAGE)||window.RR_ADMIN||document.getElementById('rrCoin')) return; css(); pill=document.createElement('button'); pill.id='rrCoin'; pill.title='Arcade Coins — open the shop'; pill.onclick=()=>open(); document.body.appendChild(pill); render(); }
   if(document.readyState==='loading') addEventListener('DOMContentLoaded',mount); else mount();
   addEventListener('storage',e=>{ if(e.key==='rrCoins'){ bal=Math.max(0,+e.newValue||0); render(); } });
-  function rollback(since,cap){ since=+since||0; let k=0; for(const e of LOG){ if(!(e.t>=since)) continue; const n=+e.n||0; k++; if(/^Bank interest/.test(e.w)) BANK.a-=n; else if(/^Deposited in the bank/.test(e.w)){ bal-=n; BANK.a+=n; } else if(/^Withdrew from the bank/.test(e.w)){ bal-=n; BANK.a+=n; } else bal-=n; }
+  function rollback(since,cap){ if(ls.get('rrEcon')) return 0; /* the economy reset already replaced everyone's balance */ since=+since||0; let k=0; for(const e of LOG){ if(!(e.t>=since)) continue; const n=+e.n||0; k++; if(/^Bank interest/.test(e.w)) BANK.a-=n; else if(/^Deposited in the bank/.test(e.w)){ bal-=n; BANK.a+=n; } else if(/^Withdrew from the bank/.test(e.w)){ bal-=n; BANK.a+=n; } else bal-=n; }
     for(let i=LOG.length-1;i>=0;i--) if(LOG[i].t>=since) LOG.splice(i,1);
     bal=Math.max(0,Math.round(bal)); BANK.a=Math.max(0,BANK.a); if(cap>0){ bal=Math.min(bal,cap); BANK.a=Math.min(BANK.a,cap); } BANK.t=Date.now(); ls.set('rrCoinBank',JSON.stringify(BANK)); logIt(0,'Coins reset to before the market glitch'); save(); return k; }
   window.RRCOIN={ rollback:(s,c)=>rollback(s,c), setBal:(n,why)=>{ n=Math.max(0,Math.round(+n||0)); logIt(n-bal,why||'Set by the owner'); bal=n; save(); render&&render(); return n; }, gift:(n,why)=>{ n=Math.round(+n||0); if(n<=0) return 0; bal+=n; logIt(n,why||'Gift from the owner'); save(); render&&render(); return n; }, itemOf:k=>ITEMS.find(i=>i.k===k)||null, eqKey:sl=>{ const k=eq[sl]; return k&&has(k)?k:null; }, owns:k=>!!has(k), toggleItem:k=>buy(k),  pirate:why=>pirateStart(why), pirateLeft:()=>Math.max(0,pirateEnd()-Date.now()), tradeable:()=>ITEMS.filter(i=>!i.many&&!i.buy).map(i=>({k:i.k,ic:i.ic,n:i.n,rar:i.rar||0,own:!!inv[i.k]||isOwner()})), itemName:k=>{ const i=ITEMS.find(x=>x.k===k); return i?`${i.ic} ${i.n}`:k; },

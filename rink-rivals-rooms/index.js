@@ -1291,6 +1291,12 @@ export class Site {
         this.sql.exec("DELETE FROM mko"); }catch(e){ out.err=String(e).slice(0,160); }
       await this.s.put('fixRst1',{ts:Date.now(),...out}); } }
     if(url.pathname==='/gs/fixrst') return J((await this.s.get('fixRst1'))||{});
+    /* remove Isaac's (isaacgameboii) team-share records from the morning of Dec 11 (ET) */
+    if(!this.fixIsa1){ this.fixIsa1=1; if(!(await this.s.get('fixIsa1'))){ const out={news:0,held:0}; try{ const r=this.sql.exec("SELECT pid FROM pl WHERE lower(name)='isaacgameboii' ORDER BY last DESC").toArray(); const a=Date.parse('2026-12-11T05:00:00Z'), b=Date.parse('2026-12-11T17:00:00Z');
+        out.news=this.sql.exec("SELECT COUNT(*) c FROM mkn WHERE lower(txt) LIKE '%isaacgameboii%' AND ts>=? AND ts<?",a,b).toArray()[0].c; this.sql.exec("DELETE FROM mkn WHERE lower(txt) LIKE '%isaacgameboii%' AND ts>=? AND ts<?",a,b);
+        for(const x of r){ out.held+=this.sql.exec('SELECT COUNT(*) c FROM mkh WHERE pid=?',x.pid).toArray()[0].c; this.sql.exec('DELETE FROM mkh WHERE pid=?',x.pid); this.sql.exec('DELETE FROM mkc WHERE pid=? AND ts>=? AND ts<?',x.pid,a,b); } }catch(e){ out.err=String(e).slice(0,120); }
+      await this.s.put('fixIsa1',{ts:Date.now(),...out}); } }
+    if(url.pathname==='/gs/fixisa') return J((await this.s.get('fixIsa1'))||{});
     if(url.pathname==='/gs/fixown') { const f=(await this.s.get('fixOwn1'))||{}; return J({ts:f.ts,teams:f.teams,stocks:f.stocks,owners:(f.pids||[]).length,err:f.err||null}); }
     /* the owner made the game, so coins other players spend in the team market and game stocks are counted as his earnings */
     /* coin gifts between players: find someone by name and send them coins (the sender's device takes them away first) */
@@ -1420,13 +1426,14 @@ export class Site {
       if(!this.glOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS glitch(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, kind TEXT, page TEXT, msg TEXT, src TEXT, ua TEXT, pid TEXT, name TEXT)'); this.glOk=1; this.glRate=new Map(); }
       const pid=cleanPid(m.pid), now=Date.now(), k=pid||'anon'; const r=(this.glRate.get(k)||[]).filter(t=>now-t<600000); if(r.length>=20) return J({ok:false}); r.push(now); this.glRate.set(k,r); if(this.glRate.size>5000) this.glRate.clear();
       const cl=(v,n)=>String(v||'').replace(/[\u0000-\u001f<>]/g,' ').trim().slice(0,n);
-      this.sql.exec('INSERT INTO glitch(ts,kind,page,msg,src,ua,pid,name) VALUES(?,?,?,?,?,?,?,?)',now,m.kind==='user'?'user':'error',cl(m.page,40),cl(m.msg,400),cl(m.src,160),cl(m.ua,120),pid,cleanName(m.name));
+      this.sql.exec('INSERT INTO glitch(ts,kind,page,msg,src,ua,pid,name) VALUES(?,?,?,?,?,?,?,?)',now,m.kind==='user'?'user':'error',cl(m.page,40),cl(m.msg,m.kind==='user'?1000:400),cl(m.src,160),cl(m.ua,120),pid,cleanName(m.name));
       if(Math.random()<.05) this.sql.exec('DELETE FROM glitch WHERE id<(SELECT MAX(id)-5000 FROM glitch)'); return J({ok:true}); }
     if(url.pathname==='/popular'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS});
       const now=Date.now(); if(!this.popIx){ try{ this.sql.exec('CREATE INDEX IF NOT EXISTS visit_last ON visit(last)'); }catch(e){} this.popIx=1; } if(!this.popC||now-this.popC.t>600000){ const cnt={}; for(const r of this.sql.exec('SELECT games FROM visit WHERE last>?',now-14*86400000)) for(const g of String(r.games||'').split(',')){ if(g&&g!=='home'&&/^[a-z0-9-]{1,24}$/.test(g)) cnt[g]=(cnt[g]||0)+1; } this.popC={t:now,g:cnt}; }
       return new Response(JSON.stringify({ok:true,days:14,g:this.popC.g}),{headers:{...CORS,'content-type':'application/json','cache-control':'public, max-age=300'}}); }
     if(url.pathname==='/play'){ let m={}; try{ m=await req.json(); }catch(e){}
       const pid=cleanPid(m.pid), name=cleanName(m.name); if(pid.length<8) return J({err:'bad'},400);
+      if(m.leave){ this.sql.exec('UPDATE pl SET last=MIN(last,?) WHERE pid=?',Date.now()-70000,pid); return J({ok:true}); }   /* tab closed: show offline right away */
       const now0=Date.now(), iph=(await sha('rr-ip:'+(req.headers.get('cf-connecting-ip')||'?'))).slice(0,24), game=String(m.game||'').replace(/[^a-z0-9-]/g,'').slice(0,24);
       const fp=String(m.fp||'').replace(/[^a-z0-9]/gi,'').slice(0,24), set0=(await this.s.get('settings'))||{};
       const ex=this.sql.exec('SELECT last,name,beats FROM pl WHERE pid=?',pid).toArray()[0], gap=ex?now0-ex.last:0; let name2=name, forced=null;
@@ -1523,6 +1530,13 @@ export class Site {
       if(m.op==='usage'&&role==='full'){ const d=new Date(), t=d.toISOString().slice(0,10), y=new Date(d-864e5).toISOString().slice(0,10), mem=this.use&&this.use.d===t?this.use:null, sv=(await this.s.get('use:'+t))||{req:0,beat:0,wr:0}, live=k=>(sv[k]||0)+(mem?(mem[k]||0)-(mem['_'+k]||0):0);
         let on=0; for(const [,tt] of (this.live||new Map())) if(Date.now()-tt<100000) on++;
         return J({today:{req:live('req'),beat:live('beat'),wr:live('wr')},yesterday:(await this.s.get('use:'+y))||null,online:on,limits:{req:333000,wr:1000000,paid:true},resetIn:Math.round((Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()+1)-d)/60000)}); }
+      /* spectate: owner and moderators can watch any player's screen. The player is told to connect to the watcher and sees "An admin is watching you". */
+      if((full||role==='mod')&&(m.op==='watchList'||m.op==='watchReq'||m.op==='watchStop')){ const now=Date.now();
+        if(m.op==='watchList') return J({now,players:this.sql.exec('SELECT pid,name,game,last,dev,cc FROM pl WHERE last>? ORDER BY last DESC LIMIT 300',now-75000).toArray()});
+        const pid=cleanPid(m.pid); if(pid.length<8) return J({err:'bad'},400);
+        if(m.op==='watchStop'){ this.queue(pid,'watchstop',{}); return J({ok:true}); }
+        const peer=String(m.peer||'').replace(/[^a-z0-9-]/gi,'').slice(0,64); if(!/^arcrivw-/.test(peer)) return J({err:'bad'},400);
+        this.queue(pid,'watchme',{peer,exp:now+45*60000}); this.sql.exec('INSERT INTO slog(ts,op,detail) VALUES(?,?,?)',now,'watch',JSON.stringify({pid,role}).slice(0,200)); return J({ok:true}); }
       if(role==='arcade'){ const now=Date.now();
         if(m.op==='arcadePlayers') return J({players:this.sql.exec("SELECT pid,name,game,last,dev FROM pl WHERE game LIKE 'sa-%' AND last>? ORDER BY last DESC LIMIT 200",now-90000).toArray()});
         if(m.op==='pcmd'){ const kind=String(m.kind||''); if(!['msg','confetti','emoji','award','sagift'].includes(kind)) return J({err:'forbidden'},403);
@@ -1586,7 +1600,7 @@ export class Site {
       if(m.op==='players'){ const q=String(m.q||'').trim().toLowerCase(), now=Date.now(), sort={last:'last DESC',first:'first DESC',time:'secs DESC',name:'name COLLATE NOCASE'}[m.sort]||'last DESC', lim=Math.min(500,Math.max(10,+m.limit||200));
         const rows=q?this.sql.exec(`SELECT pid,name,first,last,beats,game,secs,iph,dev,aso FROM pl WHERE lower(name) LIKE ? OR pid=? ORDER BY ${sort} LIMIT ?`,'%'+q+'%',q,lim).toArray():this.sql.exec(`SELECT pid,name,first,last,beats,game,secs,iph,dev,aso FROM pl ORDER BY ${sort} LIMIT ?`,lim).toArray();
         const bans=new Set(this.sql.exec('SELECT k FROM sban WHERE until=0 OR until>?',now).toArray().map(r=>r.k));
-        const tot=this.sql.exec('SELECT COUNT(*) AS c FROM pl').toArray()[0].c, online=this.sql.exec('SELECT COUNT(*) AS c FROM pl WHERE last>?',now-150000).toArray()[0].c, today=this.sql.exec('SELECT COUNT(*) AS c FROM pl WHERE last>?',now-86400000).toArray()[0].c, newToday=this.sql.exec('SELECT COUNT(*) AS c FROM pl WHERE first>?',now-86400000).toArray()[0].c;
+        const tot=this.sql.exec('SELECT COUNT(*) AS c FROM pl').toArray()[0].c, online=this.sql.exec('SELECT COUNT(*) AS c FROM pl WHERE last>?',now-50000).toArray()[0].c, today=this.sql.exec('SELECT COUNT(*) AS c FROM pl WHERE last>?',now-86400000).toArray()[0].c, newToday=this.sql.exec('SELECT COUNT(*) AS c FROM pl WHERE first>?',now-86400000).toArray()[0].c;
         return J({total:tot,online,today,newToday,players:rows.map(r=>({pid:r.pid,dev:r.dev||'',name:r.name,first:r.first,last:r.last,beats:r.beats,game:r.game,mins:Math.round(r.secs/60),on:now-r.last<150000,banned:bans.has('p:'+r.pid)||bans.has('i:'+r.iph)||bans.has('n:'+String(r.name).toLowerCase()),same:r.iph?this.sql.exec('SELECT COUNT(*) AS c FROM pl WHERE iph=?',r.iph).toArray()[0].c:1}))}); }
       if(m.op==='pcmd'){ const kind=String(m.kind||''); if(!['msg','gift','kick','reload','rename','goto','setcash','givecar','givegun','resetcity','setstr','setcoins','coinfix','freeze','flip','confetti','shake','invert','mirror','rainbow','spin','blur','comic','tiny','disco','upside','airhorn','say','emoji','heal','wanted','ask','award','jumpcash','sagift','sfx','sticker','fireworks','weather','toast','banner','quiz','vibe','bg','spotlight','go321','typewriter','magic8','dice','coinflip','wheel','cheer','party','calm','marquee','burst','rainbowtext','drunk','zoom','jelly','oldtv','tilt','neon','bigcursor','crack','bugs','duck','fart','runaway','gravity','fakeupdate','lottery','balloons','clown','scramble','flashlight','ghost','bounce','sneeze'].includes(kind)) return J({err:'bad'},400); const data={};
         if(kind==='goto'){ data.page=String(m.page||'').replace(/[^a-z0-9-]/g,'').slice(0,24); const q=String(m.q||'').replace(/[^a-zA-Z0-9=&_-]/g,'').slice(0,60); if(q) data.q=q; } if(kind==='setcash') data.n=Math.max(0,Math.min(1e9,Math.round(+m.n||0))); if(kind==='givecar') data.model=String(m.model||'').replace(/[^a-z0-9]/g,'').slice(0,16); if(kind==='givegun') data.gun=String(m.gun||'').replace(/[^a-z]/g,'').slice(0,12); if(kind==='setstr') data.n=Math.max(0,Math.min(100,Math.round(+m.n||0))); if(kind==='setcoins') data.n=Math.max(0,Math.min(1e6,Math.round(+m.n||0))); if(['freeze','flip','shake','invert','mirror','rainbow','spin','blur','comic','tiny','disco','upside','emoji','drunk','zoom','jelly','oldtv','tilt','neon','bigcursor','crack','bugs','duck','fart','runaway','gravity','fakeupdate','lottery','balloons','clown','scramble','flashlight','ghost','bounce','sneeze'].includes(kind)) data.secs=Math.max(3,Math.min(120,Math.round(+m.secs||10))); if(kind==='freeze') data.text=String(m.text||'').slice(0,120);

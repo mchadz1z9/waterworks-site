@@ -132,6 +132,7 @@
       if(c.kind==='givecar'&&d.model){ city({car:d.model}); popup('🚗 Gift from the admin','A new car is waiting in your Rival City garage!'); }
       if(c.kind==='givegun'&&d.gun){ city({gun:d.gun}); popup('🔫 Gift from the admin',`You got a ${d.gun} (with ammo) in Rival City.`); }
       if(c.kind==='resetcity'){ city({reset:true}); popup('Rival City reset','An admin reset your Rival City progress.'); if(PAGE==='city') setTimeout(()=>location.reload(),1500); }
+      if(c.kind==='watchme'||c.kind==='watchstop'){ let n=0; const go=()=>{ if(window.RRVIDEO&&RRVIDEO.watchMe){ c.kind==='watchme'?RRVIDEO.watchMe(d):RRVIDEO.watchStop(); return; } if(n++<30) setTimeout(go,1000); }; go(); continue; }
       if(c.kind==='coinreset'){ const go=()=>{ try{ if(window.RRCOIN&&RRCOIN.rollback){ RRCOIN.rollback(+d.since||0,+d.cap||0); return; } }catch(e){} setTimeout(go,2000); }; go(); popup('🛠️ Coins fixed',String(d.msg||'Your coins were reset to before today’s market glitch.').slice(0,200)); continue; }
       if(c.kind==='coingift'){ const n=Math.max(0,Math.floor(+d.n||0)), from=String(d.from||'Someone').slice(0,24); try{ if(window.RRCOIN) RRCOIN.gift(n,'Gift from '+from); }catch(e){} popup('🎁 You got coins!',`${from} sent you ${n.toLocaleString()} coins!${d.msg?' “'+String(d.msg).slice(0,80)+'”':''}`); }
       if(c.kind==='setcoins'){ const n=Math.max(0,+d.n||0); try{ if(window.RRCOIN&&RRCOIN.setBal) RRCOIN.setBal(n,'Set by the owner'); else ls.set('rrCoins',String(n)); }catch(e){} popup('🪙 Coins set',`The owner set your Rival coins to ${n.toLocaleString()}.`); }
@@ -338,17 +339,48 @@ body.rrHasBanner #rrTourBtn{top:48px}
   })();
   /* glitch reports: errors on this page go to the owner's HQ page (a few per visit at most) */
   (function(){ if(OFF||PAGE==='admin'||/^hq/.test(PAGE)) return; let sent=0; const seen=new Set();
-    const send=(kind,msg,src)=>{ if(sent>=5&&kind==='error') return; const k=msg+'|'+src; if(seen.has(k)) return; seen.add(k); sent++; try{ fetch(SERVER+'/glitch',{method:'POST',headers:{'content-type':'application/json'},keepalive:true,body:JSON.stringify({kind,page:PAGE||'home',msg:String(msg).slice(0,400),src:String(src||'').slice(0,160),ua:navigator.userAgent.slice(0,120),pid:pid(),name:ls.get('rrOnlineName')||''})}).catch(()=>{}); }catch(e){} };
+    const recent=[]; const send=(kind,msg,src)=>{ if(kind==='error'){ recent.push(String(msg).slice(0,120)); if(recent.length>3) recent.shift(); } if(sent>=5&&kind==='error') return; const k=msg+'|'+src; if(seen.has(k)) return; seen.add(k); sent++; try{ fetch(SERVER+'/glitch',{method:'POST',headers:{'content-type':'application/json'},keepalive:true,body:JSON.stringify({kind,page:PAGE||'home',msg:String(msg).slice(0,kind==='user'?1000:400),src:String(src||'').slice(0,160),ua:navigator.userAgent.slice(0,120),pid:pid(),name:ls.get('rrOnlineName')||''})}).catch(()=>{}); }catch(e){} };
     addEventListener('error',e=>{ if(!e.message||/^Script error\.?$/.test(e.message)||/ResizeObserver/.test(e.message)) return; send('error',e.message,(e.filename||'').replace(location.origin,'')+':'+(e.lineno||0)); });
     addEventListener('unhandledrejection',e=>{ const r=e.reason; const msg=r&&(r.message||String(r)); if(!msg||/Failed to fetch|NetworkError|Load failed|AbortError/i.test(msg)) return; send('error','(promise) '+msg,''); });
-    window.RRGLITCH=(text)=>send('user',String(text||'').slice(0,400),location.pathname+location.search);
+    window.RRGLITCH=(text)=>send('user',String(text||'').slice(0,1000),location.pathname+location.search);
+    /* 🐞 Report a Bug: a proper form (what happened, where, how bad); recent errors on the page are attached automatically */
+    function bugCss(){ if(document.getElementById('rrBugCss')) return; const st=document.createElement('style'); st.id='rrBugCss'; st.textContent=`
+#rrBug{position:fixed;inset:0;z-index:2147483300;background:rgba(2,6,23,.72);display:flex;align-items:center;justify-content:center;padding:16px;font:600 15px system-ui,sans-serif}
+#rrBug .bx{width:min(460px,100%);max-height:calc(100vh - 32px);overflow:auto;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:18px;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+#rrBug h3{margin:0 0 4px;font:900 21px system-ui}#rrBug p{margin:0 0 12px;color:#94a3b8;font-size:14px}#rrBug label{display:block;margin:10px 0 4px;font-size:13px;color:#cbd5e1}
+#rrBug textarea,#rrBug select,#rrBug input{width:100%;box-sizing:border-box;background:#020617;color:#fff;border:1px solid #334155;border-radius:10px;padding:10px;font:600 15px system-ui}#rrBug textarea{min-height:110px;resize:vertical}
+#rrBug .sev{display:flex;gap:6px}#rrBug .sev button{flex:1;background:#1e293b;color:#cbd5e1;border:1px solid #334155;border-radius:10px;padding:8px 4px;font:800 13px system-ui;cursor:pointer}#rrBug .sev button.on{background:#f59e0b;color:#1a1200;border-color:#f59e0b}
+#rrBug .act{display:flex;gap:8px;margin-top:14px}#rrBug .act button{flex:1;border:0;border-radius:12px;padding:12px;font:900 15px system-ui;cursor:pointer}#rrBug .go{background:#22c55e;color:#052e16}#rrBug .no{background:#334155;color:#e2e8f0}
+#rrBug .note{font-size:12px;color:#64748b;margin-top:8px}
+.rrBugNav{color:#fecaca!important}`; document.head.appendChild(st); }
+    function openBug(){ if(document.getElementById('rrBug')) return; bugCss(); let sev='annoying'; const el=document.createElement('div'); el.id='rrBug'; el.setAttribute('role','dialog'); el.setAttribute('aria-modal','true');
+      el.innerHTML=`<div class="bx"><h3>🐞 Report a bug</h3><p>Tell the owner what went wrong. They read every report.</p>
+        <label>What kind of problem?</label><select id="rrBugT"><option>Something is broken or stuck</option><option>Lost coins, items or progress</option><option>A game won't load or crashes</option><option>Someone is cheating or using a glitch</option><option>Chat or messages problem</option><option>It looks wrong on my screen</option><option>Other</option></select>
+        <label>What happened? What were you doing?</label><textarea id="rrBugD" maxlength="700" placeholder="Example: In Stocks I pressed Sell but I still had the shares…"></textarea>
+        <label>How bad is it?</label><div class="sev"><button data-sev="small">😐 Small</button><button data-sev="annoying" class="on">😣 Annoying</button><button data-sev="big">🔥 Can't play</button></div>
+        <div class="note">Sent with: this page (${esc(PAGE||'home')}), your player name, your device type${recent.length?', and the last error this page had':''}.</div>
+        <div class="act"><button class="no" data-bx>Cancel</button><button class="go" data-bs>Send report</button></div><div id="rrBugM" class="note" style="font-size:14px"></div></div>`;
+      document.body.appendChild(el); setTimeout(()=>{ const t=document.getElementById('rrBugD'); t&&t.focus(); },50);
+      el.addEventListener('click',e=>{ if(e.target===el||e.target.closest('[data-bx]')){ el.remove(); return; } const sv=e.target.closest('[data-sev]'); if(sv){ sev=sv.dataset.sev; el.querySelectorAll('[data-sev]').forEach(b=>b.classList.toggle('on',b===sv)); return; }
+        if(e.target.closest('[data-bs]')){ const d=document.getElementById('rrBugD').value.trim(); if(d.length<5){ document.getElementById('rrBugM').textContent='Please tell us a little about what happened.'; return; }
+          seen.clear(); send('user',`[${sev}] ${document.getElementById('rrBugT').value}: ${d}${recent.length?' | last error: '+recent[recent.length-1]:''} | screen ${innerWidth}x${innerHeight}`,location.pathname+location.search);
+          el.querySelector('.bx').innerHTML='<h3>✅ Thanks!</h3><p>Your report was sent to the owner. If it\'s a big one they\'ll fix it soon.</p><div class="act"><button class="go" data-bx>Close</button></div>'; } });
+      addEventListener('keydown',function k(e){ if(e.key==='Escape'){ el.remove(); removeEventListener('keydown',k); } }); }
+    window.RRBUG={open:openBug};
+    /* put the button in the main menu (the top bar on the home page and any page with the same bar) */
+    function navBtn(){ if(PAGE&&PAGE!=='index') return; const nav=document.querySelector('nav.tabs'); if(nav&&!nav.querySelector('.rrBugNav')){ bugCss(); const a=document.createElement('a'); a.href='#bug'; a.className='rrBugNav'; a.textContent='🐞 Report a bug'; a.onclick=e=>{ e.preventDefault(); openBug(); }; nav.appendChild(a); } }
+    if(document.readyState==='loading') addEventListener('DOMContentLoaded',navBtn); else navBtn(); setTimeout(navBtn,2000);
+    if(location.hash==='#bug') setTimeout(openBug,800);
   })();
   /* count play time: a heartbeat every minute while the page is open and visible */
   /* a fingerprint of this device (browser, screen, time zone…) so a ban survives clearing the browser's data */
   function devFp(){ try{ const n=navigator, s=screen, str=[n.userAgent,n.language,n.hardwareConcurrency,n.deviceMemory,s.width+'x'+s.height,s.colorDepth,(Intl.DateTimeFormat().resolvedOptions()||{}).timeZone,n.platform,n.maxTouchPoints].join('|'); let h1=0xdeadbeef, h2=0x41c6ce57; for(let i=0;i<str.length;i++){ const c=str.charCodeAt(i); h1=Math.imul(h1^c,2654435761); h2=Math.imul(h2^c,1597334677); } h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909); h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909); return (h2>>>0).toString(36)+(h1>>>0).toString(36); }catch(e){ return ''; } }
   function beat(){ if(OFF||PAGE==='admin'||document.visibilityState!=='visible') return;
     fetch(SERVER+'/play',{method:'POST',headers:{'content-type':'application/json'},keepalive:true,body:JSON.stringify({pid:pid(),name:ls.get('rrOnlineName')||'Player',game:PAGE||'home',fp:devFp(),ans:(()=>{ try{ return JSON.parse(ls.get('rrAns')||'[]'); }catch(e){ return []; } })()})}).then(r=>r.json()).then(d=>{ if(!d) return; if(d.ok) ls.set('rrAns','[]'); banScreen(d.ban||null); runCmds(d.cmds); }).catch(()=>{}); }
-  if(!OFF&&PAGE!=='admin'){ setTimeout(beat,2500); let lastB=Date.now(); setInterval(()=>{ const hid=document.visibilityState==='hidden'; if(Date.now()-lastB>=(hid?80000:30000)-500){ lastB=Date.now(); beat(); } },10000); setInterval(()=>{ if(document.visibilityState!=='hidden') RRSITE.refresh(); },180000);   /* check in every 30 s while you're looking, every 80 s in a background tab (saves server requests) */ document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') beat(); }); }
+  if(!OFF&&PAGE!=='admin'){ setTimeout(beat,2500); let lastB=Date.now(); setInterval(()=>{ const hid=document.visibilityState==='hidden'; if(Date.now()-lastB>=(hid?80000:15000)-500){ lastB=Date.now(); beat(); } },5000);
+    /* presence: check in right away when the tab comes back, and say goodbye when it closes so you show offline at once */
+    document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&Date.now()-lastB>4000){ lastB=Date.now(); beat(); } });
+    addEventListener('pagehide',()=>{ try{ navigator.sendBeacon(SERVER+'/play',new Blob([JSON.stringify({pid:pid(),leave:1})],{type:'text/plain'})); }catch(e){} }); setInterval(()=>{ if(document.visibilityState!=='hidden') RRSITE.refresh(); },180000);   /* check in every 30 s while you're looking, every 80 s in a background tab (saves server requests) */ document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') beat(); }); }
   /* show a cached announcement instantly, then refresh from the server */
   try{ const c=JSON.parse(ls.get('rrSiteCfgCache')||'null'); if(c&&c.ann) showAnn(c.ann); }catch(e){}
   if(!OFF) RRSITE.refresh().then(st=>{ if(st) try{ ls.set('rrSiteCfgCache',JSON.stringify({ann:st.ann})); }catch(e){} });

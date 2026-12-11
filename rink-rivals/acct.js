@@ -12,12 +12,14 @@
   const DENY=new Set(['rrSrv','rrSw','rrGfx','rrAcct','rrOwner','rrOwnerStr','rrMyTag','rrAdmUrl','rrAdmG','rrPid','rrKicked','rrBanned','rrSiteGate','rrSiteCfgCache','rrServerOv','rrSiteEvents','rrSiteAt','rrMute','rrPin','rrParty','rrLast','rrStreakPend','rrMT']);
   const syncable=k=>!!k&&!DENY.has(k)&&/^(rr|rinkRivals|sa[A-Z]|pk1$)/.test(k);
   function collect(){ const o={}; try{ for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if(syncable(k)) o[k]=localStorage.getItem(k); } }catch(e){} return o; }
-  function applyData(data){ let o={}; try{ o=JSON.parse(data||'{}'); }catch(e){} for(const k in o) if(syncable(k)) ls.set(k,o[k]); }
+  /* saves made before the Dec 11 economy reset must not bring old coin balances back */
+  const preReset=o=>o&&o.rrEcon!=='2026-12-11'&&ls.get('rrOwner')!=='1', OLDK=new Set(['rrCoins','rrCoinBank']);
+  function applyData(data){ let o={}; try{ o=JSON.parse(data||'{}'); }catch(e){} const old=preReset(o); for(const k in o) if(syncable(k)&&!(old&&OLDK.has(k))) ls.set(k,o[k]); }
   /* logging in on a device that already has progress MERGES it with the account: bigger numbers win, lists and items are combined — nothing is lost */
   function mergeVal(a,b){ if(a==null) return b; if(b==null) return a; let x,y; try{ x=JSON.parse(a); y=JSON.parse(b); }catch(e){ return a.length>=b.length?a:b; } if(x&&y&&typeof x==='object'&&x._lww&&y._lww) return JSON.stringify(x._lww>=y._lww?x:y); return JSON.stringify(mergeObj(x,y)); }
   function mergeObj(x,y){ if(typeof x==='number'&&typeof y==='number') return Math.max(x,y); if(Array.isArray(x)&&Array.isArray(y)){ const seen=new Set(), out=[]; for(const v of x.concat(y)){ const k=JSON.stringify(v); if(seen.has(k)) continue; seen.add(k); out.push(v); } return out.slice(0,Math.max(x.length,y.length,Math.min(out.length,500))); }
     if(x&&y&&typeof x==='object'&&typeof y==='object'){ const o={...y}; for(const k in x) o[k]=k in y?mergeObj(x[k],y[k]):x[k]; return o; } if(typeof x==='boolean'&&typeof y==='boolean') return x||y; return x!=null?x:y; }
-  function mergeIn(remote){ let o={}; try{ o=JSON.parse(remote||'{}'); }catch(e){} for(const k in o){ if(!syncable(k)) continue; const cur=ls.get(k); ls.set(k,cur==null?o[k]:mergeVal(cur,o[k])); } }
+  function mergeIn(remote){ let o={}; try{ o=JSON.parse(remote||'{}'); }catch(e){} const old=preReset(o); for(const k in o){ if(!syncable(k)||(old&&OLDK.has(k))) continue; const cur=ls.get(k); ls.set(k,cur==null?o[k]:mergeVal(cur,o[k])); } }
   const hash=s=>{ let h=2166136261; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); } return (h>>>0).toString(36); };
   let A=J('rrAcct',null); const saveA=()=>{ if(A) ls.set('rrAcct',JSON.stringify(A)); else ls.del('rrAcct'); render(); };
   const api=(op,body,keep)=>fetch(SERVER+'/acct',{method:'POST',body:JSON.stringify({op,...(body||{})}),keepalive:!!keep}).then(r=>r.json()).catch(()=>({err:'net'}));

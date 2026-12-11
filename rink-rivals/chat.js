@@ -41,7 +41,12 @@
 #rrcPop .ib{display:flex;gap:10px;margin-top:12px}
 #rrcPop .ib button{font:800 18px system-ui,sans-serif;border-radius:12px;padding:10px 20px;border:0;cursor:pointer}
 #rrcPop .ib .y{background:#22c55e;color:#052e16}
-#rrcPop .ib .n{background:#334155;color:#e2e8f0} #rrcPop span{font-size:15px;color:#94a3b8} #rrcPop div{margin-top:6px;word-wrap:break-word} #rrcPop small{display:block;margin-top:8px;color:#818cf8;font-size:14px} .rrc header .bell,.rrc header .bug{background:none;border:0;cursor:pointer;font-size:15px;padding:0 4px} .rrc .m a{color:#7dd3fc;text-decoration:underline;word-break:break-all} .rrc .m{line-height:1.3;word-wrap:break-word;position:relative;padding:5px 8px;border-radius:10px;background:rgba(255,255,255,.04)}
+#rrcPop .ib .n{background:#334155;color:#e2e8f0} #rrcPop span{font-size:15px;color:#94a3b8} #rrcPop div{margin-top:6px;word-wrap:break-word} #rrcPop small{display:block;margin-top:8px;color:#818cf8;font-size:14px} .rrc header .bell,.rrc header .bug{background:none;border:0;cursor:pointer;font-size:15px;padding:0 4px} .rrc .m a{color:#7dd3fc;text-decoration:underline;word-break:break-all} .rrc .m{line-height:1.35;word-wrap:break-word;position:relative;padding:6px 10px;border-radius:12px;background:rgba(255,255,255,.05);animation:rrcIn .18s ease-out}
+@keyframes rrcIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.rrc{position:relative}.rrc .newp{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);z-index:3;display:none;background:#6366f1;color:#fff;border:0;border-radius:999px;padding:6px 14px;font:800 13px system-ui,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.45);cursor:pointer}
+#rrcP.open{animation:rrcPop .16s ease-out}@keyframes rrcPop{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+.rrc form button:hover{filter:brightness(1.12)}.rrc form button:active{transform:scale(.96)}.rrc input:focus{box-shadow:0 0 0 3px rgba(99,102,241,.25)}
+.rrc .log::-webkit-scrollbar{width:6px}.rrc .log::-webkit-scrollbar-thumb{background:#334155;border-radius:6px}
 .rrc .m.me{background:rgba(99,102,241,.18)}
 .rrc .m .n{font-weight:800} .rrc .m .g{font-size:11px;color:#94a3b8;margin-left:6px;font-weight:700} .rrc .m .t{float:right;font-size:11px;color:#64748b;margin-left:6px}
 .rrc .m .x{display:none;position:absolute;right:4px;top:18px;background:#1e293b;border:0;color:#fca5a5;border-radius:6px;font-size:11px;cursor:pointer;padding:1px 6px}
@@ -53,7 +58,7 @@
 .rrc input:focus{border-color:#6366f1}
 .rrc form button{background:#6366f1;color:#fff;border:0;border-radius:10px;padding:0 14px;font:800 16px 'Big Shoulders Display','Arial Narrow',sans-serif;cursor:pointer}
 .rrc .empty{color:#64748b;text-align:center;margin:auto;font-size:14px}
-@media (max-width:600px){ #rrcP{right:8px;left:8px;width:auto;bottom:110px;height:60vh} #rrcF{bottom:58px;right:8px} }`;
+@media (max-width:600px){ #rrcP{right:8px;left:8px;width:auto;bottom:110px;height:60vh;height:60dvh} .rrc input{font-size:16px} #rrcF{bottom:58px;right:8px} }`;
   const RRC_EXTRA=`.rrc header .adm{font:800 13px system-ui,sans-serif;color:#fde68a;background:rgba(253,230,138,.12);border:1px solid rgba(253,230,138,.3);border-radius:8px;padding:2px 7px;text-decoration:none;cursor:pointer}\n.rrc .tg{font:800 10px system-ui,sans-serif;background:#7c3aed;color:#fff;border-radius:6px;padding:1px 6px;margin:0 4px;vertical-align:middle;letter-spacing:.02em}\n.rrc .dmb{flex:0 0 auto;background:rgba(255,255,255,.1);border:0;border-radius:8px;color:#fff;cursor:pointer;font-size:14px;padding:3px 8px}\n.rrc .dmb:hover{background:rgba(255,255,255,.22)}\n.rrc .dmv{flex:1;min-height:0;background:#0f172a;flex-direction:column} .rrc:not(.dmopen) .dmv{display:none} .rrc.dmopen .dmv{display:flex} .rrc.dmopen .log,.rrc.dmopen .who,.rrc.dmopen .rules{display:none}\n.rrc .dmh{display:flex;align-items:center;gap:8px;padding:8px 10px;background:linear-gradient(135deg,#4c1d95,#1e3a8a);font:800 16px 'Big Shoulders Display',sans-serif}\n.rrc .dmh .bk{background:rgba(255,255,255,.15);border:0;border-radius:8px;color:#fff;font-size:18px;cursor:pointer;padding:2px 10px}\n.rrc .dml{flex:1;overflow-y:auto;padding:8px 10px;display:flex;flex-direction:column;gap:4px}\n.rrc .dml .undel{font-size:11px;color:#fca5a5}\n#rrcF.dm i{background:#a855f7}\n.rrc{position:relative}`;
   const RRC_LOOK=`
 .rrc{border:1px solid rgba(129,140,248,.38);border-radius:20px;background:linear-gradient(180deg,#0b1024,#0f172a);box-shadow:0 18px 50px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.03) inset}
@@ -213,7 +218,7 @@ const PHOTOS={alps:{f:'swissalps',pos:'center 40%',by:'Swiss Alps photo: Ximonic
     { const a=root.querySelector('.adm'); let u=''; try{ u=localStorage.getItem('rrAdmUrl')||''; }catch(e){} if(a&&myRole&&u){ a.href=u; a.style.display=''; a.textContent=myRole==='full'?'⚙ Admin':'⚙ Mod'; } }
     /* keys typed into the chat must never reach the game */
     for(const ev of ['keydown','keyup','keypress']) inp.addEventListener(ev,e=>{ e.stopPropagation(); if(ev==='keydown'&&e.key==='Escape'){ inp.blur(); if(!dock()) toggle(false); } });
-    root.querySelector('form').addEventListener('submit',e=>{ e.preventDefault(); send(); }); { const bg=root.querySelector('.bug'); if(bg) bg.onclick=()=>{ const t=prompt('🐞 What went wrong? (which game, what happened)'); if(t&&t.trim()){ if(window.RRGLITCH) RRGLITCH(t.trim()); alert('Thanks! The owner will see your report.'); } }; }
+    root.querySelector('form').addEventListener('submit',e=>{ e.preventDefault(); send(); }); { const bg=root.querySelector('.bug'); if(bg) bg.onclick=()=>{ if(window.RRBUG){ RRBUG.open(); return; } const t=prompt('🐞 What went wrong? (which game, what happened)'); if(t&&t.trim()){ if(window.RRGLITCH) RRGLITCH(t.trim()); alert('Thanks! The owner will see your report.'); } }; }
     const bl=root.querySelector('.bell'); const bellUI=()=>{ bl.textContent=notifOn?'🔔':'🔕'; bl.title=notifOn?'Notifications on (click to turn off)':'Notifications off (click to turn on)'; }; bellUI(); bl.addEventListener('click',()=>{ notifOn=!notifOn; ls.set('rrChatNotify',notifOn?'1':'0'); bellUI(); if(notifOn&&window.Notification&&Notification.permission==='default') try{ Notification.requestPermission(); }catch(e){} sys(notifOn?'Notifications on: you will see a pop-up when someone messages.':'Notifications off.'); });
     root.querySelector('.nm').addEventListener('click',()=>askName()); cnt.addEventListener('click',()=>showWho());
     const cl=root.querySelector('.cl'); if(cl) cl.addEventListener('click',()=>toggle(false));
@@ -229,7 +234,7 @@ const PHOTOS={alps:{f:'swissalps',pos:'center 40%',by:'Swiss Alps photo: Ximonic
   function line(m){ const el=document.createElement('div'); el.className='m pub'+(m.name===name?' me':''); el.dataset.id=m.id; const d=new Date(m.ts), hh=d.getHours(), mm=String(d.getMinutes()).padStart(2,'0');
     el.innerHTML=`${m.av&&window.RRAV?`<i class="av" style="background:none;padding:0;overflow:hidden">${RRAV.mini(m.av)}</i>`:`<i class="av" style="background:linear-gradient(135deg,hsl(${hue(m.name)},70%,52%),hsl(${(hue(m.name)+40)%360},70%,38%))">${esc((String(m.name).trim()[0]||'?').toUpperCase())}</i>`}<div class="bd"><span class="t">${hh}:${mm}</span><span class="n" style="color:hsl(${hue(m.name)},85%,72%)">${esc(m.name)}</span>${tagHTML(m.tag)}<span class="g">${esc(GN[m.game]||m.game)}</span><div class="tx">${linkify(m.text)}</div></div>${m.name===name?'':`<button class="x" data-id="${m.id}" title="Report">⚑</button>`}`; return el; }
   function add(m,quiet){ if(msgs.has(m.id)) return; const e=log.querySelector('.empty'); if(e) e.remove(); const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<60, el=line(m); msgs.set(m.id,el); log.appendChild(el);
-    while(log.children.length>150) log.removeChild(log.firstChild); if(atBottom||m.name===name) log.scrollTop=log.scrollHeight; if(!quiet&&m.name!==name){ if(!open){ unread++; badge(); } notify(m); } }
+    while(log.children.length>150) log.removeChild(log.firstChild); if(atBottom||m.name===name) log.scrollTop=log.scrollHeight; else if(!quiet) newPill(true); if(!quiet&&m.name!==name){ if(!open){ unread++; badge(); } notify(m); } }
   let notifOn=ls.get('rrChatNotify')!=='0', pop=null, popT=null, titleT=null, baseTitle=document.title, missed=0, nAC=null;
   function ping(){ try{ nAC=nAC||new (window.AudioContext||window.webkitAudioContext)(); if(nAC.state!=='running') return; const t=nAC.currentTime; for(const [f,d] of [[880,0],[1320,.09]]){ const o=nAC.createOscillator(), g=nAC.createGain(); o.type='sine'; o.frequency.value=f; g.gain.setValueAtTime(.05,t+d); g.gain.exponentialRampToValueAtTime(.0001,t+d+.18); o.connect(g); g.connect(nAC.destination); o.start(t+d); o.stop(t+d+.2); } }catch(e){} }
   addEventListener('pointerdown',()=>{ try{ nAC=nAC||new (window.AudioContext||window.webkitAudioContext)(); if(nAC.state==='suspended') nAC.resume(); }catch(e){} },{once:true});
@@ -250,12 +255,16 @@ const PHOTOS={alps:{f:'swissalps',pos:'center 40%',by:'Swiss Alps photo: Ximonic
     pop.classList.add('on'); clearTimeout(popT); popT=setTimeout(close,45000);
     if(document.hidden){ try{ if(window.Notification&&Notification.permission==='granted') new Notification(`${m.from} invited you to ${gn}`,{body:'Open Arcade Rivals to join',tag:'rrinv'}); }catch(e){} } }
   let invCb=null;
+  function newPill(on){ if(!log) return; let p=log.parentNode.querySelector('.newp'); if(!p&&on){ p=document.createElement('button'); p.type='button'; p.className='newp'; p.textContent='↓ New messages'; p.onclick=()=>{ log.scrollTo({top:log.scrollHeight,behavior:'smooth'}); newPill(false); }; log.parentNode.appendChild(p);
+      if(!log.__np){ log.__np=1; log.addEventListener('scroll',()=>{ if(log.scrollHeight-log.scrollTop-log.clientHeight<40) newPill(false); },{passive:true}); } } if(p) p.style.display=on?'block':'none'; }
   function sys(t){ const el=document.createElement('div'); el.className='sys'; el.textContent=t; log.appendChild(el); log.scrollTop=log.scrollHeight; }
   function tx(o){ if(ws&&ws.readyState===1) ws.send(JSON.stringify(o)); }
-  function send(){ const t=inp.value.trim(); if(!t) return; if(!name){ askName(); return; } if(!ws||ws.readyState!==1){ sys('Not connected yet, try again in a second.'); return; } if(dmCur){ tx({t:'dm',to:dmCur.id,toName:dmCur.name,text:t}); } else tx({t:'say',text:t}); inp.value=''; }
+  function send(){ const t=inp.value.trim(); if(!t) return; if(!name){ askName(); return; } const pk=dmCur?{t:'dm',to:dmCur.id,toName:dmCur.name,text:t}:{t:'say',text:t}; inp.value='';
+    if(!ws||ws.readyState!==1){ if(pendQ.length<5) pendQ.push(pk); sys('⏳ Reconnecting… your message will send in a moment.'); wantConnect(); return; } tx(pk); }
+  let pendQ=[]; function flushQ(){ const q=pendQ; pendQ=[]; q.forEach((pk,i)=>setTimeout(()=>{ if(ws&&ws.readyState===1) tx(pk); },400+i*700)); }
   function connect(){ if(banned) return; if(OFF){ cnt.textContent='offline'; sys('Chat is off on test pages.'); return; }
     try{ ws=new WebSocket(URL_WS); }catch(e){ return later(); }
-    ws.onopen=()=>{ retry=0; tx({t:'hello',av:(window.RRAV&&RRAV.isSet()?RRAV.code():''),name:name||'Player',pid,game:GAME}); clearInterval(pingT); pingT=setInterval(()=>tx({t:'ping'}),45000); };
+    ws.onopen=()=>{ retry=0; if(pendQ.length) flushQ(); tx({t:'hello',av:(window.RRAV&&RRAV.isSet()?RRAV.code():''),name:name||'Player',pid,game:GAME}); clearInterval(pingT); pingT=setInterval(()=>tx({t:'ping'}),45000); };
     ws.onmessage=ev=>{ let m; try{ m=JSON.parse(ev.data); }catch(e){ return; }
       if(m.t==='hist'){ for(const x of m.m) add(x,true); if(!roster.length) setN(m.n); log.scrollTop=log.scrollHeight; }
       else if(m.t==='msg') add(m.m);
