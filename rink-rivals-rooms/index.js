@@ -737,6 +737,10 @@ export class Chat {
         return J({convos:out,total:this.sql.exec('SELECT COUNT(*) AS c FROM dmsg').toArray()[0].c}); }
       if(m.op==='dmThread'){ if(!full) return J({err:'forbidden'},403); const [x,y]=String(m.k||'').split('|').map(v=>String(v||'').slice(0,12)); if(!x||!y) return J({err:'bad'},400);
         return J({msgs:this.sql.exec('SELECT id,ts,fpub,fname,tpub,tname,text,seen FROM dmsg WHERE (fpub=? AND tpub=?) OR (fpub=? AND tpub=?) ORDER BY id DESC LIMIT 400',x,y,y,x).toArray().reverse()}); }
+      if(m.op==='dmFeed'){ if(!full) return J({err:'forbidden'},403); const lim=Math.max(10,Math.min(300,+m.limit||120)), since=+m.since||0;
+        const rows=this.sql.exec('SELECT id,ts,fpub,fname,tpub,tname,text,seen FROM dmsg WHERE id>? ORDER BY id DESC LIMIT ?',since,lim).toArray();
+        const day=Date.now()-864e5, st=this.sql.exec('SELECT COUNT(*) AS n, COUNT(DISTINCT fpub) AS who FROM dmsg WHERE ts>?',day).toArray()[0]||{};
+        return J({msgs:rows,today:st.n||0,senders:st.who||0}); }
       if(m.op==='dmDel'){ if(!full) return J({err:'forbidden'},403); this.sql.exec('DELETE FROM dmsg WHERE id=?',+m.id||0); return J({ok:true}); }
       if(m.op==='msgs') return J({msgs:this.sql.exec('SELECT id,ts,name,text,game,hid FROM m ORDER BY id DESC LIMIT 200').toArray(),slow:+(this.cfgGet('slow')||0),words:JSON.parse(this.cfgGet('words')||'[]')});
       if(m.op==='slow'){ this.cfgSet('slow',Math.max(0,Math.min(600,Math.round(+m.secs||0)))); return J({ok:true}); }
@@ -1243,9 +1247,19 @@ export class Site {
         const main=[...M.entries()].find(([p,n])=>/maxb/i.test(n.replace(/\s/g,'')))||[...M.entries()][0];
         if(main) this.queue(main[0],'gift',{what:'coins',n:100000,note:'A present from the owner 🎁'});
         await this.s.put('fixMax2',{ts:Date.now(),people:M.size,names:out.names,teams:out.teams,ownerFound:!!owner,gift:main?main[1]:null,err:out.err||null}); } }
+    /* one-time follow-up (Dec 2026): the owner keeps only the 5 teams Max took from him (Bills, 49ers, Vikings, Oilers, Lakers);
+       every other team Max had bought is released so nobody owns it. Teams Max bought again afterwards stay his. */
+    if(!this.fixMax3){ this.fixMax3=1; if(!(await this.s.get('fixMax3'))){ await this.s.put('fixMax3',{started:Date.now()}); const out={freed:[],kept:[]};
+      try{ const info=(await this.s.get('fixMax2'))||{}, KEEP=new Set(['nfl:BUF','nfl:SF','nfl:MIN','nhl:EDM','nba:LAL']);
+        const o=this.sql.exec("SELECT pid FROM mkh WHERE sym='nfl:BUF' AND qty>0 AND lower(name)='aiden'").toArray()[0];
+        if(o) for(const sym of info.teams||[]){ if(KEEP.has(sym)){ out.kept.push(sym); continue; } const r=this.sql.exec('SELECT qty FROM mkh WHERE pid=? AND sym=?',o.pid,sym).toArray()[0];
+          if(r){ this.sql.exec('DELETE FROM mkh WHERE pid=? AND sym=?',o.pid,sym); this.sql.exec('DELETE FROM mko WHERE sym=?',sym); out.freed.push(sym); } }
+        else out.err='owner not found'; }catch(e){ out.err=String(e).slice(0,120); }
+      await this.s.put('fixMax3',{ts:Date.now(),...out}); } }
+    if(url.pathname==='/gs/fixinfo3') return J((await this.s.get('fixMax3'))||{});
     if(url.pathname==='/gs/fixinfo') return J((await this.s.get('fixMax2'))||{});
     /* Rival Stocks: always open. Prices follow how many people play each game (last day and last 2 weeks), drift up and down on their own, and rise when players buy */
-    if(url.pathname.startsWith('/gs/')){ const now=Date.now(), H=Math.floor(now/3600000);
+    if(url.pathname.startsWith('/gs/')){ const now=Date.now(), H=Math.floor(now/3600000), TK=Math.floor(now/20000)*20000; /* prices tick every 20 seconds */
       if(!this.gsOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS gsh(pid TEXT, name TEXT, sym TEXT, qty INTEGER, cost INTEGER, PRIMARY KEY(pid,sym))'); this.sql.exec('CREATE TABLE IF NOT EXISTS gsp(sym TEXT, h INTEGER, price INTEGER, PRIMARY KEY(sym,h))'); this.gsOk=1; }
       const players=()=>{ if(this.gsP&&now-this.gsP.t<600000) return this.gsP; const d1={}, d14={};
         for(const r of this.sql.exec('SELECT games,last FROM visit WHERE last>?',now-14*864e5)) for(const g of String(r.games||'').split(',')){ if(!g) continue; d14[g]=(d14[g]||0)+1; if(r.last>now-864e5) d1[g]=(d1[g]||0)+1; }
@@ -1255,11 +1269,11 @@ export class Site {
       const GSK=4000, FEE=.03, area=(bw,h,n)=>bw*(n+(2*h*n+n*n)/(2*GSK)); /* total cost of n shares when h are already owned: the price climbs share by share */
       const quotes=()=>{ const P=players(), held={}; for(const r of this.sql.exec('SELECT sym,SUM(qty) h FROM gsh WHERE qty>0 GROUP BY sym')) held[r.sym]=r.h;
         const q={}; for(const [id,n,ic] of GS_LIST){ const p14=P.d14[id]||0, p1=P.d1[id]||0, base=8+6*Math.sqrt(p14)+14*Math.sqrt(p1), h=held[id]||0;
-          const bw=base*wave(id,now); q[id]={id,n,ic,p1,p14,held:h,base,bw:+bw.toFixed(4),price:Math.max(1,Math.round(bw*(1+h/GSK)))}; }
+          const bw=base*wave(id,TK); q[id]={id,n,ic,p1,p14,held:h,base,bw:+bw.toFixed(4),price:Math.max(1,Math.round(bw*(1+h/GSK)))}; }
         if(this.gsH!==H){ this.gsH=H; for(const k in q) this.sql.exec('INSERT OR REPLACE INTO gsp(sym,h,price) VALUES(?,?,?)',k,H,q[k].price); if(Math.random()<.2) this.sql.exec('DELETE FROM gsp WHERE h<?',H-24*14); }
         const prev={}; for(const r of this.sql.exec('SELECT sym,price FROM gsp WHERE h=?',H-24)) prev[r.sym]=r.price;
         for(const k in q){ const pv=prev[k]!=null?prev[k]:Math.max(1,Math.round(q[k].base*wave(k,now-864e5))); q[k].chg=+((q[k].price-pv)/pv*100).toFixed(1); } return q; };
-      if(url.pathname==='/gs/quotes'){ const q=quotes(); return J({q:Object.values(q).map(({base,...x})=>x),k:GSK,fee:FEE,ts:now}); }
+      if(url.pathname==='/gs/quotes'){ const q=quotes(); return J({q:Object.values(q).map(({base,...x})=>x),k:GSK,fee:FEE,ts:now,next:TK+20000}); }
       if(url.pathname==='/gs/hist'){ const id=String(url.searchParams.get('s')||'').slice(0,24), q=quotes()[id]; if(!q) return J({err:'nf'},404);
         const have={}; for(const r of this.sql.exec('SELECT h,price FROM gsp WHERE sym=? AND h>?',id,H-72)) have[r.h]=r.price;
         const pts=[]; for(let h=H-71;h<=H;h++) pts.push(h===H?q.price:have[h]!=null?have[h]:Math.max(1,Math.round(q.base*wave(id,h*3600000))));

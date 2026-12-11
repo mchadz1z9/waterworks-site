@@ -445,9 +445,13 @@ body{background:radial-gradient(1200px 600px at 10% -10%,#1e1b4b 0,transparent 6
   <div class="card" data-grp="chat">
     <h2>📨 Private messages</h2>
     <p class="mut">Every private conversation between players (owner only). Search by name or word, open a conversation, delete anything that breaks the rules. Players are told in the Messages app that the admin can see messages.</p>
-    <div class="row"><input id="dmQ" placeholder="Search names or words…"><button class="go" id="dmGo" style="flex:0 0 auto">🔎 Search</button><span class="mut" id="dmTot" style="align-self:center"></span></div>
+    <div style="border:1px solid rgba(99,102,241,.4);border-radius:12px;padding:10px;margin:8px 0;background:rgba(15,23,42,.5)">
+      <div class="row" style="align-items:center"><b>🔴 Live feed: every private message as it's sent</b><span class="mut" id="dmFeedSt" style="margin-left:auto;font-size:12px"></span><label class="mut" style="font-size:12px"><input type="checkbox" id="dmFeedOn" checked> auto-update</label></div>
+      <div id="dmFeed" class="list" style="max-height:360px;overflow:auto;margin-top:6px"><span class="mut">Loading…</span></div>
+    </div>
+    <div class="row"><input id="dmQ" placeholder="Filter conversations by name or word (optional)…"><button class="go" id="dmGo" style="flex:0 0 auto">🔎 Search</button><span class="mut" id="dmTot" style="align-self:center"></span></div>
     <div style="display:grid;grid-template-columns:minmax(220px,1fr) 2fr;gap:10px;margin-top:8px">
-      <div id="dmList" class="list" style="max-height:420px;overflow:auto"><span class="mut">Press Search to load conversations.</span></div>
+      <div id="dmList" class="list" style="max-height:420px;overflow:auto"><span class="mut">Loading conversations…</span></div>
       <div id="dmThread" class="list" style="max-height:420px;overflow:auto"><span class="mut">Pick a conversation.</span></div>
     </div><div class="msg" id="dmMsg"></div>
   </div>
@@ -768,6 +772,14 @@ const gotoArgs=v=>{ const [page,q]=String(v).split('|'); return q?{page,q}:{page
 
 
 /* ---- private messages viewer ---- */
+let DMF=0, DMFT=null;
+function dmRow(x,fresh){ const k=x.fpub<x.tpub?x.fpub+'|'+x.tpub:x.tpub+'|'+x.fpub; return `<div class="row" data-dmk="${esc(k)}" style="cursor:pointer;align-items:flex-start;gap:8px;padding:7px 8px;border-radius:10px;${fresh?'background:rgba(34,197,94,.18);':''}"><span class="mut" style="font-size:11px;flex:0 0 64px">${new Date(x.ts).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}<br>${new Date(x.ts).toLocaleDateString([], {month:'short',day:'numeric'})}</span><span style="flex:1;min-width:0"><b>${esc(x.fname)}</b> <span class="mut">→</span> <b>${esc(x.tname)}</b>${x.seen?'':' <span class="mut" style="font-size:11px">(unread)</span>'}<br><span style="word-break:break-word">${esc(x.text)}</span></span></div>`; }
+async function dmFeed(){ try{ const d=await api('/admin/chat','dmFeed',{limit:150}); const box=$('dmFeed'); if(!box) return; if(d.err){ box.innerHTML='<span class="mut">Only the owner can read private messages.</span>'; return; }
+  const ms=d.msgs||[]; const top=ms.length?ms[0].id:0; box.innerHTML=ms.length?ms.map(x=>dmRow(x,DMF&&x.id>DMF)).join(''):'<span class="mut">No private messages yet.</span>';
+  if(DMF&&top>DMF){ const n=ms.filter(x=>x.id>DMF).length; setMsg('dmMsg',`📨 ${n} new private message${n>1?'s':''}`,1); }
+  if(!dmFeed.loaded){ dmFeed.loaded=1; dmLoad(); } DMF=Math.max(DMF,top); $('dmFeedSt').textContent=`${d.today} messages in the last 24h · ${d.senders} people sending · updated ${new Date().toLocaleTimeString()}`; }catch(e){} }
+function dmFeedStart(){ if(DMFT) return; dmFeed(); DMFT=setInterval(()=>{ const on=$('dmFeedOn'); if(on&&on.checked&&!document.hidden) dmFeed(); },6000); }
+setTimeout(()=>{ try{ if($('dmFeed')) dmFeedStart(); }catch(e){} },1500);
 let DMK=null;
 async function dmLoad(){ try{ const d=await api('/admin/chat','dms',{q:$('dmQ').value.trim()}); if(d.err){ setMsg('dmMsg',d.err==='forbidden'?'Only the owner can read private messages.':'Could not load.',0); return; } $('dmTot').textContent=(d.total||0).toLocaleString()+' messages stored';
   $('dmList').innerHTML=(d.convos||[]).map(c=>`<div class="row" data-dmk="${esc(c.k)}" style="cursor:pointer;flex-direction:column;align-items:stretch;gap:2px;padding:8px;border-radius:10px;${DMK===c.k?'background:rgba(99,102,241,.2)':''}"><b>${esc(c.an)} ↔ ${esc(c.bn)}</b><span class="mut" style="font-size:12px">${c.n} msg · ${new Date(c.ts).toLocaleString()}</span><span class="mut" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.last||'')}</span></div>`).join('')||'<span class="mut">No private messages found.</span>'; }catch(e){ setMsg('dmMsg','Could not load.',0); } }

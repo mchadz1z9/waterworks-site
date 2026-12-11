@@ -42,7 +42,7 @@ canvas{width:100%;height:170px;display:block;background:#090d1a;border-radius:12
 </head>
 <body>
 <i id="arena" hidden></i>
-<header id="hd"><a class="bk" href="./" title="Back" onclick="if(document.referrer.indexOf(location.origin)===0&&history.length>1){history.back();return false}">←</a><a id="logo" href="stocks"><i>📈</i>Rival Stocks</a><span class="live"><i></i>Always open</span><span class="sp"></span><span id="bal">🪙 …</span>
+<header id="hd"><a class="bk" href="./" title="Back" onclick="if(document.referrer.indexOf(location.origin)===0&&history.length>1){history.back();return false}">←</a><a id="logo" href="stocks"><i>📈</i>Rival Stocks</a><span class="live"><i></i>Always open</span><span id="tick" style="font:700 12px system-ui;opacity:.8;margin-left:8px"></span><span class="sp"></span><span id="bal">🪙 …</span>
   <nav class="tabs"><button data-t="all" class="on">📈 Stocks</button><button data-t="me">💼 My stocks</button><button data-t="lb">🏆 Richest</button></nav></header>
 <main id="main"><p class="note">Loading…</p></main>
 <div id="dlg"><div class="box" id="box"></div></div>
@@ -63,7 +63,7 @@ canvas{width:100%;height:170px;display:block;background:#090d1a;border-radius:12
   /* the price climbs share by share as you buy, and drops share by share as you sell (plus a 3% fee), so pumping a stock can't make money */
   const area=(s,h,n)=>(s.bw||s.price)*(n+(2*h*n+n*n)/(2*K)), buyCost=(s,n)=>Math.max(n,Math.ceil(area(s,s.held,n))), sellGot=(s,n)=>Math.max(0,Math.floor(area(s,Math.max(0,s.held-n),n)*(1-FEE)));
   const tot=(s,n)=>mode==='buy'?buyCost(s,n):sellGot(s,n);
-  async function load(){ const d=await get('/gs/quotes'); if(d&&d.q){ Q={}; for(const x of d.q) Q[x.id]=x; if(d.k) K=d.k; if(d.fee!=null) FEE=d.fee; } const m=await post('/gs/me'); if(m&&m.h){ ME={}; for(const r of m.h) ME[r.sym]=r; } }
+  let NEXT=0; async function load(){ const d=await get('/gs/quotes'); if(d&&d.q){ Q={}; for(const x of d.q) Q[x.id]=x; if(d.k) K=d.k; if(d.fee!=null) FEE=d.fee; NEXT=d.next?d.next-(d.ts-Date.now()):Date.now()+20000; } const m=await post('/gs/me'); if(m&&m.h){ ME={}; for(const r of m.h) ME[r.sym]=r; } }
   function list(){ const L=Object.values(Q); if(!L.length){ $('main').innerHTML='<p class="note">Could not load the market. Try again in a minute.</p>'; return; }
     const S={hot:(a,b)=>b.p1-a.p1||b.p14-a.p14,up:(a,b)=>b.chg-a.chg,down:(a,b)=>a.chg-b.chg,price:(a,b)=>b.price-a.price,cheap:(a,b)=>a.price-b.price}; L.sort(S[sort]);
     $('main').innerHTML=`<div class="banner" style="background:linear-gradient(135deg,#1e3a8a,#7c3aed)">📈 Every game is a stock<small>Prices go up when more people play a game, drift up and down on their own, and rise when players buy. Buy low, sell high!</small></div>
@@ -101,7 +101,7 @@ canvas{width:100%;height:170px;display:block;background:#090d1a;border-radius:12
         toast(`✅ Bought ${fmt(qty)} ${s.n} for ${fmt(r.cost)} 🪙`); }
       else { const r=await post('/gs/sell',{id:sel,n:qty}); if(!r.ok) return toast(r.err==='have'?'You only have '+fmt(r.have)+' shares.':'Could not sell.'); C().gift(r.got,'Sold '+s.n+' stock'); toast(`💰 Sold ${fmt(qty)} ${s.n} for ${fmt(r.got)} 🪙`); }
       await load(); dlg(); if(tab!=='lb') draw(); } });
-  const w=setInterval(()=>{ if(window.RRCOIN&&RRCOIN.tradeTake){ clearInterval(w); load().then(draw); setInterval(async()=>{ await load(); if(!sel&&tab!=='lb') draw(); },20000); } },200);
+  const w=setInterval(()=>{ if(window.RRCOIN&&RRCOIN.tradeTake){ clearInterval(w); load().then(draw); let busy=0; setInterval(async()=>{ const left=Math.max(0,Math.ceil((NEXT-Date.now())/1000)); $('tick').textContent=NEXT?'· prices move in '+left+'s':''; if(NEXT&&Date.now()>NEXT+400&&!busy){ busy=1; try{ await load(); if(!sel&&tab!=='lb') draw(); }finally{ busy=0; } } },1000); } },200);
 })();
 </script>
 <script src="online.js"></script>
