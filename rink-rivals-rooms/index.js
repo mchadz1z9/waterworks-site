@@ -1160,6 +1160,8 @@ export class Site {
         if(m.ok){ if(!T.give.every(i=>L.teams[T.from].roster.includes(i))||!T.get.every(i=>L.teams[T.to].roster.includes(i))){ T.st='no'; } else { T.st='yes'; lgSwap(L,T); } } else T.st='no'; put(L); return J(view(L)); }
       return J({err:'nf'},404); }
     /* Rival Market: team "stocks" priced from real records and streaks; holdings kept here, coins move on the player's device */
+    if(!this.ceOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS cearn(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, src TEXT, who TEXT, amt INTEGER)'); this.ceOk=1; this.ownerPids=new Set((await this.s.get('ownerPids'))||[]); }
+    const earn=(src,who,amt,p)=>{ amt=Math.round(+amt||0); if(amt>0&&!this.ownerPids.has(p)) this.sql.exec('INSERT INTO cearn(ts,src,who,amt) VALUES(?,?,?,?)',Date.now(),String(src).slice(0,60),String(who||'').slice(0,40),amt); };
     /* maintenance: when the owner switches a feature off in HQ, its trades are refused for everyone but the owner */
     if(req.method==='POST'&&/^\/(mkt|gs|rs|cg)\//.test(url.pathname)&&!/\/(quotes|hist|lb|me|find|info)$/.test(url.pathname)){ const st=(await this.s.get('settings'))||{}, off=st.off||[], f=url.pathname.split('/')[1], pg={mkt:'market',gs:'stocks',rs:'stocks',cg:'gift'}[f];
       if(st.maint||off.includes(pg)){ let bp=''; try{ bp=cleanPid((await req.clone().json()).pid); }catch(e){} const own=new Set((await this.s.get('ownerPids'))||[]); if(!own.has(bp)) return J({err:'maint',msg:'This is down for maintenance right now. Try again later!'},503); } }
@@ -1291,8 +1293,6 @@ export class Site {
     if(url.pathname==='/gs/fixrst') return J((await this.s.get('fixRst1'))||{});
     if(url.pathname==='/gs/fixown') { const f=(await this.s.get('fixOwn1'))||{}; return J({ts:f.ts,teams:f.teams,stocks:f.stocks,owners:(f.pids||[]).length,err:f.err||null}); }
     /* the owner made the game, so coins other players spend in the team market and game stocks are counted as his earnings */
-    if(!this.ceOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS cearn(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, src TEXT, who TEXT, amt INTEGER)'); this.ceOk=1; this.ownerPids=new Set((await this.s.get('ownerPids'))||[]); }
-    const earn=(src,who,amt,p)=>{ amt=Math.round(+amt||0); if(amt>0&&!this.ownerPids.has(p)) this.sql.exec('INSERT INTO cearn(ts,src,who,amt) VALUES(?,?,?,?)',Date.now(),String(src).slice(0,60),String(who||'').slice(0,40),amt); };
     /* coin gifts between players: find someone by name and send them coins (the sender's device takes them away first) */
     if(url.pathname==='/cg/find'){ const q=String(url.searchParams.get('q')||'').trim().toLowerCase().replace(/[%_]/g,'').slice(0,24); if(q.length<2) return J({list:[]});
       return J({list:this.sql.exec("SELECT name, MAX(last) last FROM pl WHERE lower(name) LIKE ? AND last>? AND name<>'' GROUP BY lower(name) ORDER BY last DESC LIMIT 10",q+'%',Date.now()-30*864e5).toArray()}); }
