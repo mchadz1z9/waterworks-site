@@ -9,8 +9,9 @@
   const myTag=()=>String(ls.get('rrMyTag')||'').toLowerCase();
   const isOwner=()=>{ if(ls.get('rrOwner')==='1'||/\bowner\b/.test(myTag())) return true; try{ return sessionStorage.getItem('rrRole')==='full'; }catch(e){ return false; } };
   const tier=()=>{ const t=myTag(); if(/\bvip\b/.test(t)) return 'VIP'; if(/\bpro\b|professional/.test(t)) return 'PRO'; return ''; };
-  let val=(()=>{ const n=+ls.get(K); return isFinite(n)?Math.max(0,n):0; })();   /* no cap any more: keep training, keep getting stronger */
   let workouts=(()=>{ const n=+ls.get('rrWorkouts'); return isFinite(n)?Math.max(0,n):0; })();
+  /* no cap any more: keep training, keep getting stronger. Brand-new players start at 100 */
+  let val=(()=>{ const raw=ls.get(K), n=+raw; if(raw==null||raw===''||(n===0&&!workouts&&!ls.get('rrRebirths'))){ ls.set(K,'100'); return 100; } return isFinite(n)?Math.max(0,n):100; })();
   /* the more you train, the more each workout gives: x1 for a beginner, up to x5 after lots of workouts */
   const trainMul=()=>1+Math.min(4,workouts/40);
   /* the owner's strength is its own number: starts at 1 trillion and every rep adds another 100,000 */
