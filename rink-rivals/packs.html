@@ -74,6 +74,9 @@ h1{font:700 54px/1 Teko,sans-serif;margin:0;letter-spacing:1px;text-align:center
 #bigpack.shake{animation:shake .5s infinite}@keyframes shake{25%{transform:rotate(-6deg) scale(1.05)}75%{transform:rotate(6deg) scale(1.05)}}
 #bigpack.burst{animation:burst .45s forwards}@keyframes burst{to{transform:scale(1.8);opacity:0}}
 #deal{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;max-width:980px}
+#open.scroll{overflow-y:auto;justify-content:flex-start}#deal.many .slot{zoom:.72}
+.qs{display:flex;flex-direction:column;gap:5px}.qsb{border:0;border-radius:9px;padding:5px 8px;font:800 12px system-ui;background:#14532d;color:#bbf7d0;cursor:pointer}.qsb:hover{background:#166534}.slot .qsb{margin-top:6px;width:100%;font-size:13px}.slot.sold{opacity:.35;pointer-events:none}
+.opts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.opts .q{border:1px solid #334155;background:#0f172a;color:#e2e8f0;border-radius:999px;padding:7px 13px;font:800 14px system-ui;cursor:pointer}.opts .q.on{background:#facc15;color:#1c1917;border-color:#facc15}
 .slot{width:150px;perspective:900px;cursor:pointer}
 .flip{position:relative;transition:transform .6s;transform-style:preserve-3d;aspect-ratio:5/7}
 .flip.on{transform:rotateY(180deg)}
@@ -94,6 +97,7 @@ h1{font:700 54px/1 Teko,sans-serif;margin:0;letter-spacing:1px;text-align:center
   <h1>PACK RIP</h1><div class="sub">Open sports and monster packs, pull stars, legends and shiny monsters, and complete every set.</div>
   <div class="bar"><span class="pill">🪙 <b id="bal">0</b> coins</span><span class="pill">🗂️ <b id="own">0</b> / <span id="tot">0</span> collected</span><span class="pill" id="free">🎁 Free pack…</span></div>
   <div class="tabs" id="tabs"></div>
+  <div class="opts"><b>Open:</b><button class="q" data-qty="1">1 pack</button><button class="q" data-qty="2">2 packs</button><button class="q" data-qty="3">3 packs</button><span style="width:10px"></span><button class="q" id="inst">⚡ Instant open</button></div>
   <div class="packs" id="packs"></div>
   <div class="sect"><h2>📈 Set progress</h2><div class="sub" style="text-align:left;margin:0 0 8px">Collect more of each set to unlock coin rewards.</div><div class="sets" id="sets"></div></div>
   <div class="sect"><h2>📒 Your collection</h2><div class="row"><select class="btn" id="fr"><option value="-1">All rarities</option></select><button class="btn" id="sell">💰 Sell duplicates</button><span class="msg" id="sellMsg" style="margin:0"></span></div><div class="grid" id="binder"></div></div>
@@ -156,7 +160,7 @@ function render(){ $('#bal').textContent=Math.floor(coin.bal()).toLocaleString()
   $('#tabs').innerHTML=[['all','🌟 All sports'],...Object.entries(SP).map(([k,v])=>[k,v[0]+' '+v[1]]),['mon','🐾 Monsters']].map(([k,t])=>`<button class="tab${k===sport?' on':''}" data-s="${k}">${t}</button>`).join('');
   const left=Math.max(0,ls.get('pk_free',0)+FREE_MS-Date.now());
   $('#free').innerHTML=left?`🎁 Free pack in <b>${Math.floor(left/60000)}:${String(Math.floor(left/1000)%60).padStart(2,'0')}</b>`:'🎁 <b>Free pack ready!</b>';
-  const pk=(p,i)=>{ const lock=i===0?left>0:coin.bal()<p[3]; return `<div class="pack${lock?' locked':''}" data-p="${i}" style="background:${p[6]}"><div class="art" style="background:${p[6]}">${p[1]}</div><b>${p[0]}</b><small>${p[7]}</small><span class="cost">${p[3]?'🪙 '+p[3].toLocaleString():(left?'⏳ wait':'FREE')}</span></div>`; };
+  const pk=(p,i)=>{ const lock=i===0?left>0:coin.bal()<p[3]; return `<div class="pack${lock?' locked':''}" data-p="${i}" style="background:${p[6]}"><div class="art" style="background:${p[6]}">${p[1]}</div><b>${p[0]}</b><small>${p[7]}</small><span class="cost">${p[3]?'🪙 '+(p[3]*QTY).toLocaleString()+(QTY>1?' ×'+QTY:''):(left?'⏳ wait':'FREE')}</span></div>`; };
   const grp=(t,f)=>{ const h=PACKS.map((p,i)=>f(p)?pk(p,i):'').join(''); return h?`<div class="grp" style="grid-column:1/-1">${t}</div>${h}`:''; };
   $('#packs').innerHTML=sport==='mon'?grp('🐾 Monster packs',p=>p[8]==='mon')+grp('🏆 Sports packs',p=>p[8]!=='mon'):grp('🏆 Sports packs',p=>p[8]!=='mon')+grp('🐾 Monster packs',p=>p[8]==='mon');
   sets();
@@ -166,26 +170,35 @@ function sets(){ const got=ls.get('pk_ms',{});
     return `<div class="set"><b>${t}</b> <span class="msg" style="margin:0">${have} / ${all.length} · ${pc}%</span><div class="pb"><i style="width:${pc}%"></i></div><div class="ms">${MS.map(([m,rw])=>{ const id=k+m, done=got[id], ok=pc>=m; return `<button data-ms="${id}" data-rw="${rw}" class="${done?'got':ok?'ready':''}" ${done||!ok?'disabled':''}>${done?'✓':ok?'🎁':'🔒'} ${m}% · 🪙${rw.toLocaleString()}</button>`; }).join('')}</div></div>`; }).join(''); }
 $('#sets').addEventListener('click',e=>{ const b=e.target.closest('button.ready'); if(!b) return; const got=ls.get('pk_ms',{}); if(got[b.dataset.ms]) return; got[b.dataset.ms]=1; ls.set('pk_ms',got); coin.give(+b.dataset.rw); snd(990,.4); $('#sellMsg').textContent=`🎁 Set reward: +${(+b.dataset.rw).toLocaleString()} coins!`; render(); });
 function binder(){ const f=+$('#fr').value, l=Object.keys(own).map(k=>BY[k]).filter(c=>c&&(sport==='all'||c.sp===sport||(c.sp==='kid'&&sport!=='mon'))&&(f<0||c.rar===f)).sort((a,b)=>b.rar-a.rar||b.r-a.r);
-  $('#binder').innerHTML=l.length?l.map(c=>cardHTML(c,own[c.id])).join(''):'<div class="msg">No cards here yet. Open a pack!</div>'; }
+  $('#binder').innerHTML=l.length?l.map(c=>`<div class="qs">${cardHTML(c,own[c.id])}<button class="qsb" data-qs="${c.id}">💰 Quick sell +${SELL[c.rar]}</button></div>`).join(''):'<div class="msg">No cards here yet. Open a pack!</div>'; }
 /* opening a pack */
 let cur=null;
-function openPack(i){ const p=PACKS[i];
+let QTY=Math.min(3,Math.max(1,+ls.get('pk_qty',1)||1)), INST=!!ls.get('pk_inst',false);
+function opts(){ document.querySelectorAll('[data-qty]').forEach(b=>b.classList.toggle('on',+b.dataset.qty===QTY)); $('#inst').classList.toggle('on',INST); }
+function openPack(i){ const p=PACKS[i]; let n=i===0?1:QTY;
   if(i===0){ if(ls.get('pk_free',0)+FREE_MS>Date.now()) return; ls.set('pk_free',Date.now()); }
-  else if(!coin.spend(p[3])){ $('#sellMsg').textContent='Not enough coins: play games to earn more, or sell duplicates.'; return; }
-  SET=p[8]||'all'; const rs=Array.from({length:p[2]},()=>roll(p[4],0)); for(let g=0;g<(p[9]||1);g++){ const lowI=rs.map((r,j)=>[r,j]).sort((a,b)=>a[0]-b[0]); if(rs.filter(r=>r>=p[5]).length<=g) rs[lowI[0][1]]=p[5]; }
-  const cards=rs.map(pick).sort((a,b)=>a.rar-b.rar||a.r-b.r); cur={cards,flipped:0};
+  else { while(n>1&&coin.bal()<p[3]*n) n--; if(!coin.spend(p[3]*n)){ $('#sellMsg').textContent='Not enough coins: play games to earn more, or sell duplicates.'; return; } }
+  SET=p[8]||'all'; let cards=[];
+  for(let k=0;k<n;k++){ const rs=Array.from({length:p[2]},()=>roll(p[4],0)); for(let g=0;g<(p[9]||1);g++){ const lowI=rs.map((r,j)=>[r,j]).sort((a,b)=>a[0]-b[0]); if(rs.filter(r=>r>=p[5]).length<=g) rs[lowI[0][1]]=p[5]; } cards=cards.concat(rs.map(pick)); }
+  cards.sort((a,b)=>a.rar-b.rar||a.r-b.r); cur={cards,flipped:0,n};
   for(const c of cards) own[c.id]=(own[c.id]||0)+1; ls.set('pk_own',own);
   try{ if(window.RRL) RRL.post('coll',Object.keys(own).length,Object.keys(own).length+' cards'); }catch(e){}
-  const bp=$('#bigpack'); bp.className=''; bp.style.background=p[6]; bp.textContent=p[1]; bp.style.display='flex'; $('#deal').innerHTML=''; $('#omsg').textContent='Tap the pack to rip it open!'; $('#all').style.display='none'; $('#done').style.display='none'; $('#open').classList.add('on'); render(); }
+  const bp=$('#bigpack'); bp.className=''; bp.style.background=p[6]; bp.textContent=n>1?p[1]+'×'+n:p[1]; bp.style.display='flex'; $('#deal').innerHTML=''; $('#deal').classList.toggle('many',cards.length>12); $('#open').classList.toggle('scroll',cards.length>12);
+  $('#omsg').textContent=n>1?`Tap to rip open ${n} packs!`:'Tap the pack to rip it open!'; $('#all').style.display='none'; $('#done').style.display='none'; $('#open').classList.add('on'); render();
+  if(INST){ bp.style.display='none'; deal(); cur.cards.forEach((c,j)=>flip(j,true)); const best=cur.cards[cur.cards.length-1]; if(best&&best.rar>=3) walkout(best); $('#omsg').textContent=`⚡ ${cards.length} cards opened!`; } }
+function deal(){ $('#deal').innerHTML=cur.cards.map((c,i)=>`<div class="slot${c.rar>=3?' hint':''}" style="--glow:${RAR[c.rar][1]}" data-i="${i}"><div class="flip"><div class="back">🎴</div><div class="front">${cardHTML(c)}</div></div><button class="qsb" data-ds="${i}" style="visibility:hidden">💰 Quick sell +${SELL[c.rar]}</button></div>`).join(''); }
 $('#bigpack').onclick=()=>{ const bp=$('#bigpack'); if(bp.classList.contains('shake')) return; bp.classList.add('shake'); snd(200,.4);
   setTimeout(()=>{ bp.className='burst'; snd(500,.3); setTimeout(()=>{ bp.style.display='none';
-    $('#deal').innerHTML=cur.cards.map((c,i)=>`<div class="slot${c.rar>=3?' hint':''}" style="--glow:${RAR[c.rar][1]}" data-i="${i}"><div class="flip"><div class="back">🎴</div><div class="front">${cardHTML(c)}</div></div></div>`).join('');
+    deal();
     $('#omsg').textContent='Tap each card to flip it. Glowing ones are rare!'; $('#all').style.display=''; },420); },900); };
-function flip(i){ const s=$('#deal').children[i]; if(!s) return; const f=s.querySelector('.flip'); if(f.classList.contains('on')) return; f.classList.add('on'); cur.flipped++; const c=cur.cards[i];
-  snd(300+c.rar*150,.2); if(c.rar>=3) walkout(c); if(cur.flipped>=cur.cards.length){ $('#done').style.display=''; $('#all').style.display='none'; } }
+function flip(i,quiet){ const s=$('#deal').children[i]; if(!s) return; const f=s.querySelector('.flip'); if(f.classList.contains('on')) return; f.classList.add('on'); cur.flipped++; const c=cur.cards[i]; const qb=s.querySelector('.qsb'); if(qb) qb.style.visibility='';
+  if(!quiet){ snd(300+c.rar*150,.2); if(c.rar>=3) walkout(c); } if(cur.flipped>=cur.cards.length){ $('#done').style.display=''; $('#all').style.display='none'; } }
 function walkout(c){ const w=$('#walk'); w.innerHTML=cardHTML(c)+`<h3>${rarName(c).toUpperCase()}${c.rar===5?'!!!':'!'}</h3><div class="msg">${c.name} · ${c.team}</div>`; w.classList.add('on'); snd(880,.5); setTimeout(()=>snd(1320,.5),180); }
 $('#walk').onclick=()=>$('#walk').classList.remove('on');
-$('#deal').addEventListener('click',e=>{ const s=e.target.closest('.slot'); if(s) flip(+s.dataset.i); });
+function sellOne(id){ const c=BY[id]; if(!c||!own[id]) return 0; own[id]--; if(own[id]<=0) delete own[id]; ls.set('pk_own',own); coin.give(SELL[c.rar]); snd(660,.15); return SELL[c.rar]; }
+$('#deal').addEventListener('click',e=>{ const b=e.target.closest('[data-ds]'); if(b){ e.stopPropagation(); const i=+b.dataset.ds, c=cur.cards[i]; if(sellOne(c.id)){ b.closest('.slot').classList.add('sold'); b.textContent='Sold +'+SELL[c.rar]; } return; } const s=e.target.closest('.slot'); if(s) flip(+s.dataset.i); });
+$('#binder').addEventListener('click',e=>{ const b=e.target.closest('[data-qs]'); if(!b) return; const c=BY[b.dataset.qs]; if(c&&own[c.id]===1&&c.rar>=3&&!confirm('Sell your only '+c.name+'?')) return; const got=sellOne(b.dataset.qs); if(got){ $('#sellMsg').textContent=`Sold ${c.name} for 🪙 ${got}`; render(); } });
+document.querySelector('.opts').addEventListener('click',e=>{ const q=e.target.closest('[data-qty]'); if(q){ QTY=+q.dataset.qty; ls.set('pk_qty',QTY); opts(); render(); } if(e.target.closest('#inst')){ INST=!INST; ls.set('pk_inst',INST); opts(); } }); opts();
 $('#all').onclick=()=>{ cur.cards.forEach((c,i)=>setTimeout(()=>flip(i),i*220)); };
 $('#done').onclick=()=>{ $('#open').classList.remove('on'); render(); };
 $('#packs').addEventListener('click',e=>{ const p=e.target.closest('.pack'); if(p&&!p.classList.contains('locked')) openPack(+p.dataset.p); });
