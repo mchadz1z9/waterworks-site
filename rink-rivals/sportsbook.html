@@ -64,7 +64,7 @@ input,select{border:1px solid var(--line);background:#07120c;color:var(--tx);bor
   async function payout(){ const d=await post('/bet/my'); if(d&&d.pay>0){ C()&&C().gift(d.pay,'Sportsbook winnings'); for(const n of d.notes||[]) toast(n); } return d; }
   function slip(){ const s=$('slip'); if(!s) return; if(!sel){ s.style.display='none'; return; } s.style.display='block'; const win=Math.floor(amt*sel.mult);
     s.innerHTML=`<div class="row" style="justify-content:space-between"><b>🎟️ ${esc(sel.team)} to beat ${esc(sel.opp)} · ×${sel.mult.toFixed(2)}</b><button class="btn g" data-x>✕</button></div>
-      <div class="row amt" style="margin:10px 0">${[10,50,100,500,1000,5000].map(n=>`<button data-a="${n}">${fmt(n)}</button>`).join('')}<input id="amt" type="number" min="10" max="100000" value="${amt}" style="width:110px"></div>
+      <div class="row amt" style="margin:10px 0">${[10,50,100,500,1000,5000].map(n=>`<button data-a="${n}">${fmt(n)}</button>`).join('')+`<button data-a="max">💰 Max</button>`}<input id="amt" type="number" min="10" value="${amt}" style="width:110px"></div>
       <div class="row" style="justify-content:space-between"><span>Bet <b>${fmt(amt)}</b> 🪙 → win <b class="w">${fmt(win)}</b> 🪙 back</span><button class="btn" data-place>Place bet</button></div>`;
     $('amt').oninput=e=>{ amt=Math.max(0,Math.floor(+e.target.value||0)); const w=s.querySelector('.w'); if(w) w.textContent=fmt(Math.floor(amt*sel.mult)); }; }
   async function games(){ $('main').innerHTML='<p class="note">Loading games…</p>'; G=await get('/bet/odds?l='+lg+'&d='+dstr(dayOff));
@@ -88,10 +88,10 @@ input,select{border:1px solid var(--line);background:#07120c;color:var(--tx);bor
     const dy=e.target.closest('[data-day]'); if(dy){ dayOff=+dy.dataset.day; sel=null; games(); return; }
     const p=e.target.closest('[data-pick]'); if(p){ const [gid,team,opp]=p.dataset.pick.split('|'); const g=G.games.find(x=>x.id===gid); sel={gid,team,opp,mult:g.odds[team]}; document.querySelectorAll('.tm').forEach(b=>b.classList.toggle('on',b===p)); slip(); return; }
     if(e.target.closest('[data-x]')){ sel=null; document.querySelectorAll('.tm.on').forEach(b=>b.classList.remove('on')); slip(); return; }
-    const a=e.target.closest('[data-a]'); if(a){ amt=+a.dataset.a; slip(); return; }
-    if(e.target.closest('[data-place]')&&sel){ if(amt<10) return toast('Bet at least 10 coins.'); if(amt>100000) return toast('The most you can bet is 100,000.'); if(bal()<amt) return toast('Not enough coins.');
+    const a=e.target.closest('[data-a]'); if(a){ amt=a.dataset.a==='max'?(bal()===Infinity?1e14:Math.min(100000,Math.floor(bal()))):+a.dataset.a; slip(); return; }
+    if(e.target.closest('[data-place]')&&sel){ if(amt<10) return toast('Bet at least 10 coins.'); const own=bal()===Infinity; if(amt>(own?1e14:100000)) return toast(own?'The most you can bet is 100 trillion.':'The most you can bet is 100,000.'); if(bal()<amt) return toast('Not enough coins.');
       if(!C()||!C().tradeTake([],amt)) return toast('Not enough coins.'); const r=await post('/bet/place',{lg,gid:sel.gid,day:dstr(dayOff),team:sel.team,amt});
-      if(!r.ok){ C().tradeGive([],amt); return toast(r.err==='locked'?'That game already started.':r.err==='limit'?'That\'s enough bets for today!':'Could not place the bet.'); }
+      if(!r.ok){ C().tradeGive([],amt); return toast(r.err==='locked'?'That game already started.':r.err==='limit'?'That\'s enough bets for today!':r.err==='max'?'The most you can bet is 100,000.':'Could not place the bet.'); }
       toast(`🎟️ Bet placed! If ${sel.team} wins you get ${fmt(r.win)} 🪙`); sel=null; games(); } });
   const wait=setInterval(()=>{ if(window.RRCOIN&&RRCOIN.tradeTake){ clearInterval(wait); payout(); setInterval(payout,60000); } },200);
   draw();

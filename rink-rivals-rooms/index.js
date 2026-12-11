@@ -824,7 +824,7 @@ export class Chat {
 const PRANKS=['drunk','zoom','jelly','oldtv','tilt','neon','bigcursor','crack','bugs','duck','fart','runaway','gravity','fakeupdate','lottery','balloons','clown','scramble','flashlight','ghost','bounce','sneeze'];
 export class Site {
   useTick(kind,n){ const d=new Date().toISOString().slice(0,10); if(!this.use||this.use.d!==d) this.use={d,req:0,beat:0,wr:0,saved:0}; this.use[kind]=(this.use[kind]||0)+(n||1); }
-  constructor(ctx){ this.ctx=ctx; this.s=ctx.storage; const raw=ctx.storage.sql; this.sql={exec:(q,...a)=>{ if(/^\s*(INSERT|UPDATE|DELETE|REPLACE)/i.test(q)) this.useTick('wr'); return raw.exec(q,...a); }};   /* counts database writes for the admin usage card */
+  constructor(ctx,env){ this.ctx=ctx; this.env=env; this.s=ctx.storage; const raw=ctx.storage.sql; this.sql={exec:(q,...a)=>{ if(/^\s*(INSERT|UPDATE|DELETE|REPLACE)/i.test(q)) this.useTick('wr'); return raw.exec(q,...a); }};   /* counts database writes for the admin usage card */
     /* every player who opens the site, things queued for them (messages, gifts, kicks), and site-wide bans */
     this.sql.exec('CREATE TABLE IF NOT EXISTS pl(pid TEXT PRIMARY KEY, name TEXT, first INTEGER, last INTEGER, beats INTEGER, game TEXT, iph TEXT, secs REAL DEFAULT 0)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS cmd(id INTEGER PRIMARY KEY AUTOINCREMENT, pid TEXT, kind TEXT, data TEXT, ts INTEGER)');
@@ -1228,11 +1228,17 @@ export class Site {
         const q=since=>this.sql.exec('SELECT name,SUM(CASE WHEN res=1 THEN CAST(amt*mult AS INTEGER)-amt WHEN res=-1 THEN -amt ELSE 0 END) net,SUM(CASE WHEN res=1 THEN 1 ELSE 0 END) w,COUNT(*) n FROM bet WHERE gts>=? AND res IN (1,-1) GROUP BY pid HAVING net>0 ORDER BY net DESC LIMIT 25',since).toArray();
         return J({week:q(wk),all:q(0)}); }
       let m={}; try{ m=await req.json(); }catch(e){} const pid=cleanPid(m.pid); if(pid.length<8) return J({err:'bad'},400);
+      /* the owner's own devices (approved in HQ) can bet any amount, up to 100 trillion */
+      const isOwnerPid=async p=>{ try{ const r=await this.env.CHAT.get(this.env.CHAT.idFromName('SITE')).fetch('https://do/authpid',{method:'POST',body:JSON.stringify({pid:p})}); return (await r.json()).lvl==='full'; }catch(e){ return false; } };
+      /* the owner asked for 100 trillion on the Habs (Sat Dec 12 at Columbus): placed once, on the first owner device that opens the Sportsbook */
+      const OB={lg:'nhl',gid:'401892910',team:'MTL',opp:'CBJ',day:'20261212',gts:Date.parse('2026-12-12T18:00Z'),amt:1e14,mult:1.95};
+      if(url.pathname==='/bet/my'&&now<OB.gts&&!(await this.s.get('ownerBet:'+OB.gid))&&await isOwnerPid(pid)){ await this.s.put('ownerBet:'+OB.gid,pid);
+        this.sql.exec('INSERT INTO bet(pid,name,lg,gid,team,opp,day,gts,amt,mult,ts) VALUES(?,?,?,?,?,?,?,?,?,?,?)',pid,cleanName(m.name),OB.lg,OB.gid,OB.team,OB.opp,OB.day,OB.gts,OB.amt,OB.mult,now); }
       if(url.pathname==='/bet/my'){ await settle(); const due=this.sql.exec('SELECT id,res,amt,mult,team,opp FROM bet WHERE pid=? AND res!=0 AND paid=0',pid).toArray(); let pay=0; const notes=[];
         for(const b of due){ const n=b.res===1?Math.floor(b.amt*b.mult):b.res===2?b.amt:0; pay+=n; if(n) notes.push(b.res===1?`✅ ${b.team} beat ${b.opp}: +${n}`:`↩️ ${b.team} vs ${b.opp} tied: ${n} back`); this.sql.exec('UPDATE bet SET paid=1 WHERE id=?',b.id); }
         return J({pay,notes,bets:this.sql.exec('SELECT id,lg,team,opp,gts,amt,mult,res FROM bet WHERE pid=? ORDER BY id DESC LIMIT 60',pid).toArray()}); }
       if(url.pathname==='/bet/place'){ const lg=String(m.lg||''), gid=String(m.gid||'').replace(/\D/g,'').slice(0,14), day=String(m.day||'').replace(/\D/g,'').slice(0,8), amt=Math.floor(+m.amt||0);
-        if(!SC_LG[lg]||!gid||amt<10||amt>100000) return J({err:'bad'},400);
+        if(!SC_LG[lg]||!gid||amt<10||amt>1e14||(amt>100000&&!(await isOwnerPid(pid)))) return J({err:amt>100000?'max':'bad'},400);
         const b=await scBoard(lg,day); const g=b&&b.games.find(x=>x.id===gid); if(!g) return J({err:'nogame'},404);
         if(g.st!=='pre'||Date.parse(g.date)<=now) return J({err:'locked'},400); const team=String(m.team||''); if(team!==g.home.ab&&team!==g.away.ab) return J({err:'team'},400);
         if(this.sql.exec('SELECT COUNT(*) n FROM bet WHERE pid=? AND ts>?',pid,now-864e5).one().n>=40) return J({err:'limit'},429);
