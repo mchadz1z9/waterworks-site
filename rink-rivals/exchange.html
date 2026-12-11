@@ -52,15 +52,21 @@ input,select{border:1px solid var(--line);background:#07120c;color:var(--tx);bor
 <script>
 (function(){
   const $=id=>document.getElementById(id), fmt=n=>n===Infinity?'∞':Math.floor(n).toLocaleString();
-  /* rates: 10 coins buy 1 strength; 1 strength sells for 2 coins */
-  const RATE={c2s:.1,s2c:2}; let dir='c2s';
+  /* rates shrink the more you trade at once (so giant amounts don't turn into giant piles), selling strength
+     is limited to 3,000 coins a day with a 10 minute wait between trades. The owner has no limits. */
+  const DAYCAP=3000, WAIT=10*60000; let dir='c2s';
+  const lsg=(k,d)=>{ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } }, lss=(k,v)=>{ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} };
+  const today=()=>new Date().toISOString().slice(0,10), own=()=>coins()===Infinity;
+  const exd=()=>{ const d=lsg('rrExDay',{}); return d.d===today()?d:{d:today(),got:0,last:0}; };
+  const sellRoom=()=>own()?Infinity:Math.max(0,DAYCAP-exd().got), waitLeft=()=>own()?0:Math.max(0,(exd().last||0)+WAIT-Date.now());
   const C=()=>window.RRCOIN, S=()=>window.RRSTR, coins=()=>{ const b=C()&&C().bal; return typeof b==='number'?b:0; }, str=()=>S()?S().level:0;
-  const have=()=>dir==='c2s'?coins():str(), get=n=>Math.floor(n*RATE[dir]);
+  const have=()=>dir==='c2s'?coins():str();
+  const get=n=>dir==='c2s'?Math.floor(3*Math.sqrt(Math.max(0,n))):Math.min(sellRoom(),Math.floor(300*Math.log2(1+Math.max(0,n)/100)));
   const toast=t=>{ const d=document.createElement('div'); d.textContent=t; d.style.cssText='position:fixed;left:50%;top:70px;transform:translateX(-50%);background:#14532d;color:#fff;padding:11px 16px;border-radius:12px;font:800 15px system-ui;z-index:99;max-width:90vw'; document.body.appendChild(d); setTimeout(()=>d.remove(),3000); };
   function draw(){ $('hc').textContent=fmt(coins()); $('hs').textContent=fmt(str());
     document.querySelectorAll('[data-d]').forEach(b=>b.classList.toggle('on',b.dataset.d===dir)); $('unit').textContent=dir==='c2s'?'🪙':'💪';
     $('amt').innerHTML=[10,100,1000,10000,100000,1e6,1e9,1e12].map(v=>`<button data-v="${v}">${v>=1e12?'1 trillion':v>=1e9?'1 billion':v>=1e6?'1 million':fmt(v)}</button>`).join('')+'<button data-v="half">Half</button><button data-v="max">💰 Max</button>';
-    $('rate').textContent=dir==='c2s'?'10 coins = 1 strength':'1 strength = 2 coins'; out(); }
+    $('rate').textContent=dir==='c2s'?'Bigger trades get a lower rate: 100 coins → 30 strength, 10,000 → 300, 1 million → 3,000':(own()?'Owner: no limits':`Bigger trades get a lower rate · you can still get ${fmt(sellRoom())} coins today${waitLeft()?` · next trade in ${Math.ceil(waitLeft()/60000)} min`:''}`); out(); }
   function out(){ const n=Math.floor(+$('n').value||0); if(n<=0){ $('out').innerHTML='Type an amount'; return; } const g=get(n), ok=have()>=n;
     $('out').innerHTML=dir==='c2s'?`${fmt(n)} 🪙 → <span style="color:#4ade80">+${fmt(g)} 💪</span><small>${ok?`You'd have ${fmt(coins()-n)} coins and ${fmt(str()+g)} strength`:'❌ You don\'t have that many coins'}</small>`
       :`${fmt(n)} 💪 → <span style="color:#facc15">+${fmt(g)} 🪙</span><small>${ok?`You'd have ${fmt(str()-n)} strength and ${fmt(coins()+g)} coins`:'❌ You don\'t have that much strength'}</small>`; }
@@ -69,8 +75,9 @@ input,select{border:1px solid var(--line);background:#07120c;color:var(--tx);bor
     const v=e.target.closest('[data-v]'); if(v){ const h=have(), lim=h===Infinity?1e12:h; $('n').value=v.dataset.v==='max'?Math.floor(lim):v.dataset.v==='half'?Math.floor(lim/2):v.dataset.v; out(); return; }
     if(e.target.closest('#go')){ const n=Math.floor(+$('n').value||0); if(n<=0) return toast('Type an amount first.'); const g=get(n); if(g<1) return toast(dir==='c2s'?'Trade at least 10 coins.':'Trade at least 1 strength.');
       if(have()<n) return toast(dir==='c2s'?'Not enough coins.':'Not enough strength.');
+      if(dir==='s2c'&&waitLeft()) return toast(`Wait ${Math.ceil(waitLeft()/60000)} more min before selling strength again.`); if(dir==='s2c'&&sellRoom()<=0) return toast('You hit today\'s limit of 3,000 coins from strength. Come back tomorrow!');
       if(dir==='c2s'){ if(!C().tradeTake([],n)) return toast('Not enough coins.'); S().give(g); toast(`✅ Traded ${fmt(n)} coins for ${fmt(g)} strength`); }
-      else { if(!S().spend(n)) return toast('Not enough strength.'); C().gift(g,'Exchange: sold strength'); toast(`✅ Traded ${fmt(n)} strength for ${fmt(g)} coins`); }
+      else { if(!S().spend(n)) return toast('Not enough strength.'); C().gift(g,'Exchange: sold strength'); if(!own()){ const d=exd(); d.got+=g; d.last=Date.now(); lss('rrExDay',d); } toast(`✅ Traded ${fmt(n)} strength for ${fmt(g)} coins`); }
       $('n').value=''; draw(); } });
   const w=setInterval(()=>{ if(window.RRCOIN&&RRCOIN.tradeTake&&window.RRSTR){ clearInterval(w); draw(); setInterval(()=>{ $('hc').textContent=fmt(coins()); $('hs').textContent=fmt(str()); },1000); } },200);
 })();

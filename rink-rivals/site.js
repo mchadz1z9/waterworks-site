@@ -132,6 +132,12 @@
       if(c.kind==='givecar'&&d.model){ city({car:d.model}); popup('🚗 Gift from the admin','A new car is waiting in your Rival City garage!'); }
       if(c.kind==='givegun'&&d.gun){ city({gun:d.gun}); popup('🔫 Gift from the admin',`You got a ${d.gun} (with ammo) in Rival City.`); }
       if(c.kind==='resetcity'){ city({reset:true}); popup('Rival City reset','An admin reset your Rival City progress.'); if(PAGE==='city') setTimeout(()=>location.reload(),1500); }
+      if(c.kind==='setcoins'){ const n=Math.max(0,+d.n||0); try{ if(window.RRCOIN&&RRCOIN.setBal) RRCOIN.setBal(n,'Set by the owner'); else ls.set('rrCoins',String(n)); }catch(e){} popup('🪙 Coins set',`The owner set your Rival coins to ${n.toLocaleString()}.`); }
+      /* bug fix: undo coins that came from the strength-exchange and stock bugs, back to what you had before them */
+      if(c.kind==='coinfix'){ try{ const L=JSON.parse(ls.get('rrCoinLog')||'[]'), cur=window.RRCOIN&&typeof RRCOIN.bal==='number'?RRCOIN.bal:(+ls.get('rrCoins')||0); let idx=-1; L.forEach((e,i)=>{ if(/Exchange: sold strength|stock|Stock price/i.test(e.w||'')) idx=i; });
+          let before=cur; if(idx>=0){ let s2=0; for(let i=0;i<=idx;i++) s2+=+L[i].n||0; before=cur-s2; } before=Math.max(0,Math.min(1000000,Math.round(before)));
+          if(window.RRCOIN&&RRCOIN.setBal) RRCOIN.setBal(before,'Bug fix: coins put back to before'); else ls.set('rrCoins',String(before));
+          popup('🛠️ Coins put back',`We fixed a bug that gave out too many coins. Your coins are back to what you had before it: ${before.toLocaleString()}. Stocks bought with bug coins were taken back.`); }catch(e){} }
       if(c.kind==='setstr'&&window.RRSTR){ RRSTR.set(+d.n||0); popup('💪 Strength set',`An admin set your strength to ${+d.n||0}.`); }
       if(c.kind==='freeze'){ cover2('rrFreeze',`<div><div style="font-size:70px">🧊</div><h2>You've been frozen by an admin</h2><p style="color:#bae6fd">${esc(d.text||'Take a short break…')}</p></div>`); setTimeout(()=>cover2('rrFreeze',''),(d.secs||10)*1000); }
       if(c.kind==='flip'){ document.documentElement.style.transition='transform .6s'; document.documentElement.style.transform='rotate(180deg)'; setTimeout(()=>{ document.documentElement.style.transform=''; },(d.secs||10)*1000); }
