@@ -4,17 +4,17 @@
    A ✨ button turns it on/off (remembered per device). */
 (function(){
   if(window.__neon) return; window.__neon=1;
-  const KEY='rr_neon', S=.25;
+  const KEY='rr_neon', S=.5;
   let on=true; try{ on=localStorage.getItem(KEY)!=='0'; }catch(e){}
   const ov=document.createElement('canvas'), oc=ov.getContext('2d');
   ov.setAttribute('aria-hidden','true');
-  ov.style.cssText='position:fixed;pointer-events:none;mix-blend-mode:screen;filter:blur(5px) saturate(1.5);opacity:.85;z-index:3;left:0;top:0;width:0;height:0';
+  ov.style.cssText='position:fixed;pointer-events:none;mix-blend-mode:screen;filter:blur(7px) saturate(1.6) brightness(1.6);opacity:1;z-index:3;left:0;top:0;width:0;height:0';
   const btn=document.createElement('button'); btn.type='button'; btn.title='Neon glow on/off';
   btn.style.cssText='position:fixed;right:12px;top:58px;z-index:60;border:1px solid #ffffff44;border-radius:999px;padding:5px 10px;font:800 12px system-ui;color:#fff;cursor:pointer;background:rgba(20,6,40,.6);backdrop-filter:blur(4px)';
   const paint=()=>{ btn.textContent=on?'✨ Neon on':'✨ Neon off'; btn.style.boxShadow=on?'0 0 12px #e879f9':'none'; ov.style.display=on?'block':'none'; };
   btn.onclick=e=>{ e.stopPropagation(); on=!on; try{ localStorage.setItem(KEY,on?'1':'0'); }catch(err){} paint(); };
   let src=null;
-  const pick=()=>{ let best=null, ba=0; for(const c of document.querySelectorAll('canvas')){ if(c===ov||c.dataset.noNeon!=null) continue; const r=c.getBoundingClientRect(); const a=r.width*r.height; if(a>ba&&r.width>120&&r.height>120&&getComputedStyle(c).visibility!=='hidden'){ ba=a; best=c; } } src=best; };
+  const pick=()=>{ let best=null, ba=0; for(const c of document.querySelectorAll('canvas')){ if(c===ov||c.dataset.noNeon!=null||c.classList.contains('rrBg')) continue; const cs=getComputedStyle(c); if(cs.position==='fixed'&&cs.pointerEvents==='none') continue; if((parseInt(cs.zIndex)||0)<0) continue; const r=c.getBoundingClientRect(); const a=r.width*r.height; if(a>ba&&r.width>120&&r.height>120&&getComputedStyle(c).visibility!=='hidden'){ ba=a; best=c; } } src=best; };
   const start=()=>{ document.body.appendChild(ov); document.body.appendChild(btn); paint(); pick(); setInterval(pick,2000); requestAnimationFrame(loop); };
   const hasFilter='filter' in oc;
   function loop(){ requestAnimationFrame(loop); if(!on||!src||document.hidden) return;
@@ -22,7 +22,7 @@
     const w=Math.max(1,Math.round(r.width*S)), h=Math.max(1,Math.round(r.height*S)); if(ov.width!==w||ov.height!==h){ ov.width=w; ov.height=h; }
     const z=parseInt(getComputedStyle(src).zIndex)||0; ov.style.zIndex=String(z+1);
     ov.style.left=r.left+'px'; ov.style.top=r.top+'px'; ov.style.width=r.width+'px'; ov.style.height=r.height+'px';
-    oc.clearRect(0,0,w,h); if(hasFilter) oc.filter='brightness(.75) contrast(2.4) saturate(1.6)';
-    try{ oc.drawImage(src,0,0,w,h); }catch(e){} if(hasFilter) oc.filter='none'; }
+    oc.clearRect(0,0,w,h); if(hasFilter) oc.filter='brightness(.62) contrast(2.6) saturate(1.8)';
+    try{ oc.drawImage(src,0,0,w,h); oc.globalCompositeOperation='lighter'; oc.globalAlpha=.6; oc.drawImage(ov,0,0); oc.globalAlpha=1; oc.globalCompositeOperation='source-over'; }catch(e){} if(hasFilter) oc.filter='none'; }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',start); else start();
 })();
