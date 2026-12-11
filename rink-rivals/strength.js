@@ -38,7 +38,7 @@
       const g=Math.max(1,base()*.05)*bonus; val+=g; save(); return g; },
     /* one rep with a weight: +8% of the pounds you lifted, times any boost */
     lift(lb,bonus){ bonus=Math.max(1,+bonus||1); try{ if(JSON.parse(localStorage.getItem('rrSiteEvents')||'{}').str2x) bonus*=2; }catch(e){} workouts++; ls.set('rrWorkouts',String(workouts));
-      const g=Math.max(1,(+lb||0)*.08)*bonus; if(isOwner()){ ownerVal+=g; ls.set('rrOwnerStr',String(ownerVal)); changed(); return g; } val+=g; save(); return g; },
+      const g=Math.max(1,(+lb||0)*.08)*bonus*(isOwner()?1:rebMul()); if(isOwner()){ ownerVal+=g; ls.set('rrOwnerStr',String(ownerVal)); changed(); return g; } val+=g; save(); return g; },
     /* add strength straight (the coin exchange), no multipliers */
     give(n){ n=Math.max(0,+n||0); if(isOwner()){ ownerVal+=n; ls.set('rrOwnerStr',String(ownerVal)); changed(); return level(); } val+=n; save(); return level(); },
     get workouts(){ return workouts; }, get multiplier(){ return +trainMul().toFixed(2); },
@@ -46,6 +46,10 @@
     spend(n){ n=Math.max(0,+n||0); if(level()<n) return false; if(isOwner()){ ownerVal=Math.max(OWNER_LVL,ownerVal-n); ls.set('rrOwnerStr',String(ownerVal)); changed(); return true; } val=Math.max(0,val-n); save(); return true; },
     set(n){ val=Math.max(0,+n||0); save(); return level(); },
     get rebirths(){ return rebN(); }, get rebirthMul(){ return rebMul(); }, rebirthNeed:()=>isOwner()?0:rebNeed(reb),
+    /* several rebirths at once: each one costs the next rebirth's price, all paid from the strength you have now */
+    rebirthMax(){ if(isOwner()) return 0; let k=0, cost=0, have=base(); while(k<100000){ const c=rebNeed(reb+k); if(cost+c>have) break; cost+=c; k++; } return k; },
+    rebirthCost(k){ let c=0; for(let i=0;i<k;i++) c+=rebNeed(reb+i); return c; },
+    rebirthMany(k){ if(isOwner()) return true; k=Math.min(Math.floor(+k||0),this.rebirthMax()); if(k<1) return false; reb+=k; ls.set('rrRebirths',String(reb)); val=0; save(); return k; },
     rebirth(){ if(isOwner()) return true; if(base()<rebNeed(reb)) return false; reb++; ls.set('rrRebirths',String(reb)); val=0; save(); return true; },
     state(){ return {level:level(),frac:frac(),owner:isOwner(),tier:tier(),tag:tag(),badge:badge(),rebirths:rebN()}; } };
   window.RRSTR=RRSTR;
