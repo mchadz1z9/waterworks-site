@@ -86,7 +86,7 @@ kbd{ font:inherit; font-size:13px; background:var(--ledbg); color:#fff; border-r
           <h3>Go to a station</h3>
           <div class="pills" id="goPills"></div>
           <div class="row" id="wRow" style="margin-top:6px"><span class="muted">Weight:</span>
-            <div class="pills"><button data-w="-10">−10</button><button data-w="-5">−5</button><b id="wVal" style="font-size:22px;min-width:110px;text-align:center">—</b><button data-w="5">+5</button><button data-w="25">+25</button><button data-w="100">+100</button><button data-w="10000">+10K</button><button data-w="1000000">+1M</button><button data-w="-1000000">−1M</button><button id="maxW" class="gold" style="display:none" title="Load the heaviest weight you can lift">💪 MAX</button></div>
+            <div class="pills"><button data-w="-10">−10</button><button data-w="-5">−5</button><b id="wVal" style="font-size:22px;min-width:110px;text-align:center">—</b><button data-w="5">+5</button><button data-w="25">+25</button><button data-w="100">+100</button><button data-w="10000">+10K</button><button data-w="1000000">+1M</button><button data-w="-1000000">−1M</button><span style="display:inline-flex;gap:4px;align-items:center"><input id="wIn" type="number" min="5" placeholder="Type lb" style="width:110px;padding:7px 9px;border-radius:9px;border:1px solid #475569;background:#0f172a;color:#fff;font:700 15px system-ui"><button id="wSet">Load</button></span><button id="maxW" class="gold" style="display:none" title="Load the heaviest weight you can lift">💪 MAX</button></div>
           </div>
           <div class="row" style="margin-top:4px">
             <button class="btn" id="leaveBtn">Leave station <kbd>E</kbd></button>
@@ -175,7 +175,7 @@ const gymKey=()=>{ const g=(SV&&SV.gym)||'iron'; return GYMS[g]&&gymOk(GYMS[g])?
 /* how heavy your strength lets you go: 300 lb at 0, ~20,000 at 100, ~2 million at 1,000, 100 million at ~7,100 */
 const strCap=()=>owner()?Infinity:300+Math.pow(strLv(),2)*2;
 const needFor=w=>Math.ceil(Math.sqrt(Math.max(0,w-300)/2));
-const wCap=s=>{ const g=GYMS[gymKey()], cap=Math.min(g.cap,strCap()*3); return s.each?Math.max(5,Math.round(Math.min(cap/6,g.cap/6)/2.5)*2.5):Math.max(45,Math.floor(cap/5)*5); };
+const wCap=s=>{ const g=GYMS[gymKey()], cap=g.cap; return s.each?Math.max(5,Math.round(Math.min(cap/6,g.cap/6)/2.5)*2.5):Math.max(45,Math.floor(cap/5)*5); };
 const weightOf=s=>clamp(SV.w[s.k]||s.start,s.each?5:45,wCap(s));
 /* how strong you are: 1 = brand new, ~2.5 at 100 strength; the owner can move anything */
 const power=()=>(!window.RRSTR?1:RRSTR.owner?1e12:(1+RRSTR.frac*1.5)*Math.max(1,strCap()/1200))*(potionOn('power')?1.5:1);
@@ -529,9 +529,11 @@ function setWeight(d,abs){ if(!PL.at) return; const s=SK[PL.at]; if(s.t!=='w') r
   if(want>wCap(s)&&!owner()){ const g=GYMS[gymKey()], w2=s.each?want*6:want; banner(w2>g.cap?`${g.ic} ${g.n} tops out at ${g.cap.toLocaleString()} lb`:`Too heavy! You need ${needFor(w2).toLocaleString()} strength for that`,'Train more to lift heavier','#f87171',1.8); }
   SV.w[s.k]=clamp(want,s.each?5:45,wCap(s)); saveSV(); sfx.clank(); if(X&&(X.ended||!X.reps)) restart(); syncUI(); }
 
+const typedW=()=>{ const v=+$('wIn').value; if(!(v>0)||!PL.at) return; setWeight(0,v); $('wIn').value=''; $('wIn').blur(); };
+$('wSet').onclick=typedW; $('wIn').addEventListener('keydown',e=>{ e.stopPropagation(); if(e.key==='Enter') typedW(); });
 $('goPills').addEventListener('click',e=>{ const b=e.target.closest('[data-go]'); if(b) goStation(SK[b.dataset.go]); });
 document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>setWeight(+b.dataset.w));
-$('maxW').onclick=()=>{ if(!PL.at) return; const s2=SK[PL.at], g=GYMS[gymKey()], c=Math.min(g.cap,strCap()); setWeight(0,owner()?wCap(s2):s2.each?Math.max(5,Math.floor(c/6/2.5)*2.5):Math.max(45,Math.floor(c/5)*5)); };   /* MAX = the heaviest you can really lift */
+$('maxW').onclick=()=>{ if(!PL.at) return; const s2=SK[PL.at], step=s2.each?2.5:5; setWeight(0,owner()?wCap(s2):Math.min(wCap(s2),Math.max(s2.each?5:45,Math.floor(maxLift(s2)/step)*step))); };
 function renderGyms(){ const el=$('gymPills'); if(!el) return; const lv=strLv(), cur=gymKey();
   el.innerHTML=Object.entries(GYMS).map(([k,g])=>{ const ok=gymOk(g); return `<button data-gym="${k}" class="${cur===k?'on':''}" ${ok?'':'disabled'} title="${ok?'':'Needs '+g.need.toLocaleString()+' strength'+(g.rb?' and '+g.rb+' rebirth'+(g.rb>1?'s':''):'')}">${g.ic} ${g.n}${ok?'':' 🔒'}</button>`; }).join('');
   const g=GYMS[cur], nx=Object.values(GYMS).find(q=>!gymOk(q)), fmtL=v=>v>=1e21?'∞':v.toLocaleString(); $('gymInfo').textContent=`${g.ic} ${g.n}: bars up to ${fmtL(g.cap)} lb · your strength lets you load ${owner()?'anything — ∞':fmtL(Math.min(g.cap,strCap()))+' lb'}${!owner()&&nx?` · next: ${nx.ic} ${nx.n} at ${nx.need.toLocaleString()} strength${nx.rb?' + '+nx.rb+' rebirth'+(nx.rb>1?'s':''):''}`:''} · world boost ×${world().mult}`; renderRebirth(); renderPets();
