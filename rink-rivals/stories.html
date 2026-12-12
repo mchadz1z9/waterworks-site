@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Story Time</title>
+<link rel="stylesheet" href="apps.css">
+<style>
+#shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.book{border-radius:16px;padding:14px;cursor:pointer;color:#fff;min-height:150px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 8px 24px #0006;position:relative;transition:transform .15s}
+.book:hover{transform:translateY(-3px) rotate(-1deg)}
+.book .e{font-size:44px}.book b{font:900 16px system-ui;text-shadow:0 1px 3px #0008}
+.book .rd{position:absolute;top:10px;right:10px;background:#0007;border-radius:999px;padding:2px 8px;font:800 11px system-ui}
+#reader{display:none}
+.page{background:#fffbeb;color:#292524;border-radius:20px;padding:22px 22px 26px;box-shadow:0 14px 40px #0008;font:500 clamp(19px,2.6vw,24px)/1.65 Georgia,'Times New Roman',serif}
+.page h2{font:900 clamp(24px,4vw,34px) system-ui;margin:0 0 4px;color:#1c1917}
+.page .big{font-size:64px;text-align:center}
+.w{border-radius:6px;transition:background .1s}
+.w.on{background:#fde047;box-shadow:0 0 0 3px #fde047}
+.moral{margin-top:18px;background:#fef3c7;border:2px dashed #d97706;border-radius:14px;padding:12px 14px;font:700 17px system-ui;color:#78350f}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.q{margin-top:14px}.q button{display:block;width:100%;text-align:left;margin-top:8px}
+</style>
+</head>
+<body>
+<script src="apps.js"></script>
+<script>APP.header('Story Time','📖')</script>
+<main>
+  <div id="lib"><p class="sub">Classic fables, told in simple words. Tap a book, then press ▶ Read to me and follow along as the words light up!</p><div id="shelf"></div></div>
+  <div id="reader">
+    <div class="ctl"><button class="btn g" id="back">← All stories</button><button class="btn" id="play">▶ Read to me</button><button class="btn g" id="stop">⏹ Stop</button><select class="in" id="voice" aria-label="Voice"></select><select class="in" id="rate" aria-label="Speed"><option value=".75">🐢 Slow</option><option value=".9" selected>🙂 Normal</option><option value="1.1">🐇 Fast</option></select></div>
+    <div class="page" id="page"></div>
+    <div class="card q" id="quiz"></div>
+  </div>
+  <div class="credit">Fables from Aesop and other old storytellers (public domain), retold for Arcade Rivals. Reading voice: your device's built-in speech.</div>
+</main>
+<script src="fables-data.js"></script>
+<script>
+const {$,esc,toast,LSg,LSs,coins,shuffle}=APP;
+const F=window.RR_FABLES||[]; let cur=null, words=[], utt=null;
+const read=()=>LSg('stRead',{});
+function shelf(){ const R=read(); $('#shelf').innerHTML=F.map(f=>`<div class="book" data-id="${f.id}" style="background:linear-gradient(150deg,${f.c})">${R[f.id]?'<span class="rd">✓ read</span>':''}<span class="e">${f.e}</span><b>${esc(f.t)}</b></div>`).join('');
+  document.querySelectorAll(".book").forEach(el=>el.onclick=()=>openStory(el.dataset.id)); }
+function openStory(id){ stop(); cur=F.find(f=>f.id===id); $('#lib').style.display='none'; $('#reader').style.display='block'; scrollTo(0,0);
+  let i=0; const html=cur.s.split(/(\s+)/).map(p=>/\s/.test(p)||!p?p:`<span class="w" data-i="${i++}">${esc(p)}</span>`).join('');
+  $('#page').innerHTML=`<div class="big">${cur.e}</div><h2>${esc(cur.t)}</h2><p>${html}</p><div class="moral" id="moral" style="display:none">💡 The lesson: ${esc(cur.m)}</div>`;
+  words=[...document.querySelectorAll('#page .w')]; $('#quiz').innerHTML='<button class="btn g" id="done">✅ I finished the story!</button>'; $('#done').onclick=finish; history.replaceState(null,'','#'+id); }
+function back(){ stop(); $('#reader').style.display='none'; $('#lib').style.display='block'; shelf(); history.replaceState(null,'',location.pathname); }
+/* map character offsets to word spans for highlighting */
+function play(){ if(!('speechSynthesis' in window)) return toast('Your browser cannot read aloud, but you can read it yourself!'); stop();
+  const text=cur.s; utt=new SpeechSynthesisUtterance(text); utt.rate=+$('#rate').value; utt.pitch=1.05; const vs=speechSynthesis.getVoices(), v=vs.find(x=>x.name===$('#voice').value); if(v) utt.voice=v;
+  const starts=[]; let pos=0; text.split(/(\s+)/).forEach(p=>{ if(p&&!/\s/.test(p)) starts.push(pos); pos+=p.length; });
+  utt.onboundary=e=>{ if(e.name&&e.name!=='word') return; let k=0; while(k+1<starts.length&&starts[k+1]<=e.charIndex) k++; words.forEach(w=>w.classList.remove('on')); const w=words[k]; if(w){ w.classList.add('on'); const r=w.getBoundingClientRect(); if(r.top<80||r.bottom>innerHeight-40) w.scrollIntoView({block:'center',behavior:'smooth'}); } };
+  utt.onend=()=>{ words.forEach(w=>w.classList.remove('on')); $('#moral').style.display='block'; $('#play').textContent='▶ Read again'; };
+  speechSynthesis.speak(utt); $('#play').textContent='🔊 Reading…'; }
+function stop(){ try{ speechSynthesis.cancel(); }catch(e){} words.forEach(w=>w.classList.remove('on')); if($('#play')) $('#play').textContent='▶ Read to me'; }
+function finish(){ $('#moral').style.display='block'; const others=shuffle(F.filter(f=>f.id!==cur.id)).slice(0,2).map(f=>f.m), opts=shuffle([cur.m,...others]);
+  $('#quiz').innerHTML=`<b>🤔 Quick question: what is the lesson of this story?</b>${opts.map(o=>`<button class="btn g" data-ok="${o===cur.m?1:0}">${esc(o)}</button>`).join('')}`;
+  $('#quiz').querySelectorAll('button').forEach(b=>b.onclick=()=>{ if(b.dataset.ok==='1'){ b.style.background='#16a34a'; const R=read(); if(!R[cur.id]){ R[cur.id]=Date.now(); LSs('stRead',R); coins(15,'Read a story'); if(Object.keys(R).length===F.length) coins(200,'Read every story!'); } $('#quiz').insertAdjacentHTML('beforeend',`<p>🎉 Yes! You have read <b>${Object.keys(read()).length}</b> of ${F.length} stories.</p><button class="btn" id="nx">📚 Next story</button>`); $('#nx').onclick=()=>{ const R2=read(), n=F.find(f=>!R2[f.id])||F[(F.indexOf(cur)+1)%F.length]; openStory(n.id); }; $('#quiz').querySelectorAll('button[data-ok]').forEach(x=>x.disabled=true); } else { b.style.background='#7f1d1d'; b.disabled=true; } }); }
+function voices(){ const vs=(window.speechSynthesis?speechSynthesis.getVoices():[]).filter(v=>/^en/i.test(v.lang)); $('#voice').innerHTML=vs.length?vs.map(v=>`<option>${esc(v.name)}</option>`).join(''):'<option>Default voice</option>'; const pick=vs.find(v=>/natural|samantha|google us|aria|jenny/i.test(v.name)); if(pick) $('#voice').value=pick.name; }
+if(window.speechSynthesis){ voices(); speechSynthesis.onvoiceschanged=voices; }
+$('#back').onclick=back; $('#play').onclick=play; $('#stop').onclick=stop; addEventListener('pagehide',stop);
+shelf(); const h=location.hash.slice(1); if(F.some(f=>f.id===h)) openStory(h);
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

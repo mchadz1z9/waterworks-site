@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Ocean Explorer</title>
+<link rel="stylesheet" href="apps.css">
+<style>
+body{background:linear-gradient(180deg,#0c4a6e 0,#082f49 40%,#020617 100%) fixed}
+.place{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.place b{font:900 18px system-ui}
+.sc{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}.sc::-webkit-scrollbar{display:none}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-top:12px}
+.spc{background:var(--p1);border:1px solid var(--line);border-radius:16px;overflow:hidden;cursor:pointer;position:relative;transition:transform .15s}
+.spc:hover{transform:translateY(-3px)}
+.spc img{width:100%;aspect-ratio:1;object-fit:cover;display:block;background:var(--p2)}
+.spc .t{padding:8px 10px}.spc .t b{display:block;font:800 14px system-ui;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spc .t span{font-size:12px;color:var(--mut)}
+.spc .ok{position:absolute;top:8px;right:8px;background:#16a34a;border-radius:999px;padding:2px 8px;font:800 12px system-ui}
+#dlg{position:fixed;inset:0;z-index:60;background:#000b;display:none;align-items:center;justify-content:center;padding:14px}
+#dlg.on{display:flex}
+#dlg .box{background:var(--p1);border:1px solid var(--line);border-radius:20px;max-width:640px;width:100%;max-height:90vh;overflow:auto}
+#dlg img{width:100%;max-height:52vh;object-fit:contain;background:#000;display:block}
+#dlg .in2{padding:14px}
+.cs{display:inline-block;border-radius:999px;padding:3px 10px;font:800 12px system-ui;margin:4px 6px 0 0;background:var(--p3)}
+.stat{font:900 26px system-ui}
+</style>
+</head>
+<body>
+<script src="apps.js"></script>
+<script>APP.header('Ocean Explorer','🐠')</script>
+<main>
+  <p class="sub">Dive into real oceans around the world! These are sea creatures that divers and snorkelers really photographed there. Open a creature to add it to your Dive Log.</p>
+  <div class="card">
+    <div class="place"><span>📍</span><b id="pn">…</b><span class="sp0" style="flex:1"></span><button class="chip" id="chg">Change place</button></div>
+    <div id="pform" style="display:none;margin-bottom:10px">
+      <div class="row"><input class="in" id="city" placeholder="Type a beach or coastal town" style="flex:1;min-width:180px"><button class="btn" id="go">Search</button><button class="btn g" id="gl">📍 Use my location</button></div>
+      <div class="muted small" style="margin:10px 0 6px">Or dive somewhere famous:</div>
+      <div class="sc" id="famous"></div>
+    </div>
+    <div class="sc" id="grp"></div>
+    <div class="sc" id="when" style="margin-top:6px"></div>
+  </div>
+  <div class="row" style="margin-top:14px;justify-content:space-between">
+    <div><span class="stat" id="nSp">0</span> <span class="muted">sea creatures found here</span></div>
+    <div><span class="stat" id="nMe">0</span> <span class="muted">in your Dive Log</span> <button class="chip" id="mine">📘 Dive Log</button></div>
+  </div>
+  <div id="list"><div class="load">Diving down…</div></div>
+  <div class="row" style="justify-content:center;margin-top:14px"><button class="btn g" id="more" style="display:none">Show more</button></div>
+  <div class="credit">Sightings and photos: iNaturalist community (each photo's credit is shown). Descriptions: Wikipedia. Never touch sea creatures or coral: look, don't touch!</div>
+</main>
+<div id="dlg"><div class="box" id="dbox"></div></div>
+<script>
+const {$,esc,get,toast,LSg,LSs,coins}=APP;
+const ALL='47178,47273,152871,47668,48332,47533,39657,47459,372843,47113';
+const GROUPS=[['all','🌊 All sea life',ALL],['fish','🐟 Fish','47178'],['shark','🦈 Sharks and rays','47273'],['whale','🐋 Whales and dolphins','152871'],['turtle','🐢 Sea turtles','39657'],['octo','🐙 Octopus and squid','47459'],['jelly','🪼 Jellyfish','48332'],['coral','🪸 Coral and anemones','47533'],['star','⭐ Sea stars','47668'],['slug','🐌 Sea slugs','47113'],['seal','🦭 Seals','372843']];
+const WHEN=[['m','This month',30],['y','This year',365],['a','All time',0]];
+const FAMOUS=[['Great Barrier Reef, Australia',-16.5,145.9],['Hawaii, USA',20.8,-156.5],['Red Sea, Egypt',27.3,33.9],['Monterey Bay, California',36.6,-121.9],['Galápagos Islands',-0.7,-90.4],['Bonaire, Caribbean',12.15,-68.27],['Maldives',3.2,73.2],['Raja Ampat, Indonesia',-0.5,130.6],['Florida Keys, USA',24.7,-81.1],['Cape Town, South Africa',-34.1,18.4],['Okinawa, Japan',26.3,127.8],['Mediterranean, Spain',41.7,3.0]];
+let st={g:LSg('ocG','all'),w:LSg('ocW','a'),page:1,items:[],mine:false};
+const spotted=()=>LSg('ocLog',{});
+function place(){ return LSg('ocPlace',null)||{n:'Great Barrier Reef, Australia',la:-16.5,lo:145.9,wild:1}; }
+function chips(el,arr,cur,on){ el.innerHTML=arr.map(a=>`<button class="chip ${a[0]===cur?'on':''}" data-k="${a[0]}">${a[1]}</button>`).join(''); el.querySelectorAll('button').forEach(b=>b.onclick=()=>on(b.dataset.k)); }
+function draw(){ chips($('#grp'),GROUPS,st.g,k=>{ st.g=k; LSs('ocG',k); st.mine=false; load(true); draw(); }); chips($('#when'),WHEN,st.w,k=>{ st.w=k; LSs('ocW',k); st.mine=false; load(true); draw(); }); $('#nMe').textContent=Object.keys(spotted()).length; }
+function setPlace(p){ LSs('ocPlace',p); $('#pform').style.display='none'; $('#pn').textContent=p.n; st.mine=false; load(true); }
+$('#chg').onclick=()=>{ const f=$('#pform'); f.style.display=f.style.display==='none'?'block':'none'; };
+$('#famous').innerHTML=FAMOUS.map((f,i)=>`<button class="chip" data-i="${i}">${esc(f[0])}</button>`).join('');
+$('#famous').querySelectorAll('button').forEach(b=>b.onclick=()=>{ const f=FAMOUS[+b.dataset.i]; setPlace({n:f[0],la:f[1],lo:f[2],wild:1}); });
+const go=async()=>{ const q=$('#city').value.trim(); if(!q) return; try{ const r=(await get('https://geocoding-api.open-meteo.com/v1/search?count=1&name='+encodeURIComponent(q),{ttl:86400})).results; if(!r||!r[0]) return toast('Place not found. Try another spelling.'); setPlace({n:r[0].name+(r[0].country_code?', '+r[0].country_code:''),la:r[0].latitude,lo:r[0].longitude}); }catch(e){ toast('Search is busy. Try again.'); } };
+$('#go').onclick=go; $('#city').onkeydown=e=>{ if(e.key==='Enter') go(); };
+$('#gl').onclick=()=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>setPlace({n:'Near you',la:+p.coords.latitude.toFixed(2),lo:+p.coords.longitude.toFixed(2)}),()=>toast('Location was not allowed. Type a place instead.')):toast('Location is not available. Type a place.');
+function card(t,count){ const s=spotted()[t.id]; const nm=t.preferred_common_name||t.name; const ph=t.default_photo&&(t.default_photo.medium_url||t.default_photo.square_url);
+  return `<div class="spc" data-id="${t.id}">${s?'<span class="ok">✓ logged</span>':''}<img loading="lazy" alt="${esc(nm)}" src="${esc(ph||'')}"><div class="t"><b>${esc(nm.replace(/^\w/,c=>c.toUpperCase()))}</b><span>${count!=null?count.toLocaleString()+' sightings':esc(t.name)}</span></div></div>`; }
+function bind(){ document.querySelectorAll('#list .spc').forEach(el=>el.onclick=()=>detail(+el.dataset.id)); }
+async function load(reset){ const p=place(); if(!p){ $('#pn').textContent='Pick a place'; $('#pform').style.display='block'; $('#list').innerHTML='<div class="card muted">Choose your town, use your location, or visit a famous wild place to see what lives there.</div>'; return; }
+  $('#pn').textContent=p.n; if(reset){ st.page=1; st.items=[]; $('#list').innerHTML='<div class="load">Diving down…</div>'; }
+  const w=WHEN.find(x=>x[0]===st.w), g=GROUPS.find(x=>x[0]===st.g);
+  let u=`https://api.inaturalist.org/v1/observations/species_counts?lat=${p.la}&lng=${p.lo}&radius=${p.wild?100:60}&quality_grade=research&photos=true&per_page=30&page=${st.page}&locale=en`;
+  u+='&taxon_id='+(g?g[2]:ALL); if(w&&w[2]){ const d=new Date(Date.now()-w[2]*864e5); u+='&d1='+d.toISOString().slice(0,10); }
+  try{ const d=await get(u,{ttl:3600}); $('#nSp').textContent=(d.total_results||0).toLocaleString();
+    const rs=(d.results||[]).filter(r=>r.taxon&&r.taxon.default_photo); rs.forEach(r=>st.items.push(r));
+    if(!st.items.length){ $('#list').innerHTML='<div class="card muted">Nobody has posted any of these here yet. Try "All time", a different group, or another place.</div>'; $('#more').style.display='none'; return; }
+    $('#list').innerHTML=st.items.map(r=>card(r.taxon,r.count)).join(''); bind();
+    $('#more').style.display=(d.total_results>st.page*30)?'inline-flex':'none';
+  }catch(e){ APP.err($('#list')); $('#more').style.display='none'; } }
+$('#more').onclick=()=>{ st.page++; load(false); };
+$('#mine').onclick=()=>{ st.mine=!st.mine; if(!st.mine) return load(true); const S=Object.values(spotted()).sort((a,b)=>b.at-a.at); $('#more').style.display='none';
+  $('#list').innerHTML=S.length?S.map(s=>card({id:s.id,preferred_common_name:s.n,name:s.sci,default_photo:{medium_url:s.ph}},null)).join(''):'<div class="card muted">Your Dive Log is empty. Tap any sea creature to add it!</div>'; bind(); };
+async function detail(id){ $('#dlg').classList.add('on'); $('#dbox').innerHTML='<div class="load">Loading…</div>';
+  try{ const t=(await get('https://api.inaturalist.org/v1/taxa/'+id+'?locale=en',{ttl:86400})).results[0]; const nm=(t.preferred_common_name||t.name).replace(/^\w/,c=>c.toUpperCase());
+    const ph=t.default_photo||{}; const big=(ph.medium_url||'').replace('/medium.','/large.');
+    const txt=(t.wikipedia_summary||'').replace(/<[^>]+>/g,'').replace(/\s+/g,' ').trim();
+    const cons=t.conservation_status&&t.conservation_status.status_name; const S=spotted(), on=!!S[id]; if(!on){ S[id]={id,n:nm,sci:t.name,ph:ph.medium_url||'',at:Date.now()}; LSs('ocLog',S); const day=new Date().toDateString(), dc=LSg('ocCoins',{d:'',n:0}); if(dc.d!==day){ dc.d=day; dc.n=0; } if(dc.n<15){ dc.n++; LSs('ocCoins',dc); coins(5,'New sea creature'); } const n=Object.keys(S).length; toast(`📘 New in your Dive Log! (${n})`); if([25,50,100].includes(n)) coins(n*2,'Dive Log: '+n+' creatures!'); draw(); const el=document.querySelector(`#list .spc[data-id="${id}"]`); if(el&&!el.querySelector('.ok')) el.insertAdjacentHTML('afterbegin','<span class="ok">✓ logged</span>'); }
+    $('#dbox').innerHTML=`<img src="${esc(big||ph.medium_url||'')}" alt="${esc(nm)}" onerror="this.src='${esc(ph.medium_url||'')}'"><div class="in2"><h2 style="margin:0">${esc(nm)}</h2><div class="muted"><i>${esc(t.name)}</i></div>
+      <div><span class="cs">${(t.observations_count||0).toLocaleString()} sightings worldwide</span>${cons?`<span class="cs" style="background:#7c2d12">⚠️ ${esc(cons)}</span>`:''}${t.extinct?'<span class="cs">Extinct</span>':''}</div>
+      <p>${esc(txt||'No description yet.')}</p><div class="muted small">${esc(ph.attribution||'')}</div>
+      <div class="row" style="margin-top:12px"><span class="cs" style="background:#0e7490">📘 In your Dive Log</span>${t.wikipedia_url?`<a class="btn g" href="${esc(t.wikipedia_url)}" target="_blank" rel="noopener">📖 Read more</a>`:''}<button class="btn g" id="cls">Close</button></div></div>`;
+    $('#cls').onclick=close; 
+  }catch(e){ $('#dbox').innerHTML='<div class="in2"><div class="err">Could not load this one.</div><button class="btn g" onclick="close()">Close</button></div>'; } }
+function close(){ $('#dlg').classList.remove('on'); }
+$('#dlg').onclick=e=>{ if(e.target.id==='dlg') close(); }; document.addEventListener('keydown',e=>{ if(e.key==='Escape') close(); });
+draw(); load(true);
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

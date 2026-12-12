@@ -2,7 +2,7 @@
 (function(){
   const $=s=>document.querySelector(s), esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const LSg=(k,d)=>{ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } }, LSs=(k,v)=>{ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} };
-  function header(title,icon){ const h=document.createElement('header'); h.id='hd'; h.innerHTML=`<a class="bk" href="explore" aria-label="Back to Explore">←</a><span class="ic">${icon}</span><h1>${esc(title)}</h1><span class="sp"></span><a class="ex" href="explore">🧭 Explore</a><a class="ex" href="index">🎮 Games</a>`; document.body.prepend(h); document.title='Arcade Rivals - '+title; }
+  function header(title,icon){ const h=document.createElement('header'); h.id='hd'; h.innerHTML=`<a class="bk" href="explore" aria-label="Back to New apps">←</a><span class="ic">${icon}</span><h1>${esc(title)}</h1><span class="sp"></span><a class="ex" href="explore">🧭 New apps</a><a class="ex" href="index">🎮 Games</a>`; document.body.prepend(h); document.title='Arcade Rivals - '+title; }
   /* fetch JSON with a timeout and a small cache (sessionStorage), so pages feel instant and free APIs aren't hammered */
   async function get(url,o){ o=o||{}; const key='ap:'+url, ttl=(o.ttl||600)*1000; if(ttl>0){ try{ const c=JSON.parse(sessionStorage.getItem(key)||'null'); if(c&&Date.now()-c.t<ttl) return c.d; }catch(e){} }
     const ac=new AbortController(), tm=setTimeout(()=>ac.abort(),o.timeout||12000);
