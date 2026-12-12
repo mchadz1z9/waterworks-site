@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Snack Detective</title>
+<link rel="stylesheet" href="apps.css">
+<style>
+body{background:radial-gradient(900px 600px at 80% 0,#14532d44,transparent),radial-gradient(700px 500px at 0 60%,#9a341244,transparent),#07070c}
+.sc{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}.sc::-webkit-scrollbar{display:none}
+.big{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap}.big input{flex:1;min-width:0}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-top:10px}
+.pd{background:var(--p1);border:1px solid var(--line);border-radius:16px;padding:10px;cursor:pointer;display:flex;flex-direction:column;gap:6px}
+.pd:hover{border-color:var(--acc)}
+.pd .im{height:130px;border-radius:12px;background:#fff;display:grid;place-items:center;overflow:hidden}.pd .im img{max-width:100%;max-height:100%;object-fit:contain}
+.pd b{font:800 14px system-ui;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pd .br{font-size:12px;color:var(--mut)}
+.ns{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;font:900 15px system-ui;color:#fff}
+.ns-a{background:#038141}.ns-b{background:#85bb2f}.ns-c{background:#fecb02;color:#222}.ns-d{background:#ee8100}.ns-e{background:#e63e11}.ns-x{background:#475569;font-size:11px}
+.cubes{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px}
+.cube{width:14px;height:14px;border-radius:3px;background:linear-gradient(135deg,#fff,#dbeafe);box-shadow:inset -2px -2px 0 #93c5fd88}
+.cube.h{width:7px}
+#dlg{position:fixed;inset:0;z-index:60;background:#000b;display:none;align-items:center;justify-content:center;padding:14px}#dlg.on{display:flex}
+#dlg .box{background:var(--p1);border:1px solid var(--line);border-radius:20px;max-width:560px;width:100%;max-height:90vh;overflow:auto;padding:16px}
+.bar{margin:10px 0}.bar .l{display:flex;justify-content:space-between;font:700 14px system-ui}.bar .t{height:12px;border-radius:7px;background:var(--p3);overflow:hidden;margin-top:4px}.bar .t i{display:block;height:100%;border-radius:7px}
+.lo{background:#22c55e}.md{background:#f59e0b}.hi{background:#ef4444}
+#cam{width:100%;max-height:50vh;border-radius:14px;background:#000;display:none;margin-top:10px}
+.vs{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:stretch;margin-top:12px}
+.vs .pd{align-items:center;text-align:center;transition:transform .15s}.vs .pd:hover{transform:scale(1.02)}
+.vs .or{align-self:center;font:900 22px system-ui;color:var(--mut)}
+.pd.win{border-color:#22c55e;box-shadow:0 0 0 2px #22c55e}.pd.lose{opacity:.6}
+.score{font:900 22px system-ui}
+@media(max-width:560px){.vs{grid-template-columns:1fr 1fr}.vs .or{display:none}.pd .im{height:100px}}
+</style>
+</head>
+<body>
+<script src="apps.js"></script>
+<script>APP.header('Snack Detective','🍎')</script>
+<main>
+  <p class="sub">Look up real foods and drinks and see what's inside. How many sugar cubes are hiding in your favourite cereal? 🧊 = 4 grams of sugar.</p>
+  <div class="sc" id="tabs"></div>
+  <div id="view"></div>
+  <div class="credit">Food data: Open Food Facts, made by volunteers (it can have mistakes, so always check the real label). Sugar cubes are worked out per 100 g.</div>
+</main>
+<div id="dlg"><div class="box" id="dbox"></div></div>
+<script>
+const {$,esc,get,toast,LSg,LSs,coins,daily,shuffle}=APP;
+const F='code,product_name,brands,nutriscore_grade,image_front_small_url,nutriments,categories_tags,quantity,serving_size';
+const CATS=[['🥣 Cereal','breakfast-cereals'],['🍪 Cookies','biscuits-and-cakes'],['🍫 Chocolate','chocolates'],['🍬 Candy','confectioneries'],['🥤 Sodas','sodas'],['🧃 Juice','fruit-juices'],['🥨 Chips','salty-snacks'],['🥛 Yogurt','yogurts'],['🍦 Ice cream','ice-creams'],['🥜 Spreads','spreads']];
+const NOPE=/alcohol|beer|wine|spirit|liqueur|cider|vodka|whisk|rum\b|champagne|tobacco|energy-drink/i;
+const good=p=>p&&p.product_name&&p.nutriments&&p.nutriments.sugars_100g!=null&&!NOPE.test((p.categories_tags||[]).join(' ')+' '+p.product_name);
+let tab=LSg('snTab','look');
+function tabs(){ $('#tabs').innerHTML=[['look','🔎 Look up'],['game','🧊 Sugar Showdown']].map(t=>`<button class="chip ${t[0]===tab?'on':''}" data-k="${t[0]}">${t[1]}</button>`).join(''); $('#tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{ tab=b.dataset.k; LSs('snTab',tab); stopCam(); tabs(); view(); }); }
+const ns=g=>`<span class="ns ns-${/^[a-e]$/.test(g||'')?g:'x'}" title="Nutri-Score">${/^[a-e]$/.test(g||'')?g.toUpperCase():'?'}</span>`;
+function cubes(s,max){ const n=Math.max(0,s)/4, full=Math.floor(n), half=n-full>=.5; let h=''; for(let i=0;i<Math.min(full,max||40);i++) h+='<i class="cube"></i>'; if(half&&full<(max||40)) h+='<i class="cube h"></i>'; return `<div class="cubes" title="${(+s).toFixed(1)} g sugar">${h||'<span class="muted small">almost no sugar!</span>'}</div>`; }
+function card(p,i){ const s=+p.nutriments.sugars_100g; return `<div class="pd" data-i="${i}"><div class="im">${p.image_front_small_url?`<img loading="lazy" src="${esc(p.image_front_small_url)}" alt="">`:'<span style="font-size:40px">🍽️</span>'}</div><b>${esc(p.product_name)}</b><div class="br">${esc((p.brands||'').split(',')[0])}</div><div class="row" style="gap:6px">${ns(p.nutriscore_grade)}<span class="small"><b>${s.toFixed(1)} g</b> sugar / 100 g</span></div>${cubes(s,25)}</div>`; }
+let LIST=[];
+function view(){ if(tab==='game') return gameHome();
+  $('#view').innerHTML=`<div class="big"><input class="in" id="q" placeholder="Search a food (try: cereal, apple juice)"><button class="btn" id="go">🔎</button><button class="btn g" id="scan">📷 Scan barcode</button></div>
+    <video id="cam" playsinline muted></video><div class="sc" id="cats"></div><div id="list"></div>`;
+  $('#cats').innerHTML=CATS.map((c,i)=>`<button class="chip" data-i="${i}">${c[0]}</button>`).join('');
+  $('#cats').querySelectorAll('button').forEach(b=>b.onclick=()=>{ $('#cats').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); byCat(CATS[+b.dataset.i][1]); });
+  $('#go').onclick=search; $('#q').onkeydown=e=>{ if(e.key==='Enter') search(); }; $('#scan').onclick=scan;
+  $('#cats').querySelector('button').click(); }
+function show(L){ LIST=L.filter(good); $('#list').innerHTML=LIST.length?LIST.map(card).join(''):'<div class="card muted">Nothing found. Try another word!</div>'; document.querySelectorAll('#list .pd').forEach(el=>el.onclick=()=>detail(LIST[+el.dataset.i])); }
+async function byCat(c){ $('#list').innerHTML='<div class="load">Reading labels…</div>'; try{ const d=await get(`https://world.openfoodfacts.org/api/v2/search?categories_tags_en=${c}&sort_by=unique_scans_n&page_size=40&fields=${F}`,{ttl:86400,timeout:20000}); show(d.products||[]); }catch(e){ APP.err($('#list')); } }
+async function search(){ const v=$('#q').value.trim(); if(!v) return; if(/^\d{8,14}$/.test(v)) return byCode(v); $('#cats').querySelectorAll('button').forEach(x=>x.classList.remove('on')); $('#list').innerHTML='<div class="load">Searching…</div>';
+  try{ const d=await get(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(v)}&search_simple=1&action=process&json=1&page_size=40&sort_by=unique_scans_n&fields=${F}`,{ttl:86400,timeout:20000}); show(d.products||[]); daily('snacks',10,'Snack detective'); }catch(e){ APP.err($('#list')); } }
+async function byCode(code){ try{ const d=await get(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${F}`,{ttl:86400}); if(d.product&&good(d.product)){ detail(d.product); daily('snackscan',25,'Scanned a snack'); } else toast('That barcode is not in the food library yet.'); }catch(e){ toast('Could not look that up.'); } }
+let stream=null, scanT=0;
+function stopCam(){ clearInterval(scanT); if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; } const v=$('#cam'); if(v) v.style.display='none'; }
+async function scan(){ if(stream) return stopCam();
+  if(!('BarcodeDetector' in window)){ toast('Your browser cannot scan. Type the numbers under the barcode instead!',3500); $('#q').placeholder='Type the barcode numbers'; $('#q').focus(); return; }
+  try{ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}); const v=$('#cam'); v.srcObject=stream; v.style.display='block'; await v.play();
+    const det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']}); toast('Point the camera at a barcode');
+    scanT=setInterval(async()=>{ try{ const r=await det.detect(v); if(r[0]){ const c=r[0].rawValue; stopCam(); byCode(c); } }catch(e){} },400);
+  }catch(e){ stopCam(); toast('Camera not allowed. Type the barcode numbers instead.'); } }
+function lvl(v,lo,hi){ return v<=lo?'lo':v>hi?'hi':'md'; }
+function bar(name,v,lo,hi,max,u){ if(v==null||isNaN(v)) return ''; const c=lvl(v,lo,hi); return `<div class="bar"><div class="l"><span>${name}</span><span>${(+v).toFixed(1)} ${u||'g'} <span class="small muted">${c==='lo'?'low':c==='hi'?'high':'medium'}</span></span></div><div class="t"><i class="${c}" style="width:${Math.min(100,100*v/max)}%"></i></div></div>`; }
+function detail(p){ const n=p.nutriments, s=+n.sugars_100g; $('#dlg').classList.add('on');
+  const sv=n.sugars_serving!=null&&p.serving_size?`<p class="small">One serving (${esc(p.serving_size)}) has about <b>${(+n.sugars_serving).toFixed(1)} g</b> of sugar: <b>${(n.sugars_serving/4).toFixed(1)}</b> sugar cubes.</p>`:'';
+  $('#dbox').innerHTML=`<div class="row" style="align-items:flex-start;gap:14px;flex-wrap:nowrap"><div class="pd" style="cursor:default;padding:0;border:0;width:110px;flex:none"><div class="im">${p.image_front_small_url?`<img src="${esc(p.image_front_small_url)}" alt="">`:'🍽️'}</div></div>
+    <div style="min-width:0"><h2 style="margin:0">${esc(p.product_name)}</h2><div class="muted">${esc(p.brands||'')} ${p.quantity?'· '+esc(p.quantity):''}</div><div class="row" style="margin-top:6px">${ns(p.nutriscore_grade)}<span class="small muted">Nutri-Score: A is the healthiest, E is a sometimes food</span></div></div></div>
+    <h3 style="margin:14px 0 4px">🧊 ${(s/4).toFixed(1)} sugar cubes in every 100 g</h3>${cubes(s,60)}${sv}
+    ${bar('🍬 Sugar',s,5,22.5,60)}${bar('🧈 Fat',+n.fat_100g,3,17.5,60)}${bar('🧂 Salt',+n.salt_100g,.3,1.5,4)}${bar('💪 Protein',+n.proteins_100g,99,999,40)}${bar('🌾 Fibre',+n.fiber_100g,99,999,20)}
+    ${n['energy-kcal_100g']!=null?`<p class="small muted">⚡ ${Math.round(n['energy-kcal_100g'])} calories per 100 g</p>`:''}
+    <p class="small muted">Green = low, orange = medium, red = high (per 100 g). Treats are fine sometimes! Balance is the secret.</p>
+    <div class="row"><button class="btn" id="cl">Close</button></div>`;
+  $('#cl').onclick=()=>$('#dlg').classList.remove('on'); }
+$('#dlg').onclick=e=>{ if(e.target.id==='dlg') $('#dlg').classList.remove('on'); };
+/* Sugar Showdown: which one has more sugar? */
+let G=null;
+addEventListener('load',()=>{ try{ RRL.boards('snacks',[{id:'show',name:'Sugar Showdown',mode:'max'}]); }catch(e){} });
+function gameHome(){ $('#view').innerHTML=`<div class="card" style="text-align:center;margin-top:12px"><div style="font-size:46px">🧊</div><h2 style="margin:4px 0">Sugar Showdown</h2><p class="muted">Two real foods. Tap the one with <b>more sugar</b>. 10 rounds. Some answers will surprise you!</p><div class="row" style="justify-content:center"><button class="btn" id="st">▶ Play</button><button class="btn g" id="lb">🏆 Leaderboard</button></div><p class="small muted">Best: <b>${LSg('snBest',0)}</b>/10</p></div>`;
+  $('#st').onclick=startGame; $('#lb').onclick=()=>{ try{ RRL.show(); }catch(e){} }; }
+async function startGame(){ $('#view').innerHTML='<div class="load">Filling the shopping cart…</div>';
+  try{ const picks=shuffle(CATS.slice()).slice(0,4); const all=[]; for(const c of picks){ const d=await get(`https://world.openfoodfacts.org/api/v2/search?categories_tags_en=${c[1]}&sort_by=unique_scans_n&page_size=40&fields=${F}`,{ttl:86400,timeout:20000}); all.push(...(d.products||[]).filter(p=>good(p)&&p.image_front_small_url)); }
+    const P=shuffle(all); G={P,r:0,right:0,pool:P}; round(); }catch(e){ APP.err($('#view')); } }
+function round(){ if(G.r>=10) return endGame(); let a,b,t=0; do{ a=G.pool[(Math.random()*G.pool.length)|0]; b=G.pool[(Math.random()*G.pool.length)|0]; t++; }while((a===b||Math.abs(a.nutriments.sugars_100g-b.nutriments.sugars_100g)<2)&&t<200);
+  $('#view').innerHTML=`<div class="row" style="justify-content:space-between;margin-top:12px"><span class="score">Round ${G.r+1}/10</span><span class="score">✅ ${G.right}</span></div><p class="muted" style="text-align:center;margin:6px 0">Which has <b>more sugar</b> per 100 g?</p>
+    <div class="vs"><div class="pd" id="A">${inner(a)}</div><div class="or">VS</div><div class="pd" id="B">${inner(b)}</div></div><div id="msg" style="text-align:center;margin-top:12px;min-height:60px"></div>`;
+  const pick=w=>{ if(G.lock) return; G.lock=1; const sa=+a.nutriments.sugars_100g, sb=+b.nutriments.sugars_100g, ok=(w==='A')===(sa>sb); if(ok) G.right++;
+    $('#A').classList.add(sa>sb?'win':'lose'); $('#B').classList.add(sb>sa?'win':'lose');
+    $('#A').insertAdjacentHTML('beforeend',`<div><b>${sa.toFixed(1)} g</b></div>${cubes(sa,30)}`); $('#B').insertAdjacentHTML('beforeend',`<div><b>${sb.toFixed(1)} g</b></div>${cubes(sb,30)}`);
+    $('#msg').innerHTML=`<div class="score">${ok?'✅ Correct!':'❌ Not quite!'}</div><button class="btn" id="nx" style="margin-top:8px">${G.r>=9?'See results':'Next ➜'}</button>`;
+    $('#nx').onclick=()=>{ G.lock=0; G.r++; round(); }; };
+  $('#A').onclick=()=>pick('A'); $('#B').onclick=()=>pick('B'); }
+function inner(p){ return `<div class="im" style="width:100%">${p.image_front_small_url?`<img src="${esc(p.image_front_small_url)}" alt="">`:'🍽️'}</div><b>${esc(p.product_name)}</b><div class="br">${esc((p.brands||'').split(',')[0])}</div>`; }
+function endGame(){ const r=G.right, best=LSg('snBest',0); if(r>best) LSs('snBest',r); try{ RRL.post('show',r,r+'/10'); }catch(e){}
+  const day=new Date().toDateString(), pc=LSg('snPlays',{d:'',n:0}); if(pc.d!==day){ pc.d=day; pc.n=0; } if(pc.n<4){ pc.n++; LSs('snPlays',pc); if(r) coins(r*5,'Sugar Showdown'); } if(r===10) daily('sn10',75,'Sugar expert!');
+  $('#view').innerHTML=`<div class="card" style="text-align:center;margin-top:12px"><div style="font-size:50px">${r>=9?'🏆':r>=6?'🎉':'🍭'}</div><h2>${r}/10 right${r>best?' · New best!':''}</h2><p class="muted">Tip: drinks and candy often hide the most sugar. Water is always 0!</p><div class="row" style="justify-content:center"><button class="btn" id="st">🔁 Play again</button><button class="btn g" id="lb">🏆 Leaderboard</button></div></div>`;
+  $('#st').onclick=startGame; $('#lb').onclick=()=>{ try{ RRL.show(); }catch(e){} }; G=null; }
+tabs(); view();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

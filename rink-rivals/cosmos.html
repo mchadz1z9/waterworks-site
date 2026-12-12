@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Space Gallery</title>
+<link rel="stylesheet" href="apps.css">
+<style>
+body{background:radial-gradient(1000px 700px at 70% -10%,#1e1b4b,transparent),#03030a}
+#stars{position:fixed;inset:0;z-index:-1;pointer-events:none}
+.sc{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}.sc::-webkit-scrollbar{display:none}
+.big{display:flex;gap:8px;margin:10px 0}.big input{flex:1;min-width:0}
+#wall{columns:4 240px;column-gap:12px;margin-top:12px}
+.it{break-inside:avoid;margin-bottom:12px;border-radius:14px;overflow:hidden;background:#0f0f1a;border:1px solid var(--line);cursor:zoom-in;position:relative}
+.it img{width:100%;display:block;min-height:80px;background:#0f0f1a}
+.it .cap{position:absolute;left:0;right:0;bottom:0;padding:22px 10px 8px;background:linear-gradient(transparent,#000d);font:700 13px system-ui;opacity:0;transition:opacity .2s}
+.it:hover .cap{opacity:1}
+.it .hv{position:absolute;top:8px;right:8px;font-size:18px;text-shadow:0 1px 4px #000}
+#lb{position:fixed;inset:0;z-index:60;background:#000e;display:none;flex-direction:column}
+#lb.on{display:flex}
+#lb .im{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:10px}
+#lb img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
+#lb .tx{max-height:36vh;overflow:auto;background:#0b0b14;border-top:1px solid var(--line);padding:14px 16px}
+#lb .tx h2{margin:0 0 4px}
+#lb .nav{position:absolute;top:50%;transform:translateY(-50%);width:46px;height:46px;border-radius:50%;border:0;background:#fff2;color:#fff;font-size:22px;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="stars"></canvas>
+<script src="apps.js"></script>
+<script>APP.header('Space Gallery','🔭')</script>
+<main>
+  <p class="sub">Real pictures from NASA: planets, galaxies, rockets and astronauts. Tap a photo to make it big and read the story behind it.</p>
+  <div class="sc" id="topics"></div>
+  <div class="big"><input class="in" id="q" placeholder="Search space photos (try: Saturn, comet, spacewalk)"><button class="btn" id="go">🔎</button></div>
+  <div id="wall"></div>
+  <div class="row" style="justify-content:center;margin-top:10px"><button class="btn g" id="more" style="display:none">Load more</button></div>
+  <div class="credit">Images: NASA Image and Video Library. NASA images are generally free to use; NASA does not endorse this site.</div>
+</main>
+<div id="lb"><div class="im"><img id="lbi" alt=""></div><button class="nav" id="pv" style="left:10px">‹</button><button class="nav" id="nx" style="right:10px">›</button>
+  <div class="tx"><h2 id="lbt"></h2><div class="muted small" id="lbm"></div><p id="lbd"></p><div class="row"><button class="btn g" id="sv">🤍 Save</button><a class="btn g" id="dl" target="_blank" rel="noopener">🖼️ Full size</a><button class="btn" id="cl">Close</button></div></div></div>
+<script>
+const {$,esc,get,toast,LSg,LSs,daily,saved}=APP;
+/* twinkly star background */
+(()=>{ const c=$('#stars'), x=c.getContext('2d'); let S=[]; const rs=()=>{ c.width=innerWidth; c.height=innerHeight; S=Array.from({length:Math.min(260,innerWidth/4)},()=>[Math.random()*c.width,Math.random()*c.height,Math.random()*1.4+.2,Math.random()*6]); }; rs(); addEventListener('resize',rs);
+  (function f(t){ x.clearRect(0,0,c.width,c.height); for(const s of S){ x.globalAlpha=.4+.6*Math.abs(Math.sin(t/900+s[3])); x.fillStyle='#fff'; x.fillRect(s[0],s[1],s[2],s[2]); } if(!document.hidden) requestAnimationFrame(f); else setTimeout(()=>requestAnimationFrame(f),1000); })(0); })();
+const TOPICS=[['⭐ Best of Hubble','hubble galaxy nebula'],['🌌 Galaxies','galaxy'],['☁️ Nebulas','nebula'],['🔴 Mars','mars surface rover'],['🌕 The Moon','apollo moon surface'],['🪐 Saturn','saturn cassini'],['🟠 Jupiter','jupiter juno'],['🌍 Earth from space','earth from space station'],['🧑‍🚀 Astronauts','astronaut spacewalk'],['🚀 Rocket launches','rocket launch'],['☀️ The Sun','solar dynamics observatory sun'],['☄️ Comets','comet'],['🤍 Saved','__saved']];
+let cur={q:'',page:1,items:[]}, idx=0;
+$('#topics').innerHTML=TOPICS.map((t,i)=>`<button class="chip" data-i="${i}">${t[0]}</button>`).join('');
+$('#topics').querySelectorAll('button').forEach(b=>b.onclick=()=>{ $('#topics').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); const t=TOPICS[+b.dataset.i]; if(t[1]==='__saved') return showSaved(); LSs('csTopic',+b.dataset.i); load(t[1],true); });
+$('#go').onclick=()=>{ const v=$('#q').value.trim(); if(v){ $('#topics').querySelectorAll('button').forEach(x=>x.classList.remove('on')); load(v,true); } };
+$('#q').onkeydown=e=>{ if(e.key==='Enter') $('#go').click(); };
+const BAD=/\b(memorial|funeral|accident|disaster|died|death|crash|explosion|wreck|debris|tragedy|columbia|challenger)\b/i;
+function card(it,i){ return `<div class="it" data-i="${i}">${saved.has('cosmos',it.id)?'<span class="hv">💜</span>':''}<img loading="lazy" src="${esc(it.th)}" alt="${esc(it.t)}"><div class="cap">${esc(it.t)}</div></div>`; }
+function render(){ $('#wall').innerHTML=cur.items.map(card).join('')||'<div class="card muted">No pictures found. Try another search!</div>'; document.querySelectorAll('#wall .it').forEach(el=>el.onclick=()=>open(+el.dataset.i)); }
+async function load(q,reset){ if(reset){ cur={q,page:1,items:[]}; $('#wall').innerHTML='<div class="load">Pointing the telescope…</div>'; } else cur.page++;
+  try{ const d=await get(`https://images-api.nasa.gov/search?q=${encodeURIComponent(q)}&media_type=image&page_size=60&page=${cur.page}`,{ttl:86400,timeout:15000});
+    const add=(d.collection.items||[]).map(x=>{ const m=x.data&&x.data[0]||{}, th=(x.links||[]).find(l=>l.rel==='preview')||{}; return {id:m.nasa_id,t:m.title||'',d:(m.description||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim(),dt:m.date_created,c:m.center||'',th:th.href}; }).filter(x=>x.th&&x.id&&!BAD.test(x.t+' '+x.d.slice(0,300)));
+    cur.items.push(...add); render(); $('#more').style.display=(d.collection.links||[]).some(l=>l.rel==='next')?'inline-flex':'none'; daily('cosmos',10,'Space explorer');
+  }catch(e){ if(reset) APP.err($('#wall')); } }
+$('#more').onclick=()=>load(cur.q,false);
+function showSaved(){ cur={q:'',page:1,items:saved.list('cosmos')}; $('#more').style.display='none'; render(); if(!cur.items.length) $('#wall').innerHTML='<div class="card muted">Tap 🤍 Save on any picture to keep it here.</div>'; }
+function open(i){ idx=(i+cur.items.length)%cur.items.length; const it=cur.items[idx]; $('#lb').classList.add('on'); document.body.style.overflow='hidden';
+  $('#lbi').src=it.th; const big=it.th.replace('~thumb.','~medium.'); const pre=new Image(); pre.onload=()=>{ if(cur.items[idx]===it) $('#lbi').src=big; }; pre.src=big;
+  $('#lbt').textContent=it.t; $('#lbm').textContent=[it.dt&&new Date(it.dt).getFullYear(),it.c&&'NASA '+it.c].filter(Boolean).join(' · ');
+  $('#lbd').textContent=it.d.length>900?it.d.slice(0,900)+'…':it.d; $('#dl').href='https://images.nasa.gov/details/'+encodeURIComponent(it.id); $('#sv').textContent=saved.has('cosmos',it.id)?'💜 Saved':'🤍 Save'; }
+function close(){ $('#lb').classList.remove('on'); document.body.style.overflow=''; }
+$('#cl').onclick=close; $('#pv').onclick=()=>open(idx-1); $('#nx').onclick=()=>open(idx+1);
+$('#sv').onclick=()=>{ const it=cur.items[idx]; const on=saved.toggle('cosmos',it); $('#sv').textContent=on?'💜 Saved':'🤍 Save'; toast(on?'Saved to your gallery':'Removed'); };
+document.addEventListener('keydown',e=>{ if(!$('#lb').classList.contains('on')) return; if(e.key==='Escape') close(); if(e.key==='ArrowLeft') open(idx-1); if(e.key==='ArrowRight') open(idx+1); });
+let tx0=null; $('#lb').addEventListener('touchstart',e=>tx0=e.touches[0].clientX,{passive:true}); $('#lb').addEventListener('touchend',e=>{ if(tx0==null) return; const dx=e.changedTouches[0].clientX-tx0; if(Math.abs(dx)>60) open(idx+(dx<0?1:-1)); tx0=null; });
+const t0=LSg('csTopic',0); $('#topics').querySelectorAll('button')[t0].classList.add('on'); load(TOPICS[t0][1],true);
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
