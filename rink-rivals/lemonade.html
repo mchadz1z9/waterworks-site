@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Lemonade Stand</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Lemonade Stand: buy supplies, pick a recipe and a price, then watch the customers.
+   Weather, taste and price decide who buys. Ice melts every night. Make as much money as you can! */
+(function(){
+const W=640, H=820;
+const {rr,text,clamp,rand,lerp}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const WX={hot:{n:'Hot',ic:'🔥',base:70,pay:1.1},sunny:{n:'Sunny',ic:'☀️',base:55,pay:1},cloudy:{n:'Cloudy',ic:'☁️',base:36,pay:.88},rainy:{n:'Rainy',ic:'🌧️',base:16,pay:.75}};
+const SHOP=[['cups','🥤','Cups',[[25,.8],[75,2.1]]],['lemons','🍋','Lemons',[[12,1.2],[36,3.2]]],['sugar','🍬','Sugar',[[10,.7],[30,1.8]]],['ice','🧊','Ice',[[60,1],[180,2.6]]]];
+const CUPS_PER_PITCHER=8;
+let G=null, BT=[];
+const money=v=>'$'+v.toFixed(2);
+function weather(){ const r=Math.random(); const k=r<.2?'hot':r<.55?'sunny':r<.82?'cloudy':'rainy'; const temp=Math.round(k==='hot'?rand(90,101):k==='sunny'?rand(74,90):k==='cloudy'?rand(62,76):rand(52,66)); return {k,temp}; }
+function newGame(mode){ G={mode,days:mode==='week'?7:14,day:0,cash:20,start:20,inv:{cups:0,lemons:0,sugar:0,ice:0},rec:{l:4,s:3,i:2},price:.5,rep:.3,phase:'morning',t:0,log:[],totals:{sold:0,cust:0},spent:0,over:false};
+  nextDay(); }
+function nextDay(){ G.day++; G.real=weather(); // the forecast is right most of the time
+  G.fc=Math.random()<.8?{...G.real}:weather(); G.phase='morning'; G.today={sold:0,cust:0,rev:0,spent:0,why:{}}; G.people=[]; }
+function buy(item,pack){ const [n,c]=pack; if(G.cash<c-1e-9){ AK.toast('Not enough cash'); AK.sfx('hit'); return false; } G.cash-=c; G.today.spent+=c; G.inv[item]+=n; AK.sfx('coin'); return true; }
+function idealIce(temp){ return clamp(Math.round((temp-55)/11),0,5); }
+function taste(temp){ const r=G.rec; return clamp(((1-Math.abs(r.l-4)/4)+(1-Math.abs(r.s-3)/4)+(1-Math.abs(r.i-idealIce(temp))/4))/3,0,1); }
+function maxPay(){ const w=G.real; return (.3+(w.temp-50)/50*.85)*WX[w.k].pay*(.75+taste(w.temp)*.55); }
+function openStand(){ G.phase='day'; G.t=0; G.pitcher=0; const w=G.real; G.nCust=Math.round(WX[w.k].base*(.6+.4*w.temp/100)*(.6+G.rep*.8)*rand(.85,1.15)); G.spawned=0; G.dayLen=22; AK.sfx('start'); }
+function canServe(){ if(G.inv.cups<1||G.inv.ice<G.rec.i) return false; if(G.pitcher>0) return true; return G.inv.lemons>=G.rec.l&&G.inv.sugar>=G.rec.s; }
+function serve(){ if(G.pitcher<=0){ G.inv.lemons-=G.rec.l; G.inv.sugar-=G.rec.s; G.pitcher=CUPS_PER_PITCHER; } G.pitcher--; G.inv.cups--; G.inv.ice-=G.rec.i; G.cash+=G.price; G.today.rev+=G.price; G.today.sold++; }
+function why(k){ G.today.why[k]=(G.today.why[k]||0)+1; }
+function customer(p){ const w=G.real; G.today.cust++; const tst=taste(w.temp), mp=maxPay()*rand(.75,1.3);
+  if(!canServe()){ why('Sold out!'); p.mood='😞'; return; }
+  if(G.price>mp){ why('Too expensive'); p.mood='😤'; return; }
+  if(Math.random()>.35+tst*.6){ const r=G.rec; why(r.l<3?'Too watery':r.l>5?'Too sour':r.s<2?'Not sweet enough':r.s>5?'Too sweet':r.i<idealIce(w.temp)?'Not cold enough':r.i>idealIce(w.temp)+1?'Too much ice':'Just not thirsty'); p.mood='😐'; return; }
+  serve(); p.mood=tst>.8?'😍':'🙂'; p.bought=true; AK.tone(700+Math.random()*120,.05,'triangle',.05); }
+function endDay(){ const t=G.today; const tst=taste(G.real.temp), sat=t.cust?t.sold/t.cust:0; G.rep=clamp(G.rep+(tst-.6)*.25+(sat-.4)*.15,0,1);
+  G.melt=G.inv.ice; G.inv.ice=0; if(G.pitcher>0){ G.wasted=G.pitcher; G.pitcher=0; } else G.wasted=0;
+  G.totals.sold+=t.sold; G.totals.cust+=t.cust; G.phase='evening'; AK.sfx(t.rev>t.spent?'win':'click'); }
+function finish(){ G.over=true; const profit=G.cash-G.start; const sc=Math.max(0,Math.round(profit*100));
+  AK.over({score:sc,txt:money(G.cash),win:profit>0,title:profit>0?'Lemonade boss!':'Tough summer!',stats:[['Profit',(profit<0?'-':'')+money(Math.abs(profit))],['Cups sold',G.totals.sold],['Reputation',Math.round(G.rep*100)+'%']]}); }
+function update(dt){ if(!G||G.over) return; G.t+=dt;
+  if(G.phase==='day'){ const step=dt*(G.fast?6:1); G.time=(G.time||0)+step; const prog=Math.min(1,G.time/G.dayLen);
+    while(G.spawned<G.nCust&&G.spawned/G.nCust<prog){ G.spawned++; const fromL=Math.random()<.5; G.people.push({x:fromL?-30:W+30,dir:fromL?1:-1,y:rand(560,600),sp:rand(70,110),c:['#f87171','#60a5fa','#34d399','#fbbf24','#c084fc','#f472b6'][Math.floor(rand(0,6))],state:'walk',t:0,skin:['#f1c27d','#e0ac69','#c68642','#8d5524','#ffdbac'][Math.floor(rand(0,5))]}); }
+    for(const p of G.people){ p.t+=step; if(p.state==='walk'){ p.x+=p.dir*p.sp*step; if(!p.done&&Math.abs(p.x-W/2)<20){ p.state='stop'; p.t=0; customer(p); p.done=true; } } else if(p.state==='stop'&&p.t>.9){ p.state='walk'; } }
+    G.people=G.people.filter(p=>p.x>-60&&p.x<W+60);
+    if(prog>=1&&!G.people.some(p=>p.state==='stop')){ G.time=0; G.fast=false; endDay(); } } }
+function btn(x,y,w,h,label,fn,o={}){ BT.push({x,y,w,h,fn,dis:o.dis}); const g=AK.ctx; g.globalAlpha=o.dis?.4:1; g.fillStyle=o.bg||'#334155'; rr(x,y,w,h,o.r||12); g.fill(); if(o.line){ g.strokeStyle=o.line; g.lineWidth=2; g.stroke(); } T(label,x+w/2,y+h/2+1,o.s||18,o.col||'#fff','center',700); g.globalAlpha=1; }
+function panel(g,x,y,w,h,title){ g.fillStyle='rgba(255,255,255,.92)'; rr(x,y,w,h,18); g.fill(); if(title) T(title,x+16,y+22,18,'#9a3412','left',700); }
+function header(g){ T('Day '+G.day+' / '+G.days,20,32,24,'#7c2d12','left',700); T(money(G.cash),W-20,32,26,'#166534','right',700);
+  const stars=Math.round(G.rep*5); T('★'.repeat(stars)+'☆'.repeat(5-stars),W/2,32,20,'#f59e0b','center',700); }
+function draw(g){ BT=[]; const sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#fde68a'); sky.addColorStop(1,'#fef3c7'); g.fillStyle=sky; g.fillRect(0,0,W,H); if(!G) return;
+  header(g);
+  if(G.phase==='morning'){ const f=G.fc;
+    panel(g,16,56,W-32,76); T('Forecast: '+WX[f.k].ic+' '+WX[f.k].n+', '+f.temp+'°F',W/2,84,22,'#0f172a','center',700); T(f.temp>=85?'Hot days: people pay more and want lots of ice!':f.k==='rainy'?'Rain keeps most people at home.':'Pick a price that fits the weather.',W/2,112,15,'#475569','center',600);
+    panel(g,16,142,W-32,238,'Supplies'); SHOP.forEach(([k,ic,n,packs],i)=>{ const y=172+i*50; T(ic+' '+n,32,y+18,19,'#0f172a','left',700); T(String(G.inv[k]),220,y+18,20,'#9a3412','right',700);
+      packs.forEach((pk,j)=>btn(250+j*180,y,170,38,'+'+pk[0]+'  '+money(pk[1]),()=>buy(k,pk),{bg:'#ea580c',dis:G.cash<pk[1]-1e-9,s:16})); });
+    T('🧊 Ice melts overnight. Buy only what you need today!',W/2,364,14,'#64748b','center',600);
+    panel(g,16,390,W-32,206,'Recipe'); const R=[['l','🍋 Lemons per pitcher',1,8],['s','🍬 Sugar per pitcher',0,8],['i','🧊 Ice per cup',0,6]];
+    R.forEach(([k,n,lo,hi],i)=>{ const y=420+i*52; T(n,32,y+20,18,'#0f172a','left',700); btn(400,y,48,40,'−',()=>{ G.rec[k]=Math.max(lo,G.rec[k]-1); AK.sfx('click'); },{bg:'#64748b',s:24}); T(String(G.rec[k]),490,y+20,24,'#9a3412','center',700); btn(532,y,48,40,'+',()=>{ G.rec[k]=Math.min(hi,G.rec[k]+1); AK.sfx('click'); },{bg:'#64748b',s:24}); });
+    T('A pitcher fills '+CUPS_PER_PITCHER+' cups. Each cup also needs 1 cup and its ice.',W/2,580,13,'#64748b','center',600);
+    panel(g,16,606,W-32,80,'Price per cup'); btn(330,624,56,48,'−',()=>{ G.price=Math.max(.05,Math.round((G.price-.05)*100)/100); AK.sfx('click'); },{bg:'#64748b',s:26}); T(money(G.price),448,648,30,'#166534','center',700); btn(510,624,56,48,'+',()=>{ G.price=Math.min(3,Math.round((G.price+.05)*100)/100); AK.sfx('click'); },{bg:'#64748b',s:26});
+    const cups=Math.min(G.inv.cups,G.rec.i?Math.floor(G.inv.ice/G.rec.i):1e9,Math.min(G.rec.l?Math.floor(G.inv.lemons/G.rec.l):1e9,G.rec.s?Math.floor(G.inv.sugar/G.rec.s):1e9)*CUPS_PER_PITCHER);
+    T('You can make about '+(cups>9999?0:cups)+' cups',W/2,706,17,cups?'#166534':'#b91c1c','center',700);
+    btn(W/2-150,728,300,64,'Open the stand ▶',()=>openStand(),{bg:'#16a34a',s:26,r:20}); }
+  else if(G.phase==='day'){ const w=G.real;
+    g.fillStyle='#86efac'; g.fillRect(0,520,W,H-520); g.fillStyle='#a8a29e'; g.fillRect(0,540,W,90);
+    if(w.k==='rainy'){ g.strokeStyle='rgba(59,130,246,.5)'; g.lineWidth=2; for(let i=0;i<60;i++){ const x=(i*53+G.t*200)%W, y=(i*97+G.t*600)%520; g.beginPath(); g.moveTo(x,y); g.lineTo(x-4,y+14); g.stroke(); } }
+    T(WX[w.k].ic+' '+w.temp+'°F',W/2,80,28,'#0f172a','center',700);
+    // stand
+    g.fillStyle='#fde047'; rr(W/2-110,380,220,150,10); g.fill(); g.fillStyle='#facc15'; for(let i=0;i<6;i++){ g.fillStyle=i%2?'#fef08a':'#f59e0b'; g.fillRect(W/2-120+i*40,350,40,34); }
+    g.fillStyle='#92400e'; g.fillRect(W/2-120,520,16,30); g.fillRect(W/2+104,520,16,30); T('LEMONADE',W/2,420,30,'#9a3412','center',700); T(money(G.price),W/2,462,26,'#166534','center',700); T('🍋',W/2-70,500,26,'#000','center',700); T('🥤',W/2+70,500,26,'#000','center',700);
+    for(const p of G.people){ const bob=p.state==='walk'?Math.abs(Math.sin(p.t*8))*4:0; g.fillStyle=p.c; rr(p.x-12,p.y-30-bob,24,34,8); g.fill(); g.fillStyle=p.skin; g.beginPath(); g.arc(p.x,p.y-42-bob,12,0,7); g.fill(); g.fillStyle='#111'; g.fillRect(p.x-8+p.dir*2,p.y-4-bob,6,10); g.fillRect(p.x+2+p.dir*2,p.y-4-bob,6,10);
+      if(p.mood&&p.t<1.6) T(p.mood,p.x,p.y-74,26,'#000','center',700); if(p.bought) T('🥤',p.x+p.dir*16,p.y-20-bob,16,'#000','center',700); }
+    panel(g,16,120,W-32,96); T('Sold '+G.today.sold+'  ·  Customers '+G.today.cust,W/2,150,20,'#0f172a','center',700); T('Made '+money(G.today.rev)+'  ·  Cups left '+G.inv.cups+'  ·  Ice '+G.inv.ice,W/2,184,16,'#475569','center',600);
+    const prog=Math.min(1,(G.time||0)/G.dayLen); g.fillStyle='#e5e7eb'; rr(40,236,W-80,14,7); g.fill(); g.fillStyle='#f59e0b'; rr(40,236,(W-80)*prog,14,7); g.fill(); T('🌅',30,243,18,'#000','center',700); T('🌇',W-28,243,18,'#000','center',700);
+    btn(W/2-120,H-80,240,56,G.fast?'⏩ Fast…':'⏩ Skip ahead',()=>{ G.fast=true; },{bg:'#0f766e',s:22,r:18}); }
+  else if(G.phase==='evening'){ const t=G.today; const profit=t.rev-t.spent;
+    panel(g,16,60,W-32,330,'Day '+G.day+' results'); const L=[['Weather',WX[G.real.k].ic+' '+WX[G.real.k].n+' '+G.real.temp+'°F'],['Customers',t.cust],['Cups sold',t.sold],['Money made',money(t.rev)],['Spent on supplies',money(t.spent)],['Profit today',(profit<0?'-':'+')+money(Math.abs(profit))],['Ice melted',G.melt+(G.wasted?' · '+G.wasted+' cups poured out':'')]];
+    L.forEach(([a,b],i)=>{ T(a,36,118+i*38,19,'#334155','left',600); T(String(b),W-36,118+i*38,20,i===5?(profit>=0?'#166534':'#b91c1c'):'#0f172a','right',700); });
+    panel(g,16,402,W-32,230,'What people said'); const ws=Object.entries(t.why).sort((a,b)=>b[1]-a[1]).slice(0,5); if(!ws.length) T(t.sold?'Everyone loved it! 😍':'Nobody came by…',W/2,470,20,'#166534','center',700);
+    ws.forEach(([k,n],i)=>T('“'+k+'” × '+n,36,444+i*36,19,k==='Sold out!'?'#b91c1c':'#334155','left',700));
+    btn(W/2-150,660,300,64,G.day>=G.days?'See final results':'Next day ▶',()=>{ if(G.day>=G.days) finish(); else nextDay(); },{bg:'#ea580c',s:24,r:20}); }
+}
+AK.init({ id:'lemonade', goals:[[10000,'Profit $100',50],[25000,'Profit $250',200],[45000,'Profit $450',600]],
+  title:'Lemonade Stand', icon:'🍋', W, H, accent:'#eab308', sub:'Buy supplies, mix a recipe, set a price, sell!',
+  modes:[{k:'season',n:'Summer',d:'14 days'},{k:'week',n:'Quick week',d:'7 days'}],
+  how:'Each morning check the <b>forecast</b>, buy <b>cups, lemons, sugar and ice</b>, choose your <b>recipe</b> and a <b>price</b>, then open the stand. Hot sunny days bring more customers who pay more and want more ice. Too sour, too sweet or too pricey and people walk away, and they\'ll tell you why at the end of the day. Ice melts overnight, so don\'t overbuy it. Good lemonade raises your ★ reputation, which brings more people. Score is your profit in cents.',
+  boards:[{id:'best',name:'Top profit',mode:'max'}], fmt:v=>'$'+(Number(v)/100).toFixed(2),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||G.over||type!=='down') return; for(let i=BT.length-1;i>=0;i--){ const b=BT[i]; if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h){ if(!b.dis) b.fn(); return; } } } });
+AK.loop(dt=>update(Math.min(dt,1/20)), draw);
+if(/[?&]test\b/.test(location.search)) window.__LM={ get G(){ return G; }, buy, openStand, endDay, nextDay, finish, update, taste, idealIce, maxPay, SHOP, get BT(){ return BT; } };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
