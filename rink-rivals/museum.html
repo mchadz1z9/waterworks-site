@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Art Museum</title>
+<link rel="stylesheet" href="apps.css">
+<style>
+body{background:radial-gradient(900px 600px at 80% 0,#78350f44,transparent),#0b0907}
+.wall{columns:4 220px;column-gap:16px}
+.art{break-inside:avoid;margin:0 0 18px;cursor:zoom-in;animation:pop .35s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(8px)}}
+.frame{padding:10px;background:linear-gradient(135deg,#a16207,#713f12 40%,#ca8a04 60%,#713f12);border-radius:6px;box-shadow:0 14px 30px #000c,inset 0 0 0 2px #00000055}
+.frame img{display:block;width:100%;background:#1c1917;box-shadow:inset 0 0 12px #000;border:6px solid #f5f0e6}
+.plq{margin:8px auto 0;max-width:92%;background:#e7e5e4;color:#1c1917;border-radius:3px;padding:5px 8px;font:600 11px Georgia,serif;text-align:center;box-shadow:0 3px 6px #0008}
+.plq b{display:block;font:700 12px Georgia,serif}
+#lb{position:fixed;inset:0;z-index:9990;background:#000e;display:none;align-items:center;justify-content:center;padding:14px;flex-direction:column;gap:12px}
+#lb img{max-width:100%;max-height:76vh;box-shadow:0 20px 60px #000}
+#lb .info{max-width:720px;text-align:center;font:500 14px Georgia,serif;color:#e7e5e4}
+#game{max-width:620px;margin:0 auto;text-align:center}
+#game .frame{display:inline-block;max-width:100%}#game .frame img{max-height:52vh;width:auto;max-width:100%}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+.opts button{border:1px solid var(--line);background:var(--p2);color:#fff;border-radius:12px;padding:12px;font:800 15px system-ui;cursor:pointer}
+.opts button.ok{background:#15803d;border-color:#4ade80}.opts button.no{background:#991b1b;border-color:#f87171}
+</style>
+</head>
+<body>
+<script src="apps.js"></script>
+<script>APP.header('Art Museum','🖼️')</script>
+<main>
+  <div class="sub">Walk through real paintings and prints from the Art Institute of Chicago. Tap a picture to look closer.</div>
+  <div class="row" id="rooms" style="margin-bottom:16px"></div>
+  <div id="view"></div>
+  <div id="lb" role="dialog"><img alt=""><div class="info"></div><button class="btn g" id="lbx">✕ Close</button></div>
+  <div class="credit">Artworks: Art Institute of Chicago open-access collection (public domain, CC0).</div>
+</main>
+<script>
+const {$,esc,get,toast,saved,daily,shuffle,err,LSg,LSs}=APP;
+const ROOMS=[['animals','🐾 Animals','animals'],['cats','🐱 Cats','cat'],['horses','🐴 Horses','horse'],['ocean','🌊 The sea','ocean ships'],['landscape','🏞️ Landscapes','landscape'],['flowers','🌸 Flowers','flowers'],['winter','❄️ Winter','snow winter'],['night','🌙 Night sky','night moon'],['city','🏙️ Cities','city street'],['food','🍎 Fruit & food','fruit still life'],['birds','🐦 Birds','birds'],['japan','🗾 Japanese prints','japanese woodblock'],['game','🎯 Guess the year'],['saved','⭐ Saved']];
+const BAD=/nude|nudity|naked|bath|venus|bather|erotic|leda|torso|female figure|male figure|crucifix|execution|battle|war|death|skull|corpse|blood|martyr|massacre|dinner|hunt|dead|plucked|slaughter|weapon|sword|gun/i, KIND=/painting|print|watercolor|drawing|lithograph|etching|woodcut|woodblock|pastel|engraving/i;
+let room=LSg('muRoom','animals'), page=1, busy=false, ART={};
+$('#rooms').innerHTML=ROOMS.map(([k,n])=>`<button class="chip" data-r="${k}">${n}</button>`).join('');
+$('#rooms').onclick=e=>{ const b=e.target.closest('[data-r]'); if(b) open(b.dataset.r); };
+const IMG=(id,w)=>`https://www.artic.edu/iiif/2/${id}/full/${w||600},/0/default.jpg`;
+const FIELDS='id,title,artist_title,date_display,date_start,image_id,subject_titles,term_titles,classification_title,place_of_origin,medium_display';
+const ok=a=>a.image_id&&KIND.test(a.classification_title||'')&&!BAD.test([a.title,(a.subject_titles||[]).join(' '),(a.term_titles||[]).join(' ')].join(' '));
+async function search(q,pg,lim){ const d=await get(`https://api.artic.edu/api/v1/artworks/search?q=${encodeURIComponent(q)}&fields=${FIELDS}&limit=${lim||24}&page=${pg}&query%5Bterm%5D%5Bis_public_domain%5D=true`,{ttl:86400}); return (d.data||[]).filter(ok); }
+const piece=a=>{ ART[a.id]=a; return `<div class="art" data-id="${a.id}"><div class="frame"><img src="${IMG(a.image_id,400)}" alt="${esc(a.title)}" loading="lazy" onerror="this.closest('.art').remove()"></div><div class="plq"><b>${esc(a.title)}</b>${esc(a.artist_title||'Unknown artist')} · ${esc(a.date_display||'')}</div></div>`; };
+async function more(){ if(busy||room==='game'||room==='saved') return; busy=true; const r=ROOMS.find(x=>x[0]===room); try{ const L=await search(r[2],page++); $('#wall').insertAdjacentHTML('beforeend',L.map(piece).join('')); if(!L.length&&page>6) busy='done'; }catch(e){ toast('😕 Could not load more art'); } if(busy!=='done') busy=false; }
+function open(r){ room=r; LSs('muRoom',r); page=1; busy=false; document.querySelectorAll('[data-r]').forEach(b=>b.classList.toggle('on',b.dataset.r===r)); const v=$('#view');
+  if(r==='game') return game(); if(r==='saved'){ const L=saved.list('museum'); v.innerHTML=L.length?`<div class="wall">${L.map(piece).join('')}</div>`:'<div class="card muted">Tap a picture, then ⭐ Save, to keep it here.</div>'; return; }
+  v.innerHTML='<div class="wall" id="wall"></div><div class="load" id="ld">Opening the gallery…</div>'; more().then(()=>{ const l=$('#ld'); if(l) l.remove(); }); }
+addEventListener('scroll',()=>{ if(innerHeight+scrollY>document.documentElement.scrollHeight-800) more(); },{passive:true});
+document.addEventListener('click',e=>{ const a=e.target.closest('.art'); if(!a||room==='game') return; const x=ART[a.dataset.id]||saved.list('museum').find(y=>String(y.id)===a.dataset.id); if(!x) return; const lb=$('#lb');
+  lb.querySelector('img').src=IMG(x.image_id,1200); lb.querySelector('.info').innerHTML=`<b style="font-size:18px">${esc(x.title)}</b><br>${esc(x.artist_title||'Unknown artist')} · ${esc(x.date_display||'')}${x.place_of_origin?' · '+esc(x.place_of_origin):''}<br><span style="color:#a8a29e">${esc(x.medium_display||'')}</span><div class="row" style="justify-content:center;margin-top:10px"><button class="btn g" id="sv">${saved.has('museum',x.id)?'⭐ Saved':'☆ Save'}</button></div>`;
+  lb.style.display='flex'; $('#sv').onclick=ev=>{ ev.stopPropagation(); const on=saved.toggle('museum',x); ev.target.textContent=on?'⭐ Saved':'☆ Save'; if(on) daily('museum',10,'Saved a painting'); }; });
+$('#lb').onclick=e=>{ if(e.target.id==='lb'||e.target.id==='lbx'||e.target.tagName==='IMG') $('#lb').style.display='none'; };
+/* guess the year: pick the right century */
+let G={score:0,n:0,pool:[]};
+async function game(){ const v=$('#view'); v.innerHTML='<div class="load">Picking a painting…</div>';
+  try{ if(G.pool.length<3){ const q=shuffle(['landscape','portrait of a child','animals','flowers','ocean','city','horse','winter','garden','river'])[0]; G.pool=shuffle((await search(q,1+((Math.random()*5)|0),40)).filter(a=>a.date_start>1300&&a.date_start<2000)); }
+    const a=G.pool.pop(); if(!a) throw 0; const c=Math.floor(a.date_start/100)+1, ord=n=>n+(n%10===1&&n!==11?'st':n%10===2&&n!==12?'nd':n%10===3&&n!==13?'rd':'th'), set=new Set([c]); while(set.size<4){ const k=c+((Math.random()*7)|0)-3; if(k>=13&&k<=20) set.add(k); }
+    const opts=[...set].sort((x,y)=>x-y), best=LSg('muBest',0);
+    v.innerHTML=`<div id="game" class="card"><div class="row" style="justify-content:space-between;font-weight:800"><span>✅ ${G.score} / ${G.n}</span><span>🏆 Best streak ${best}</span></div><h3>When was this made?</h3><div class="frame"><img src="${IMG(a.image_id,700)}" alt="A mystery artwork"></div><div class="opts">${opts.map(o=>`<button data-c="${o}">${ord(o)} century<br><small style="opacity:.7">${(o-1)*100}s</small></button>`).join('')}</div><div id="rev" style="margin-top:12px"></div></div>`;
+    v.querySelector('.opts').onclick=e=>{ const b=e.target.closest('[data-c]'); if(!b||v.dataset.lock) return; v.dataset.lock=1; const win=+b.dataset.c===c; G.n++; if(win){ G.score++; G.streak=(G.streak||0)+1; if(G.streak>best) LSs('muBest',G.streak); if(G.streak===5) daily('museumGame',30,'Art detective: 5 in a row'); } else G.streak=0;
+      v.querySelectorAll('[data-c]').forEach(x=>{ if(+x.dataset.c===c) x.classList.add('ok'); else if(x===b) x.classList.add('no'); });
+      $('#rev').innerHTML=`<b>${esc(a.title)}</b> by ${esc(a.artist_title||'an unknown artist')}, ${esc(a.date_display)}<div class="row" style="justify-content:center;margin-top:10px"><button class="btn" id="nx">Next painting ➜</button></div>`; $('#nx').onclick=()=>{ delete v.dataset.lock; game(); }; };
+  }catch(e){ err(v,'Could not load a painting. Try again!'); } }
+open(ROOMS.some(r=>r[0]===room)?room:'animals'); daily('museumVisit',10,'Visited the Art Museum');
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

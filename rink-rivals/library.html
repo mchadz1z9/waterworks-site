@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Book Finder</title>
+<link rel="stylesheet" href="apps.css">
+<style>
+body{background:radial-gradient(900px 600px at 80% 0,#4c1d9555,transparent),radial-gradient(700px 500px at 0 50%,#be185d33,transparent),#07070c}
+#q{flex:1;min-width:200px;font-size:16px}
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:18px 14px;padding:16px 12px 22px;border-radius:16px;background:linear-gradient(transparent 0 calc(100% - 14px),#78350f calc(100% - 14px)),linear-gradient(#1c1310,#120b08);box-shadow:inset 0 -14px 0 #78350f}
+.bk{cursor:pointer;text-align:center;transition:transform .15s}.bk:hover{transform:translateY(-5px) rotate(-1deg)}
+.cov{position:relative;aspect-ratio:2/3;border-radius:4px 10px 10px 4px;overflow:hidden;box-shadow:6px 8px 16px #000c,inset 4px 0 6px #0006;background:linear-gradient(135deg,var(--a,#7c3aed),var(--b,#db2777));display:flex;align-items:center;justify-content:center;padding:10px;font:900 14px Georgia,serif;color:#fff;text-shadow:0 2px 4px #0008}
+.cov img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cov .free{position:absolute;top:6px;left:6px;background:#15803d;color:#fff;font:900 10px system-ui;padding:2px 6px;border-radius:6px;z-index:2;text-shadow:none}
+.bk b{display:block;margin-top:8px;font:700 13px system-ui;line-height:1.25}.bk small{color:var(--mut);font-size:12px}
+#det{position:fixed;inset:0;z-index:9990;background:#000d;display:none;align-items:center;justify-content:center;padding:14px}
+#det .card{max-width:640px;width:100%;max-height:90vh;overflow:auto;display:grid;grid-template-columns:150px 1fr;gap:16px}
+#det img{width:100%;border-radius:6px;box-shadow:0 10px 24px #000c}
+@media(max-width:560px){#det .card{grid-template-columns:1fr}#det img{max-width:160px;margin:0 auto}}
+</style>
+</head>
+<body>
+<script src="apps.js"></script>
+<script>APP.header('Book Finder','📚')</script>
+<main>
+  <div class="row"><input id="q" class="in" type="search" placeholder="🔎 Search any book, author or topic…"><button class="btn" id="go">Search</button><button class="btn g" id="rnd">🎲 Surprise me</button></div>
+  <div class="row" id="topics" style="margin:12px 0"></div>
+  <h2 id="ttl">📚 Books</h2>
+  <div class="shelf" id="shelf"><div class="load">Dusting the shelves…</div></div>
+  <h2>⭐ My reading list</h2><div class="shelf" id="mine"></div>
+  <div id="det"></div>
+  <div class="credit">Book data and covers: Open Library (Internet Archive). Green “FREE” books can be read online for free.</div>
+</main>
+<script>
+const {$,esc,get,toast,saved,daily,err,shuffle}=APP;
+const T=[['dragons','🐉 Dragons'],['dinosaurs','🦖 Dinosaurs'],['space','🚀 Space'],['animals','🐾 Animals'],['mystery','🔍 Mystery'],['adventure','🗺️ Adventure'],['magic','✨ Magic'],['robots','🤖 Robots'],['ocean','🌊 Ocean'],['science','🔬 Science'],['sports','⚽ Sports'],['funny','😂 Funny'],['fairy tales','🧚 Fairy tales'],['comics','💥 Comics']];
+const PAL=[['#7c3aed','#db2777'],['#0e7490','#22c55e'],['#b45309','#f59e0b'],['#1d4ed8','#06b6d4'],['#be123c','#f97316'],['#4d7c0f','#a3e635']];
+$('#topics').innerHTML=T.map(([k,n])=>`<button class="chip" data-k="${k}">${n}</button>`).join('');
+const BK={};
+const book=b=>{ BK[b.key]=b; const p=PAL[[...b.key].reduce((a,c)=>a+c.charCodeAt(0),0)%PAL.length], free=b.ebook_access==='public';
+  return `<div class="bk" data-k="${esc(b.key)}"><div class="cov" style="--a:${p[0]};--b:${p[1]}">${esc((b.title||'').slice(0,60))}${b.cover_i?`<img src="https://covers.openlibrary.org/b/id/${b.cover_i}-M.jpg" alt="" loading="lazy" onerror="this.remove()">`:''}${free?'<span class="free">FREE</span>':''}</div><b>${esc(b.title)}</b><small>${esc((b.author_name||['Unknown'])[0])}${b.first_publish_year?' · '+b.first_publish_year:''}</small></div>`; };
+const FIELDS='key,title,author_name,first_publish_year,cover_i,ebook_access,subject,number_of_pages_median,ia';
+async function find(q,label,subj){ const s=$('#shelf'); $('#ttl').textContent=label||('🔎 '+q); s.innerHTML='<div class="load">Searching the library…</div>'; document.querySelectorAll('[data-k]').forEach(b=>b.classList&&b.classList.toggle('on',b.dataset.k===subj));
+  try{ const u=subj?`https://openlibrary.org/search.json?q=subject:"${encodeURIComponent(subj)}"+subject:"juvenile fiction"&fields=${FIELDS}&limit=30&sort=rating`:`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&fields=${FIELDS}&limit=30`;
+    let L=((await get(u,{ttl:86400})).docs||[]).filter(b=>b.title); if(subj&&L.length<8) L=((await get(`https://openlibrary.org/search.json?q=${encodeURIComponent(subj)}&fields=${FIELDS}&limit=30&sort=rating`,{ttl:86400})).docs||[]);
+    s.innerHTML=L.length?L.map(book).join(''):'<div class="muted">No books found. Try another word!</div>'; }catch(e){ err(s,'The library is busy. Try again in a moment.'); } }
+function drawMine(){ const L=saved.list('library'); $('#mine').innerHTML=L.length?L.map(book).join(''):'<div class="muted" style="grid-column:1/-1">Tap a book, then ⭐ Add to my list.</div>'; }
+document.addEventListener('click',async e=>{ const k=e.target.closest('.bk'); if(!k) return; const b=BK[k.dataset.k]; if(!b) return; const d=$('#det'), free=b.ebook_access==='public';
+  d.innerHTML=`<div class="card"><div>${b.cover_i?`<img src="https://covers.openlibrary.org/b/id/${b.cover_i}-L.jpg" alt="">`:''}</div><div><h2 style="margin:0">${esc(b.title)}</h2><div class="muted">${esc((b.author_name||[]).join(', '))}${b.first_publish_year?' · first published '+b.first_publish_year:''}${b.number_of_pages_median?' · ~'+b.number_of_pages_median+' pages':''}</div><p id="dsc" class="muted"><span class="load" style="padding:0">Loading description…</span></p><div class="row" style="margin:8px 0">${(b.subject||[]).slice(0,6).map(s=>`<span class="chip" style="cursor:default">${esc(s)}</span>`).join('')}</div>
+    <div class="row">${free&&b.ia&&b.ia[0]?`<a class="btn" href="https://archive.org/details/${esc(b.ia[0])}?view=theater" target="_blank" rel="noopener">📖 Read it free</a>`:''}<button class="btn g" id="sv">${saved.has('library',b.key)?'⭐ On my list':'☆ Add to my list'}</button><a class="btn g" href="https://openlibrary.org${esc(b.key)}" target="_blank" rel="noopener">More info</a><button class="btn g" id="cl">✕</button></div></div></div>`;
+  d.style.display='flex'; $('#cl').onclick=()=>d.style.display='none'; d.onclick=ev=>{ if(ev.target===d) d.style.display='none'; };
+  $('#sv').onclick=()=>{ const on=saved.toggle('library',{key:b.key,title:b.title,author_name:b.author_name,first_publish_year:b.first_publish_year,cover_i:b.cover_i,ebook_access:b.ebook_access,ia:b.ia,subject:(b.subject||[]).slice(0,6),id:b.key}); $('#sv').textContent=on?'⭐ On my list':'☆ Add to my list'; if(on) daily('library',10,'Added a book to your list'); drawMine(); };
+  try{ const w=await get('https://openlibrary.org'+b.key+'.json',{ttl:86400}); let t=w.description; if(t&&t.value) t=t.value; $('#dsc').textContent=t?String(t).split(/\n\s*\n|-{4,}/)[0].slice(0,700):'No description yet.'; }catch(x){ $('#dsc').textContent=''; } });
+$('#topics').onclick=e=>{ const b=e.target.closest('[data-k]'); if(b) find(null,b.textContent,b.dataset.k); };
+$('#go').onclick=()=>{ const q=$('#q').value.trim(); if(q) find(q); }; $('#q').onkeydown=e=>{ if(e.key==='Enter') $('#go').click(); };
+$('#rnd').onclick=()=>{ const t=shuffle(T.slice())[0]; find(null,t[1],t[0]); };
+drawMine(); find(null,'🐉 Dragons','dragons');
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Space Center</title>
+<link rel="stylesheet" href="apps.css">
+<style>
+body{background:radial-gradient(1000px 700px at 70% 0,#312e8155,transparent),radial-gradient(800px 600px at 0 40%,#0e749033,transparent),#05050b}
+#stars{position:fixed;inset:0;z-index:-1;pointer-events:none}
+.top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px}
+#globeBox{position:relative;display:flex;flex-direction:column;align-items:center}
+#globe{width:100%;max-width:440px;aspect-ratio:1;display:block}
+.stat{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;margin-top:6px}
+.stat div{background:var(--p2);border-radius:12px;padding:8px;text-align:center}.stat b{display:block;font:900 17px system-ui}.stat small{color:var(--mut);font-size:11px}
+#over{font:800 17px system-ui;margin-top:8px;text-align:center}
+#apod .media{position:relative;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:16/10}
+#apod .media img,#apod .media iframe{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0}
+#apod h3{margin:10px 0 4px;font:900 19px system-ui}#apod p{margin:6px 0;color:#cbd5e1;font-size:14px;max-height:9.5em;overflow:auto}
+.launch{display:flex;flex-direction:column;gap:8px}
+.launch .img{aspect-ratio:16/9;border-radius:12px;background:#111 center/cover}
+.launch h3{margin:0;font:800 15px system-ui}.cd{font:900 22px ui-monospace,monospace;color:#fde68a;letter-spacing:.02em}
+.tag{display:inline-block;border-radius:8px;padding:2px 7px;font:800 11px system-ui;background:#334155}
+.tag.go{background:#15803d}.tag.tbd{background:#a16207}
+#moon{display:flex;gap:16px;align-items:center}#moonC{width:110px;height:110px;flex:none}
+@media(max-width:820px){.top{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<canvas id="stars"></canvas>
+<script src="apps.js"></script>
+<script>APP.header('Space Center','🚀')</script>
+<main>
+  <div class="sub">Live from space: where the space station is right now, NASA's picture of the day, and the next rockets going up.</div>
+  <div class="top">
+    <section class="card" id="globeBox">
+      <h2 style="margin:0 0 6px;align-self:flex-start">🛰️ Where is the space station?</h2>
+      <canvas id="globe" width="440" height="440" aria-label="Globe showing the International Space Station"></canvas>
+      <div id="over">Finding the space station…</div>
+      <div class="stat"><div><b id="spd">-</b><small>km/h</small></div><div><b id="alt">-</b><small>km high</small></div><div><b id="lap">-</b><small>laps today</small></div></div>
+      <div class="small muted" style="margin-top:8px;text-align:center">It goes around the Earth about every 92 minutes. Drag the globe to spin it.</div>
+    </section>
+    <section class="card" id="apod"><div class="load">Loading NASA's picture of the day…</div></section>
+  </div>
+  <h2>🌙 Tonight's moon</h2>
+  <section class="card" id="moon"><canvas id="moonC" width="220" height="220"></canvas><div id="moonT"></div></section>
+  <h2>🚀 Next rocket launches</h2>
+  <div class="grid" id="launches"><div class="load">Checking the launch schedule…</div></div>
+  <div class="credit">Pictures: NASA Astronomy Picture of the Day · Space station: wheretheiss.at · Launches: The Space Devs · Map: Natural Earth</div>
+</main>
+<script>
+const {$,esc,get,err,daily}=APP;
+/* twinkling star background */
+(()=>{ const c=$('#stars'), g=c.getContext('2d'); let S=[]; const rs=()=>{ c.width=innerWidth; c.height=innerHeight; S=Array.from({length:Math.round(innerWidth*innerHeight/9000)},()=>[Math.random()*c.width,Math.random()*c.height,Math.random()*1.4+.2,Math.random()*6]); }; rs(); addEventListener('resize',rs);
+  const st=t=>{ g.clearRect(0,0,c.width,c.height); for(const s of S){ g.globalAlpha=.35+.35*Math.sin(t/900+s[3]); g.fillStyle='#fff'; g.fillRect(s[0],s[1],s[2],s[2]); } requestAnimationFrame(st); }; requestAnimationFrame(st); })();
+
+/* ---------- globe: land mask from Natural Earth, drawn as an orthographic globe ---------- */
+const G={lon:0,lat:20,tLon:0,tLat:20,iss:null,trail:[],drag:null,mask:null,MW:720,MH:360};
+async function loadLand(){ const topo=await get('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/land-110m.json',{ttl:86400});
+  const {scale:[sx,sy],translate:[tx,ty]}=topo.transform, arcs=topo.arcs.map(a=>{ let x=0,y=0; return a.map(([dx,dy])=>{ x+=dx; y+=dy; return [x*sx+tx,y*sy+ty]; }); });
+  const ring=ids=>{ const out=[]; ids.forEach((i,n)=>{ let a=i<0?arcs[~i].slice().reverse():arcs[i]; if(n) a=a.slice(1); out.push(...a); }); return out; };
+  const c=document.createElement('canvas'); c.width=G.MW; c.height=G.MH; const g=c.getContext('2d'); g.fillStyle='#000'; g.fillRect(0,0,G.MW,G.MH); g.fillStyle='#fff';
+  for(const geo of topo.objects.land.geometries){ const polys=geo.type==='Polygon'?[geo.arcs]:geo.arcs; for(const p of polys){ g.beginPath(); for(const r of p){ ring(r).forEach(([lo,la],k)=>{ const X=(lo+180)/360*G.MW, Y=(90-la)/180*G.MH; k?g.lineTo(X,Y):g.moveTo(X,Y); }); g.closePath(); } g.fill('evenodd'); } }
+  const d=g.getImageData(0,0,G.MW,G.MH).data; G.mask=new Uint8Array(G.MW*G.MH); for(let i=0;i<G.mask.length;i++) G.mask[i]=d[i*4]>127?1:0; }
+const gc=$('#globe'), gg=gc.getContext('2d'), N=220, img=gg.createImageData(N,N), off=document.createElement('canvas'); off.width=off.height=N; const og=off.getContext('2d');
+function drawGlobe(t){ G.lon+=(((G.tLon-G.lon+540)%360)-180)*.06; G.lat+=(G.tLat-G.lat)*.06; if(!G.iss&&!G.drag) G.tLon+=.15;
+  const D=Math.PI/180, l0=G.lon*D, p0=G.lat*D, sp0=Math.sin(p0), cp0=Math.cos(p0), px=img.data, sun=(t/40000)%6.283;
+  for(let j=0;j<N;j++) for(let i=0;i<N;i++){ const x=(i+.5)/N*2-1, y=1-(j+.5)/N*2, r=Math.hypot(x,y), o=(j*N+i)*4; if(r>1){ px[o+3]=0; continue; }
+    const c=Math.asin(r), sc=Math.sin(c), cc=Math.cos(c), phi=r?Math.asin(cc*sp0+y*sc*cp0/r):p0, lam=l0+Math.atan2(x*sc,r*cc*cp0-y*sc*sp0);
+    let lo=((lam/D+180)%360+360)%360, la=phi/D; const land=G.mask?G.mask[(Math.min(G.MH-1,((90-la)/180*G.MH)|0))*G.MW+((lo/360*G.MW)|0)]:0;
+    const z=Math.sqrt(1-r*r), lit=.45+.55*Math.max(0,z*.8+x*-.25+y*.35), ice=Math.abs(la)>66;
+    let R,Gc,B; if(land){ if(ice){ R=225;Gc=235;B=245; } else { const dry=Math.abs(Math.abs(la)-24)<9?1:0, n=Math.sin(lo*.07+la*.11)*.5; R=58+dry*70+n*10; Gc=128+dry*20+n*12; B=64+dry*10; } } else { R=20; Gc=70+z*40; B=150+z*70; }
+    px[o]=R*lit; px[o+1]=Gc*lit; px[o+2]=B*lit; px[o+3]=255; }
+  og.putImageData(img,0,0); const W=gc.width, rad=W*.43, cx=W/2, cy=W/2; gg.clearRect(0,0,W,W);
+  const halo=gg.createRadialGradient(cx,cy,rad*.95,cx,cy,rad*1.15); halo.addColorStop(0,'#60a5fa66'); halo.addColorStop(1,'#60a5fa00'); gg.fillStyle=halo; gg.beginPath(); gg.arc(cx,cy,rad*1.15,0,7); gg.fill();
+  gg.imageSmoothingEnabled=true; gg.drawImage(off,cx-rad,cy-rad,rad*2,rad*2);
+  const proj=(lo,la)=>{ const L=lo*D-l0, P=la*D, cosc=sp0*Math.sin(P)+cp0*Math.cos(P)*Math.cos(L); return [cx+rad*Math.cos(P)*Math.sin(L), cy-rad*(cp0*Math.sin(P)-sp0*Math.cos(P)*Math.cos(L)), cosc>0]; };
+  gg.lineWidth=2; for(let k=1;k<G.trail.length;k++){ const a=proj(...G.trail[k-1]), b=proj(...G.trail[k]); if(a[2]&&b[2]&&Math.hypot(a[0]-b[0],a[1]-b[1])<rad*.5){ gg.strokeStyle=`rgba(253,230,138,${k/G.trail.length})`; gg.beginPath(); gg.moveTo(a[0],a[1]); gg.lineTo(b[0],b[1]); gg.stroke(); } }
+  if(G.iss){ const [x,y,v]=proj(G.iss.lon,G.iss.lat); if(v){ const pulse=6+3*Math.sin(t/200); gg.fillStyle='#fde68a55'; gg.beginPath(); gg.arc(x,y,pulse+8,0,7); gg.fill(); gg.font='26px sans-serif'; gg.textAlign='center'; gg.textBaseline='middle'; gg.fillText('🛰️',x,y); } }
+  requestAnimationFrame(drawGlobe); }
+gc.addEventListener('pointerdown',e=>{ gc.setPointerCapture(e.pointerId); G.drag={x:e.clientX,y:e.clientY,lon:G.tLon,lat:G.tLat}; });
+gc.addEventListener('pointermove',e=>{ if(!G.drag) return; G.tLon=G.drag.lon-(e.clientX-G.drag.x)*.5; G.tLat=Math.max(-80,Math.min(80,G.drag.lat+(e.clientY-G.drag.y)*.5)); G.lon=G.tLon; G.lat=G.tLat; });
+gc.addEventListener('pointerup',()=>{ G.drag=null; G.free=Date.now(); });
+loadLand().catch(()=>{}); requestAnimationFrame(drawGlobe);
+const flag=cc=>cc&&cc.length===2&&cc!=='??'?String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt(0))):'';
+let lastCC=0;
+async function iss(){ try{ const d=await get('https://api.wheretheiss.at/v1/satellites/25544',{ttl:0}); G.iss={lat:d.latitude,lon:d.longitude}; G.trail.push([d.longitude,d.latitude]); if(G.trail.length>140) G.trail.shift();
+    if(!G.drag&&(!G.free||Date.now()-G.free>8000)){ G.tLon=d.longitude; G.tLat=d.latitude*.7; }
+    $('#spd').textContent=Math.round(d.velocity).toLocaleString(); $('#alt').textContent=Math.round(d.altitude); const now=new Date(), mins=now.getHours()*60+now.getMinutes(); $('#lap').textContent=(mins/92.7).toFixed(1);
+    if(Date.now()-lastCC>30000){ lastCC=Date.now(); try{ const c=await get(`https://api.wheretheiss.at/v1/coordinates/${d.latitude.toFixed(3)},${d.longitude.toFixed(3)}`,{ttl:0}); let nm=''; try{ nm=c.country_code&&c.country_code!=='??'?new Intl.DisplayNames([navigator.language||'en'],{type:'region'}).of(c.country_code):''; }catch(e){}
+      $('#over').innerHTML=nm?`Right now it's flying over ${flag(c.country_code)} <b>${esc(nm)}</b>`:`Right now it's flying over the 🌊 <b>ocean</b>`+(d.visibility==='daylight'?' in daylight ☀️':' at night 🌙'); }catch(e){ $('#over').innerHTML=`Lat ${d.latitude.toFixed(1)}°, Lon ${d.longitude.toFixed(1)}°`; } }
+  }catch(e){ if(!G.iss) $('#over').textContent='The space station tracker is busy. Trying again…'; }
+  setTimeout(iss,G.iss?5000:15000); }
+iss(); daily('space',15,'Visited the Space Center');
+
+/* ---------- NASA picture of the day ---------- */
+async function apod(rand){ const box=$('#apod'); box.innerHTML='<div class="load">Loading a space picture…</div>';
+  try{ let d=await get('https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&thumbs=true'+(rand?'&count=1':''),{ttl:rand?0:21600}); if(Array.isArray(d)) d=d[0];
+    const vid=d.media_type==='video', src=vid?d.url:(d.url||d.hdurl);
+    box.innerHTML=`<h2 style="margin:0 0 8px">🔭 ${rand?'A random':"Today's"} space picture</h2><div class="media">${vid?(/youtube|vimeo/.test(src)?`<iframe src="${esc(src)}" allow="fullscreen" title="${esc(d.title)}"></iframe>`:`<img src="${esc(d.thumbnail_url||'')}" alt="">`):`<a href="${esc(d.hdurl||src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="${esc(d.title)}" loading="lazy"></a>`}</div>
+    <h3>${esc(d.title)}</h3><div class="small muted">${esc(d.date)}${d.copyright?' · © '+esc(d.copyright.trim()):''}</div><p>${esc(d.explanation)}</p><div class="row"><button class="btn g" id="rnd">🎲 Show me another</button>${rand?'<button class="btn g" id="tod">📅 Back to today</button>':''}</div>`;
+    $('#rnd').onclick=()=>apod(true); if($('#tod')) $('#tod').onclick=()=>apod(false);
+  }catch(e){ err(box,"NASA's picture service is busy right now (it has a limit per hour). Try again soon!"); } }
+apod(false);
+
+/* ---------- moon phase ---------- */
+(()=>{ const syn=29.530588853, ref=Date.UTC(2000,0,6,18,14)/864e5, age=(((Date.now()/864e5-ref)%syn)+syn)%syn, f=age/syn, illum=(1-Math.cos(f*2*Math.PI))/2;
+  const names=['New Moon','Waxing Crescent','First Quarter','Waxing Gibbous','Full Moon','Waning Gibbous','Last Quarter','Waning Crescent'], idx=Math.round(f*8)%8;
+  const nextFull=(((.5-f)+1)%1)*syn, nextNew=((1-f)%1)*syn;
+  const c=$('#moonC'), g=c.getContext('2d'), W=220, im=g.createImageData(W,W), q=Math.cos(f*2*Math.PI), CR=[[-.3,-.3,.14],[.2,-.4,.09],[.1,.3,.18],[-.4,.25,.08],[.4,.05,.07]];
+  for(let j=0;j<W;j++) for(let i=0;i<W;i++){ const x=(i+.5)/W*2-1, y=(j+.5)/W*2-1, r2=x*x+y*y, o=(j*W+i)*4; if(r2>.98){ im.data[o+3]=0; continue; } const h=Math.sqrt(1-y*y), lit=f<.5?x>q*h:x<-q*h;
+    let v=lit?236:44; for(const [a,b,rr] of CR) if((x-a)**2+(y-b)**2<rr*rr) v-=lit?28:8; const sh=.75+.25*Math.sqrt(1-r2); im.data[o]=v*sh; im.data[o+1]=v*sh*.98; im.data[o+2]=v*sh*(lit?.86:1.1); im.data[o+3]=255; }
+  g.putImageData(im,0,0);
+  $('#moonT').innerHTML=`<div style="font:900 22px system-ui">${names[idx]}</div><div class="muted">${Math.round(illum*100)}% lit · ${age.toFixed(1)} days old</div><div style="margin-top:8px">🌕 Full moon in <b>${Math.round(nextFull)}</b> days · 🌑 New moon in <b>${Math.round(nextNew)}</b> days</div>`; })();
+
+/* ---------- launches ---------- */
+async function launches(){ const box=$('#launches');
+  try{ const d=await get('https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=9&hide_recent_previous=true',{ttl:3600}); const L=(d.results||[]).filter(x=>x.net);
+    box.innerHTML=L.map((x,i)=>`<div class="card launch"><div class="img" style="background-image:url('${esc(x.image||'')}')"></div><div class="row"><span class="tag ${x.status&&x.status.abbrev==='Go'?'go':'tbd'}">${esc(x.status?x.status.name:'')}</span></div><h3>${esc(x.name)}</h3><div class="cd" data-t="${esc(x.net)}">--</div><div class="small muted">🏢 ${esc(x.launch_service_provider?x.launch_service_provider.name:'')}<br>📍 ${esc(x.pad&&x.pad.location?x.pad.location.name:'')}</div>${x.mission&&x.mission.description?`<div class="small" style="color:#cbd5e1;max-height:5.6em;overflow:auto">${esc(x.mission.description)}</div>`:''}</div>`).join('')||'<div class="muted">No launches listed right now.</div>';
+    const tick=()=>{ for(const el of box.querySelectorAll('.cd')){ const ms=new Date(el.dataset.t)-Date.now(); if(ms<=0){ el.textContent='🚀 Liftoff!'; continue; } const s=Math.floor(ms/1000), dd=Math.floor(s/86400), h=Math.floor(s%86400/3600), m=Math.floor(s%3600/60), ss=s%60; el.textContent=`T- ${dd?dd+'d ':''}${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(ss).padStart(2,'0')}`; } }; tick(); setInterval(tick,1000);
+  }catch(e){ err(box,'The launch schedule is busy right now. Try again in a few minutes.'); } }
+launches();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

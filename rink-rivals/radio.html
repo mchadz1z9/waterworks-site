@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Rival Radio</title>
+<link rel="stylesheet" href="apps.css">
+<style>
+body{background:radial-gradient(900px 600px at 80% 0,#9a341244,transparent),radial-gradient(800px 600px at 0 30%,#7c3aed33,transparent),#07070c}
+#now{display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:center}
+#art{position:relative;width:200px;height:200px;border-radius:22px;overflow:hidden;background:var(--p2);box-shadow:0 18px 40px #000a}
+#art img{width:100%;height:100%;object-fit:cover}
+#art .eq{position:absolute;left:0;right:0;bottom:0;height:46px;display:flex;align-items:flex-end;gap:3px;padding:0 10px 8px;background:linear-gradient(transparent,#000b)}
+#art .eq i{flex:1;background:#fde68a;border-radius:3px 3px 0 0;height:10%;transition:height .12s}
+#st{font:900 26px system-ui;margin:0}#song{font:800 18px system-ui;margin:8px 0 2px;color:#fde68a}#artist{color:#cbd5e1}
+#ctl{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap}
+#pp{width:64px;height:64px;border-radius:50%;border:0;background:var(--grad);color:#fff;font-size:26px;cursor:pointer;box-shadow:0 8px 20px #db277766}
+#vol{width:130px;accent-color:#ec4899}
+.live{display:inline-flex;align-items:center;gap:6px;background:#991b1b;border-radius:8px;padding:2px 8px;font:800 11px system-ui}.live::before{content:'';width:7px;height:7px;border-radius:50%;background:#fff;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.2}}
+#hist{margin-top:12px;max-height:150px;overflow:auto;font-size:13px}#hist div{padding:4px 0;border-bottom:1px solid var(--line);color:#cbd5e1}#hist div b{color:#fff}
+.stations{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.stn{position:relative;background:var(--p1);border:1px solid var(--line);border-radius:16px;padding:10px;cursor:pointer;text-align:left;color:inherit;transition:transform .15s,border-color .15s}
+.stn:hover{transform:translateY(-3px);border-color:#f59e0b}.stn.on{border-color:#fde68a;box-shadow:0 0 0 2px #fde68a55}
+.stn img{width:100%;aspect-ratio:1;border-radius:12px;object-fit:cover;background:var(--p2)}
+.stn b{display:block;margin-top:7px;font:800 14px system-ui}.stn small{display:block;color:var(--mut);font-size:12px;line-height:1.3}
+.stn .fav{position:absolute;top:14px;right:14px;width:30px;height:30px;border-radius:50%;border:0;background:#000a;color:#fde68a;font-size:15px;cursor:pointer}
+@media(max-width:640px){#now{grid-template-columns:1fr;justify-items:center;text-align:center}#ctl{justify-content:center}#art{width:180px;height:180px}}
+</style>
+</head>
+<body>
+<script src="apps.js"></script>
+<script>APP.header('Rival Radio','📻')</script>
+<main>
+  <section class="card" id="now">
+    <div id="art"><img id="artImg" alt=""><div class="eq" id="eq"></div></div>
+    <div>
+      <span class="live">LIVE</span> <span class="small muted" id="lis"></span>
+      <h2 id="st" style="margin-top:6px">Pick a station</h2>
+      <div class="muted" id="desc">Real radio stations playing live right now. Tap one below to start.</div>
+      <div id="song"></div><div id="artist"></div>
+      <div id="ctl"><button id="pp" aria-label="Play">▶</button><label class="small muted">🔊 <input id="vol" type="range" min="0" max="1" step=".05" value=".8"></label><select id="sleep" class="in" style="padding:7px 10px;font-size:13px"><option value="0">😴 Sleep timer: off</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">1 hour</option></select></div>
+      <div id="hist"></div>
+    </div>
+  </section>
+  <div class="row" id="moods" style="margin:18px 0 12px"></div>
+  <div class="stations" id="list"></div>
+  <div class="credit">Stations by <a href="https://somafm.com" target="_blank" rel="noopener">SomaFM</a>, listener-supported radio from San Francisco.</div>
+  <audio id="au" preload="none"></audio>
+</main>
+<script>
+const {$,esc,get,toast,LSg,LSs,saved,daily}=APP;
+const ST=[['groovesalad','chill'],['groovesalad2','chill'],['gsclassic','chill'],['beatblender','chill'],['fluid','chill'],['synphaera','chill'],['vaporwaves','chill'],['cliqhop','chill'],
+ ['deepspaceone','space'],['spacestation','space'],['missioncontrol','space'],['dronezone','space'],
+ ['christmas','holiday'],['deptstore','holiday'],['jollysoul','holiday'],['xmasrocks','holiday'],
+ ['secretagent','jazz'],['bossa','jazz'],['sonicuniverse','jazz'],['illstreet','jazz'],['seventies','jazz'],
+ ['thistle','world'],['suburbsofgoa','world'],['tikitime','world']];
+const MOODS=[['all','✨ All'],['fav','⭐ Saved'],['chill','😌 Chill'],['space','🚀 Space'],['holiday','🎄 Holiday'],['jazz','🎷 Jazz & lounge'],['world','🌍 World']];
+let CH={}, cur=null, mood=new Date().getMonth()===11?'holiday':'all', sleepT=0, listened=0;
+const au=$('#au'); au.volume=LSg('radioVol',.8); $('#vol').value=au.volume;
+$('#eq').innerHTML='<i></i>'.repeat(14);
+$('#moods').innerHTML=MOODS.map(([k,n])=>`<button class="chip" data-m="${k}">${n}</button>`).join('');
+function drawList(){ document.querySelectorAll('[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===mood));
+  const L=ST.filter(([id,m])=>CH[id]&&(mood==='all'||m===mood||(mood==='fav'&&saved.has('radio',id))));
+  $('#list').innerHTML=L.length?L.map(([id])=>{ const c=CH[id]; return `<div class="stn ${cur===id?'on':''}" data-id="${id}" role="button" tabindex="0"><img src="${esc(c.largeimage||c.image)}" alt="" loading="lazy"><button class="fav" data-f="${id}" aria-label="Save">${saved.has('radio',id)?'★':'☆'}</button><b>${esc(c.title)}</b><small>${esc(c.description)}</small><small>👂 ${esc(c.listeners)} listening</small></div>`; }).join(''):'<div class="muted">Nothing saved yet. Tap ☆ on a station to save it.</div>'; }
+async function load(){ try{ const d=await get('https://somafm.com/channels.json',{ttl:300}); for(const c of d.channels) CH[c.id]=c; drawList(); const last=LSg('radioLast',''); if(last&&CH[last]) pick(last,false); }catch(e){ APP.err($('#list'),'Could not load the stations. Check your internet and try again.'); } }
+const HOSTS=['ice2','ice1','ice4','ice6'];
+function pick(id,play){ cur=id; LSs('radioLast',id); const c=CH[id]; $('#artImg').src=c.xlimage||c.largeimage||c.image; $('#st').textContent=c.title; $('#desc').textContent=c.description; $('#lis').textContent=c.listeners+' people listening'; $('#song').textContent=''; $('#artist').textContent=''; $('#hist').innerHTML='';
+  au.dataset.h=0; au.src=`https://${HOSTS[0]}.somafm.com/${id}-128-mp3`; if(play!==false) au.play().catch(()=>{}); drawList(); songs(); }
+au.addEventListener('error',()=>{ if(!cur) return; const h=+au.dataset.h+1; if(h<HOSTS.length){ au.dataset.h=h; au.src=`https://${HOSTS[h]}.somafm.com/${cur}-128-mp3`; au.play().catch(()=>{}); } else toast('📻 That station is not answering. Try another one.'); });
+au.addEventListener('play',()=>{ $('#pp').textContent='⏸'; $('#pp').setAttribute('aria-label','Pause'); });
+au.addEventListener('pause',()=>{ $('#pp').textContent='▶'; $('#pp').setAttribute('aria-label','Play'); });
+$('#pp').onclick=()=>{ if(!cur){ pick(ST.find(s=>s[1]===mood)?.[0]||'groovesalad'); return; } if(au.paused){ if(!au.src) pick(cur); else au.play().catch(()=>pick(cur)); } else au.pause(); };
+$('#vol').oninput=e=>{ au.volume=+e.target.value; LSs('radioVol',au.volume); };
+$('#sleep').onchange=e=>{ clearTimeout(sleepT); const m=+e.target.value; if(m){ sleepT=setTimeout(()=>{ au.pause(); $('#sleep').value=0; toast('😴 Sleep timer: radio off. Good night!'); },m*60000); toast(`😴 Radio turns off in ${m} minutes`); } };
+$('#list').addEventListener('click',e=>{ const f=e.target.closest('[data-f]'); if(f){ e.stopPropagation(); const on=saved.toggle('radio',{id:f.dataset.f}); toast(on?'⭐ Station saved':'Removed from saved'); drawList(); return; } const s=e.target.closest('.stn'); if(s) pick(s.dataset.id); });
+$('#list').addEventListener('keydown',e=>{ if(e.key==='Enter'){ const s=e.target.closest('.stn'); if(s) pick(s.dataset.id); } });
+$('#moods').onclick=e=>{ const b=e.target.closest('[data-m]'); if(b){ mood=b.dataset.m; drawList(); } };
+let lastSong='';
+async function songs(){ if(!cur) return; const id=cur; try{ const d=await get(`https://somafm.com/songs/${id}.json`,{ttl:0}); if(id!==cur) return; const s=d.songs||[]; if(s[0]){ $('#song').textContent='🎵 '+s[0].title; $('#artist').textContent=s[0].artist+(s[0].album?' · '+s[0].album:''); if(s[0].title!==lastSong&&lastSong&&!au.paused&&'mediaSession' in navigator){} lastSong=s[0].title;
+    try{ if('mediaSession' in navigator) navigator.mediaSession.metadata=new MediaMetadata({title:s[0].title,artist:s[0].artist,album:CH[id].title,artwork:[{src:CH[id].largeimage||CH[id].image,sizes:'256x256'}]}); }catch(e){} }
+  $('#hist').innerHTML=s.slice(1,8).map(x=>`<div>${new Date(+x.date*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})} · <b>${esc(x.title)}</b> · ${esc(x.artist)}</div>`).join(''); }catch(e){} }
+setInterval(songs,20000);
+/* little bouncing bars while playing (just for looks) */
+setInterval(()=>{ const bars=document.querySelectorAll('#eq i'); bars.forEach((b,i)=>{ b.style.height=au.paused?'8%':(18+Math.abs(Math.sin(Date.now()/(180+i*23)+i))*72*Math.random()**.3)+'%'; }); },140);
+setInterval(()=>{ if(!au.paused&&!document.hidden){ listened+=5; if(listened===120) daily('radio',20,'Listened to Rival Radio'); } },5000);
+load(); drawList();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
