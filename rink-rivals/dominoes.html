@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Dominoes</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Dominoes (draw game): match a tile to either open end of the line. Can't play? Draw from the boneyard.
+   Go out first to score the pips left in your rival's hand. First to the target score wins. */
+(function(){
+const W=640, H=860, {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const TW=56, TH=28, HTW=64, HTH=128;
+let G=null;
+const pips=t=>t.a+t.b;
+function newGame(mode){ G={mode,target:mode==='quick'?50:100,score:[0,0],hand:0,over:false,t:0,fx:[]}; deal(); }
+function deal(){ const set=[]; for(let a=0;a<=6;a++) for(let b=a;b<=6;b++) set.push({a,b}); for(let i=set.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [set[i],set[j]]=[set[j],set[i]]; }
+  G.hands=[set.splice(0,7),set.splice(0,7)]; G.bone=set; G.chain=[]; G.sel=-1; G.passes=0; G.state='play'; G.cpuT=0; G.msg=''; G.msgT=9; G.oppMiss=new Set(); G.hand++;
+  // highest double starts (or highest tile)
+  let who=0, best=-1; for(let p=0;p<2;p++) for(const t of G.hands[p]){ const v=t.a===t.b?100+t.a:pips(t); if(v>best){ best=v; who=p; } } G.turn=who; G.firstTile=best; }
+function ends(){ return G.chain.length?[G.chain[0].l,G.chain[G.chain.length-1].r]:null; }
+function options(t){ const e=ends(); if(!e) return ['L']; const o=[]; if(t.a===e[0]||t.b===e[0]) o.push('L'); if(t.a===e[1]||t.b===e[1]) o.push('R'); return o; }
+function canPlay(p){ return G.hands[p].some(t=>options(t).length); }
+function place(p,idx,side){ const t=G.hands[p][idx]; const e=ends(); G.hands[p].splice(idx,1);
+  if(!e) G.chain.push({l:t.a,r:t.b,t:0,dbl:t.a===t.b});
+  else if(side==='L'){ const l=t.b===e[0]?t.a:t.b; G.chain.unshift({l,r:e[0],t:0,dbl:t.a===t.b}); }
+  else { const r=t.a===e[1]?t.b:t.a; G.chain.push({l:e[1],r,t:0,dbl:t.a===t.b}); }
+  G.passes=0; G.sel=-1; AK.tone(p?340:520,.07,'triangle',.06); AK.noise(.03,.03,2400);
+  if(!G.hands[p].length){ endHand(p,false); return; } G.turn=1-p; G.cpuT=0; }
+function drawOrPass(p){ if(G.bone.length){ G.hands[p].push(G.bone.pop()); AK.sfx('swish'); if(p===1){ G.msg='CPU draws a tile'; G.msgT=0; } return true; }
+  G.passes++; G.msg=(p?'CPU':'You')+' pass'+(p?'es':''); G.msgT=0; AK.sfx('click');
+  if(p===0){ const e=ends(); for(const v of e) G.oppMiss.add(v); }
+  if(G.passes>=2){ endHand(-1,true); return false; } G.turn=1-p; G.cpuT=0; return false; }
+function endHand(w,blocked){ const s0=G.hands[0].reduce((a,t)=>a+pips(t),0), s1=G.hands[1].reduce((a,t)=>a+pips(t),0); let pts=0;
+  if(blocked){ if(s0<s1){ w=0; pts=s1-s0; } else if(s1<s0){ w=1; pts=s0-s1; } else w=-1; } else pts=w===0?s1:s0;
+  if(w>=0) G.score[w]+=pts; G.state='handover'; G.hw=w; G.hpts=pts; G.blocked=blocked; G.hoT=0; AK.sfx(w===0?'win':w===1?'lose':'click');
+  if(G.score[0]>=G.target||G.score[1]>=G.target){ const win=G.score[0]>G.score[1]; const sc=win?(G.mode==='hard'?1500:900)+G.score[0]*5:G.score[0]*5; setTimeout(()=>{ if(!G) return; G.over=true; AK.over({score:sc,txt:G.score[0]+' – '+G.score[1],title:win?'You win the match!':'CPU wins the match',win,stats:[['Hands played',G.hand],['Your points',G.score[0]],['CPU points',G.score[1]]]}); },1600); } }
+function cpuMove(){ const H=G.hands[1]; const legal=[]; H.forEach((t,i)=>{ for(const s of options(t)) legal.push({i,s,t}); });
+  if(!legal.length){ drawOrPass(1); return; }
+  let best=legal[0], bv=-1e9;
+  for(const m of legal){ let v=Math.random()*(G.mode==='easy'?40:G.mode==='hard'?2:15);
+    if(G.mode!=='easy'){ v+=pips(m.t)*2+(m.t.a===m.t.b?6:0);
+      // after playing, what end would the rival face? prefer ends they have passed on, and ends I still hold
+      const e=ends(); const newEnd=!e?null:m.s==='L'?(m.t.b===e[0]?m.t.a:m.t.b):(m.t.a===e[1]?m.t.b:m.t.a); const other=!e?null:m.s==='L'?e[1]:e[0];
+      if(newEnd!=null){ if(G.mode==='hard'&&G.oppMiss.has(newEnd)) v+=14; const mine=H.filter((q,k)=>k!==m.i&&(q.a===newEnd||q.b===newEnd)).length; v+=mine*4; if(G.oppMiss.has(other)) v+=4; } }
+    if(v>bv){ bv=v; best=m; } }
+  place(1,best.i,best.s); }
+function update(dt){ if(!G) return; G.t+=dt; G.msgT+=dt; for(const c of G.chain) c.t=Math.min(1,c.t+dt*5); if(G.over) return;
+  if(G.state==='handover'){ G.hoT+=dt; return; }
+  if(G.turn===1){ G.cpuT+=dt; if(G.cpuT>.7){ G.cpuT=0; cpuMove(); } } }
+function pipDots(g,x,y,s,n,col){ const P={0:[],1:[[0,0]],2:[[-1,-1],[1,1]],3:[[-1,-1],[0,0],[1,1]],4:[[-1,-1],[1,-1],[-1,1],[1,1]],5:[[-1,-1],[1,-1],[0,0],[-1,1],[1,1]],6:[[-1,-1],[1,-1],[-1,0],[1,0],[-1,1],[1,1]]}[n];
+  g.fillStyle=col; for(const [a,b] of P){ g.beginPath(); g.arc(x+a*s*.28,y+b*s*.28,s*.09,0,7); g.fill(); } }
+function tileH(g,x,y,w,h,l,r,hl){ rr(x,y,w,h,6); g.fillStyle='#fafaf9'; g.fill(); g.strokeStyle=hl?'#facc15':'#44403c'; g.lineWidth=hl?4:1.5; g.stroke(); g.strokeStyle='#a8a29e'; g.lineWidth=2; g.beginPath(); g.moveTo(x+w/2,y+4); g.lineTo(x+w/2,y+h-4); g.stroke(); pipDots(g,x+w/4,y+h/2,h,l,'#1c1917'); pipDots(g,x+3*w/4,y+h/2,h,r,'#1c1917'); }
+function tileV(g,x,y,w,h,a,b,hl,dim){ g.globalAlpha=dim?.55:1; rr(x,y,w,h,8); g.fillStyle='#fafaf9'; g.fill(); g.strokeStyle=hl?'#facc15':'#44403c'; g.lineWidth=hl?5:2; g.stroke(); g.strokeStyle='#a8a29e'; g.lineWidth=2; g.beginPath(); g.moveTo(x+6,y+h/2); g.lineTo(x+w-6,y+h/2); g.stroke(); pipDots(g,x+w/2,y+h/4,w,a,'#1c1917'); pipDots(g,x+w/2,y+3*h/4,w,b,'#1c1917'); g.globalAlpha=1; }
+function chainLayout(){ const n=G.chain.length, per=10; const rows=Math.ceil(n/per)||1; const out=[]; for(let k=0;k<n;k++){ const r=k/per|0, c=k%per; const cnt=Math.min(per,n-r*per); const x0=W/2-cnt*(TW+2)/2; out.push({x:x0+c*(TW+2),y:240+r*(TH+18)-(rows-1)*(TH+18)/2+60}); } return out; }
+function handRects(){ const h=G.hands[0], n=h.length; const gap=Math.min(HTW+10,(W-40)/Math.max(1,n)); const tot=(n-1)*gap+HTW; const x0=(W-tot)/2; return h.map((t,i)=>({i,x:x0+i*gap,y:H-HTH-90,w:HTW,h:HTH})); }
+function draw(g){ const bg=g.createRadialGradient(W/2,H/2,40,W/2,H/2,H*.8); bg.addColorStop(0,'#166534'); bg.addColorStop(1,'#052e16'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  T('You '+G.score[0]+'  ·  CPU '+G.score[1],24,36,24,'#f0fdf4','left',700); T('First to '+G.target,W-24,36,20,'#bbf7d0','right',700);
+  // CPU hand (backs)
+  const n1=G.hands[1].length; for(let i=0;i<n1;i++){ const x=W/2-n1*22+i*44; rr(x,64,36,62,6); g.fillStyle='#1c1917'; g.fill(); g.strokeStyle='#57534e'; g.lineWidth=2; g.stroke(); }
+  T('Boneyard: '+G.bone.length,W/2,148,18,'#bbf7d0','center',700);
+  const L=chainLayout(); G.chain.forEach((c,k)=>{ const p=L[k]; const s=.6+.4*c.t; g.save(); g.translate(p.x+TW/2,p.y+TH/2); g.scale(s,s); tileH(g,-TW/2,-TH/2,TW,TH,c.l,c.r,false); g.restore(); });
+  const my=G.turn===0&&G.state==='play'; const selT=G.sel>=0?G.hands[0][G.sel]:null; const so=selT?options(selT):[];
+  if(G.chain.length&&my){ const e=ends(); const lp=L[0], rp=L[L.length-1];
+    for(const [side,p,dx] of [['L',lp,-34],['R',rp,TW+34]]){ const want=so.includes(side); const a=want?(.6+.4*Math.sin(G.t*8)):.25; g.fillStyle=`rgba(250,204,21,${a})`; g.beginPath(); g.arc(p.x+dx,p.y+TH/2,22,0,7); g.fill(); T(side==='L'?'◀':'▶',p.x+dx,p.y+TH/2+1,20,'#052e16','center',700); } }
+  const R=handRects(); R.forEach(r=>{ const t=G.hands[0][r.i]; const playable=my&&options(t).length>0; tileV(g,r.x,r.y-(r.i===G.sel?18:0),r.w,r.h,t.a,t.b,r.i===G.sel||(playable&&G.sel<0),my&&!playable); });
+  const canP=my&&canPlay(0);
+  const msg=G.state==='handover'?'':G.msgT<1.5&&G.msg?G.msg:G.turn===1?'CPU is thinking…':canP?(G.sel>=0&&so.length>1?'Tap ◀ or ▶ to pick an end':'Your turn: tap a glowing tile'):(G.bone.length?'No match: tap Draw':'No match: tap Pass');
+  T(msg,W/2,H-HTH-120,20,'#fef9c3','center',700);
+  if(my&&!canP){ rr(W/2-100,H-74,200,56,16); g.fillStyle='#ca8a04'; g.fill(); T(G.bone.length?'Draw a tile':'Pass',W/2,H-46,22,'#1c1917','center',700); }
+  if(G.state==='handover'){ rr(W/2-220,250,440,220,22); g.fillStyle='rgba(5,46,22,.95)'; g.fill(); g.strokeStyle='#86efac'; g.lineWidth=2; g.stroke();
+    T(G.hw===0?'You win the hand!':G.hw===1?'CPU wins the hand':'Tied hand',W/2,300,30,G.hw===0?'#86efac':'#fecaca','center',700); T((G.blocked?'Blocked game · ':'')+(G.hw>=0?'+'+G.hpts+' points':'No points'),W/2,346,22,'#fef9c3','center',700);
+    T('You '+G.score[0]+'  ·  CPU '+G.score[1],W/2,392,22,'#fff','center',700); if(!G.over&&G.score[0]<G.target&&G.score[1]<G.target) T('Tap to deal the next hand',W/2,436,18,'#bbf7d0','center',600); } }
+AK.init({ id:'dominoes', title:'Dominoes', icon:'🁫', W, H, accent:'#16a34a', sub:'Match the ends, go out first',
+  modes:[{k:'classic',n:'vs CPU',d:'First to 100'},{k:'quick',n:'Quick match',d:'First to 50'},{k:'hard',n:'vs Sharp CPU',d:'First to 100, the CPU blocks you'},{k:'easy',n:'vs Easy CPU',d:'First to 100'}],
+  goals:[[900,'Win a match',100],[1300,'Win a 100-point match',300],[2000,'Beat the Sharp CPU',800]],
+  how:'Each player starts with <b>7 tiles</b>. Take turns adding a tile to either <b>open end</b> of the line: the touching numbers must match. If you can\'t play, <b>draw</b> from the boneyard until you can (or pass when it\'s empty). Play all your tiles first to win the hand and score the pips left in your rival\'s hand. If nobody can move, the lower hand wins the difference. First to the target score wins.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m==='hard'?'hard':m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return;
+    if(G.state==='handover'){ if(G.hoT>.6&&G.score[0]<G.target&&G.score[1]<G.target){ deal(); } return; }
+    if(G.turn!==0) return;
+    if(!canPlay(0)){ if(pt.y>H-80&&Math.abs(pt.x-W/2)<100) drawOrPass(0); return; }
+    if(G.sel>=0&&G.chain.length){ const L=chainLayout(); const lp=L[0], rp=L[L.length-1]; const so=options(G.hands[0][G.sel]);
+      if(Math.hypot(pt.x-(lp.x-34),pt.y-(lp.y+TH/2))<34&&so.includes('L')){ place(0,G.sel,'L'); return; } if(Math.hypot(pt.x-(rp.x+TW+34),pt.y-(rp.y+TH/2))<34&&so.includes('R')){ place(0,G.sel,'R'); return; } }
+    for(const r of handRects().reverse()) if(pt.x>=r.x&&pt.x<=r.x+r.w&&pt.y>=r.y-20&&pt.y<=r.y+r.h){ const t=G.hands[0][r.i]; const o=options(t); if(!o.length){ AK.tone(160,.05,'square',.03); return; }
+      if(o.length===1||(o.length===2&&ends()&&ends()[0]===ends()[1])){ place(0,r.i,o[0]); return; } G.sel=r.i; AK.sfx('click'); return; } } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__DM={ get G(){ return G; }, options, place, drawOrPass, canPlay, handRects, chainLayout, ends };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
