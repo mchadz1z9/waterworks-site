@@ -66,9 +66,13 @@ function score(){ return G.gold+(G.floor-1)*100+G.kills*10; }
 function die(o){ G.over=true; AK.sfx('lose'); say(`💀 Knocked out by a ${o.n}`); const sc=score(); setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:`Knocked out on floor ${G.floor}`,stats:[['Floor',G.floor],['Gold',G.gold],['Monsters',G.kills],['Steps',G.turns]]}),1200); }
 function update(dt){ G.t+=dt; G.shake=Math.max(0,G.shake-dt); G.dx=lerp(G.dx,G.px,Math.min(1,dt*18)); G.dy=lerp(G.dy,G.py,Math.min(1,dt*18));
   for(const o of G.mons){ o.dx=lerp(o.dx,o.x,Math.min(1,dt*14)); o.dy=lerp(o.dy,o.y,Math.min(1,dt*14)); } for(const f of G.fx){ f.t-=dt*1.2; f.y-=30*dt; } G.fx=G.fx.filter(f=>f.t>0); for(const l of G.log) l.a-=dt; }
+/* on a tall phone screen the whole map is tiny, so zoom in and follow the hero */
+function camera(){ let z=1; try{ if(matchMedia('(orientation: portrait)').matches) z=1.9; }catch(e){} const vw=MW*TS/z, vh=MH*TS/z;
+  return {z, x:clamp(G.dx*TS+TS/2-vw/2,0,MW*TS-vw), y:clamp(G.dy*TS+TS/2-vh/2,0,MH*TS-vh)}; }
 function draw(g){ g.fillStyle='#0c0a09'; g.fillRect(0,0,W,H);
   if(!G){ text('🗝️',W/2,H/2,100,'#fff','center'); return; }
-  g.save(); if(G.shake>0) g.translate((Math.random()-.5)*8,(Math.random()-.5)*8);
+  const cam=camera(); g.save(); g.beginPath(); g.rect(OX,OY,MW*TS,MH*TS); g.clip(); if(G.shake>0) g.translate((Math.random()-.5)*8,(Math.random()-.5)*8);
+  g.translate(OX,OY); g.scale(cam.z,cam.z); g.translate(-cam.x-OX,-cam.y-OY);
   for(let y=0;y<MH;y++) for(let x=0;x<MW;x++){ if(!G.seen[y][x]) continue; const v=visible(x,y), X=OX+x*TS, Y=OY+y*TS;
     if(G.map[y][x]){ g.fillStyle=v?'#57534e':'#292524'; g.fillRect(X,Y,TS,TS); g.fillStyle=v?'#78716c':'#3f3a37'; g.fillRect(X,Y,TS,6); g.strokeStyle='rgba(0,0,0,.35)'; g.lineWidth=1; g.strokeRect(X+.5,Y+.5,TS-1,TS-1); }
     else { g.fillStyle=v?((x+y)%2?'#a8a29e':'#9c958f'):'#3a3533'; g.fillRect(X,Y,TS,TS); } }
@@ -93,7 +97,7 @@ AK.init({ id:'dungeon', daily:'adventure', goals:[[300,'Reach 300 points',60],[8
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
   onKey:(c,down)=>{ if(!G||!down) return; const d={ArrowUp:[0,-1],KeyW:[0,-1],ArrowDown:[0,1],KeyS:[0,1],ArrowLeft:[-1,0],KeyA:[-1,0],ArrowRight:[1,0],KeyD:[1,0],Space:[0,0],Period:[0,0]}[c]; if(d) step(d[0],d[1]); },
-  onPointer:(type,pt)=>{ if(type!=='down'||!G) return; const dx=pt.x-(OX+G.px*TS+TS/2), dy=pt.y-(OY+G.py*TS+TS/2); if(Math.abs(dx)<TS/2&&Math.abs(dy)<TS/2) return step(0,0);
+  onPointer:(type,pt)=>{ if(type!=='down'||!G) return; const cam=camera(), wx=OX+cam.x+(pt.x-OX)/cam.z, wy=OY+cam.y+(pt.y-OY)/cam.z; const dx=wx-(OX+G.px*TS+TS/2), dy=wy-(OY+G.py*TS+TS/2); if(Math.abs(dx)<TS/2&&Math.abs(dy)<TS/2) return step(0,0);
     if(Math.abs(dx)>Math.abs(dy)) step(Math.sign(dx),0); else step(0,Math.sign(dy)); } });
 AK.loop(dt=>{ if(G) update(Math.min(dt,1/30)); }, draw);
 if(/[?&]test\b/.test(location.search)) window.__DG={ get G(){ return G; }, step };
