@@ -1000,11 +1000,12 @@ function switchPlayer(h){
 }
 function faceoff(spot){
   if(G.so) return;
+  if(G.watch){ const W2=G.watch, nf=W2.d.plays.slice(W2.i,W2.i+5).find(q=>q.k==='faceoff'); wSync(nf&&nf.pl,nf&&nf.tm!=null?wSide(nf):null,true); }
   for(const s of [0,1]) if(goalies[s].pulled&&!pullWanted(s)) returnGoalie(s);
   live=skaters.filter(onIce);
   for(const side of [0,1]){
     const on=live.filter(p=>p.side===side&&!lockRole(G.sides[side],p.role));
-    if(on.length&&!G.firstFace&&on.reduce((s,p)=>s+G.en[p.pl.id],0)/on.length<.75) changeLines(side,true);
+    if(on.length&&!G.firstFace&&!G.watch&&on.reduce((s,p)=>s+G.en[p.pl.id],0)/on.length<.75) changeLines(side,true);
   }
   G.firstFace=false;
   const sp=spot||{x:W/2,y:CY};
@@ -1784,7 +1785,7 @@ function step(dt){
   for(const p of skaters){ if(p.box) boxTick(p,dt,enabled); else if(p.out){ p.vx=p.vy=0; } else control(p,dt,enabled); }
   if(G.watch&&enabled) watchSteer(dt);
   live=skaters.filter(onIce);
-  if(enabled&&!G.so&&!G.prac) shifts(dt);
+  if(enabled&&!G.so&&!G.prac&&!(G.watch&&G.watch.sh&&G.watch.sh.length)) shifts(dt);
   for(const h of humans) if(h.req>0) h.req=Math.max(0,h.req-dt);
   if(puck.recvT>0){ puck.recvT-=dt; if(puck.recvT<=0) puck.recv=null; }
   for(const g of goalies) updateGoalie(g,dt,enabled);
@@ -5225,27 +5226,54 @@ function wDot(pt){
   for(const x of xs) for(const y of [CY-DOTY,CY+DOTY]) c.push({x,y});
   return c.reduce((a,b)=>Math.hypot(b.x-pt.x,b.y-pt.y)<Math.hypot(a.x-pt.x,a.y-pt.y)?b:a);
 }
-function wCarrier(s,pt){
-  const Wt=G.watch, a=wNear(s,pt); if(!a) return null;
-  const o=puck.owner;
-  if(o!==a){
-    if(o&&o.side===s){ o.shotCool=0; doPass(o,a); }
-    else {
-      const st=wNear(s,{x:puck.x,y:puck.y});
-      if(st&&st!==a&&Math.hypot(st.x-puck.x,st.y-puck.y)<120){ givePuck(st); doPass(st,a); }
-      else givePuck(a);
+const wFake=id=>id&&G.watch.map[id]||null;
+/* the skater who plays this real player: swap him onto the ice if the shift data has not yet */
+function wWho(id,side,pt){
+  const f=wFake(id); if(!f) return wNear(side,pt);
+  let p=live.find(q=>q.pl===f); if(p) return p;
+  const bx=skaters.find(q=>q.pl===f&&q.box); if(bx) return wNear(side,pt);
+  const g=f.pos==='D'?'D':'F';
+  p=live.filter(q=>q.side===side&&(((q.role==='LD'||q.role==='RD')?'D':'F')===g)).sort((a,b)=>Math.hypot(a.x-pt.x,a.y-pt.y)-Math.hypot(b.x-pt.x,b.y-pt.y))[0]||wNear(side,pt);
+  if(p) setPl(p,f); return p;
+}
+/* real line changes: who is on the ice right now, from the NHL shift charts */
+function wSync(forceId,forceSide,any){
+  const Wt=G.watch; if(!Wt.sh||!Wt.sh.length||(!any&&state!=='play'&&state!=='faceoff')) return;
+  const t=Wt.t, P=Wt.p;
+  for(const side of [0,1]){
+    const want=[];
+    for(const z of Wt.sh) if(z[1]===P&&z[2]<=t&&t<z[3]){ const f=Wt.map[z[0]]; if(f&&f.pos!=='G'&&Wt.side[z[0]]===side&&!skaters.some(q=>q.pl===f&&q.box)) want.push(f); }
+    if(forceId&&forceSide===side){ const f=wFake(forceId); if(f&&!want.includes(f)) want.unshift(f); }
+    if(!want.length) continue;
+    const mine=skaters.filter(q=>q.side===side&&!q.box);
+    const keep=new Set(), free=[];
+    for(const q of mine){ if(want.includes(q.pl)&&!keep.has(q.pl)) keep.add(q.pl); else free.push(q); }
+    const need=want.filter(f=>!keep.has(f)).slice(0,Math.max(0,5-skaters.filter(q=>q.side===side&&q.box).length-keep.size));
+    for(const f of need){
+      const g=f.pos==='D'?'D':'F';
+      let i=free.findIndex(q=>((q.role==='LD'||q.role==='RD')?'D':'F')===g); if(i<0) i=0; if(!free.length) break;
+      const q=free.splice(i,1)[0];
+      if(q.out){ q.out=false; q.x=W/2+(side?30:-30); q.y=22; q.vx=q.vy=0; }
+      setPl(q,f);
     }
+    let onN=skaters.filter(z=>z.side===side&&!z.box&&!z.out).length;
+    if(want.length>=3) for(const q of free){ if(onN<=want.length) break; if(q.out||puck.owner===q) continue; q.out=true; q.x=W/2+(side?60:-60); q.y=-30; q.vx=q.vy=0; onN--; }
   }
-  Wt.act=a; Wt.actT=pt; return a;
+  live=skaters.filter(onIce);
+}
+function wCarrier(s,pt,id){
+  const Wt=G.watch, a=wWho(id,s,pt); if(!a) return null;
+  Wt.act=a; Wt.actT=pt; Wt.carry=true; Wt.passed=puck.owner===a; return a;
 }
 function wStage(e){
   const Wt=G.watch, k=e.k; Wt.act=Wt.vic=null;
   if(e.x==null||e.tm==null) return;
   const pt=wPt(e), s=wSide(e);
-  if(k==='shot-on-goal'||k==='missed-shot'||k==='goal'||k==='giveaway') wCarrier(s,pt);
-  else if(k==='blocked-shot'){ const gx=s===1?W-GX:GX, back={x:clamp(pt.x-Math.sign(gx-pt.x)*70,34,W-34),y:pt.y}; wCarrier(1-s,back); const b=wNear(s,pt); if(b){ Wt.vic=b; Wt.vicT=pt; } }
-  else if(k==='takeaway'){ wCarrier(1-s,pt); const b=wNear(s,pt); if(b){ Wt.vic=b; Wt.vicT={x:pt.x+(s?18:-18),y:pt.y}; } }
-  else if(k==='hit'){ const a=wNear(s,pt), v=wNear(1-s,pt,a); if(a){ Wt.act=a; Wt.actT={x:pt.x+(s?16:-16),y:pt.y}; } if(v){ Wt.vic=v; Wt.vicT=pt; } }
+  Wt.carry=false; Wt.evT=e.t;
+  if(k==='shot-on-goal'||k==='missed-shot'||k==='goal'||k==='giveaway') wCarrier(s,pt,e.pl);
+  else if(k==='blocked-shot'){ const gx=s===1?W-GX:GX, back={x:clamp(pt.x-Math.sign(gx-pt.x)*70,34,W-34),y:pt.y}; wCarrier(1-s,back,e.pl); const b=wWho(e.p2,s,pt); if(b){ Wt.vic=b; Wt.vicT=pt; } }
+  else if(k==='takeaway'){ wCarrier(1-s,pt,null); const b=wWho(e.pl,s,pt); if(b){ Wt.vic=b; Wt.vicT={x:pt.x+(s?18:-18),y:pt.y}; } }
+  else if(k==='hit'){ const a=wWho(e.pl,s,pt), v=wWho(e.p2,1-s,pt); if(a){ Wt.act=a; Wt.actT={x:pt.x+(s?16:-16),y:pt.y}; } if(v&&v!==a){ Wt.vic=v; Wt.vicT=pt; } }
 }
 function wMove(p,t,dt,spd){
   const dx=t.x-p.x, dy=t.y-p.y, d=Math.hypot(dx,dy)||1, v=Math.min(spd,d*5);
@@ -5256,17 +5284,32 @@ function wMove(p,t,dt,spd){
 function watchSteer(dt){
   const Wt=G.watch;
   if(Wt.foWin!=null&&state==='play'){
-    const c=wNear(Wt.foWin,{x:puck.x,y:puck.y});
+    const c=(Wt.foPl&&live.find(p=>p.pl===wFake(Wt.foPl)))||wNear(Wt.foWin,{x:puck.x,y:puck.y});
     if(c){ givePuck(c); const d=live.filter(p=>p.side===c.side&&(p.role==='LD'||p.role==='RD')).sort((a,b)=>Math.abs(a.y-c.y)-Math.abs(b.y-c.y))[0]; if(d&&Math.random()<.7) doPass(c,d); }
     Wt.foWin=null;
   }
-  if(Wt.act&&!Wt.act.box) wMove(Wt.act,Wt.actT,dt,340);
-  if(Wt.vic&&!Wt.vic.box) wMove(Wt.vic,Wt.vicT,dt,320);
+  const rem=Wt.evT!=null?Math.max(.2,(Wt.evT-Wt.t)/wSpeed):1, sp=t=>p=>clamp(Math.hypot(t.x-p.x,t.y-p.y)/rem*1.1,70,380);
+  if(Wt.act&&!Wt.act.box) wMove(Wt.act,Wt.actT,dt,sp(Wt.actT)(Wt.act));
+  if(Wt.vic&&!Wt.vic.box) wMove(Wt.vic,Wt.vicT,dt,sp(Wt.vicT)(Wt.vic));
+  if(Wt.carry&&Wt.act&&!Wt.passed&&state==='play'){
+    const a=Wt.act, o=puck.owner;
+    if(o===a) Wt.passed=true;
+    else if(o&&o.side===a.side){
+      if(!o.isG&&o!==a){ const mid={x:(o.x+Wt.actT.x)/2,y:(o.y+Wt.actT.y)/2}; wMove(o,mid,dt,clamp(Math.hypot(mid.x-o.x,mid.y-o.y)/rem,60,260)); }
+      if(rem<.9||(rem<1.8&&Math.hypot(o.x-a.x,o.y-a.y)<170)){ o.shotCool=0; o.stun=0; doPass(o,a); Wt.passed=true; }
+    } else if(rem<1.0){
+      const st=wNear(a.side,{x:puck.x,y:puck.y});
+      if(st&&st!==a&&Math.hypot(st.x-puck.x,st.y-puck.y)<140){ givePuck(st); doPass(st,a); } else if(Math.hypot(a.x-puck.x,a.y-puck.y)<160||rem<.5) givePuck(a);
+      Wt.passed=true;
+    }
+  }
+  if(Wt.shT==null||time-Wt.shT>.25){ Wt.shT=time; wSync(); }
   if(Wt.blk){ Wt.blk.t-=dt; if(Wt.blk.t<=0){ const b=Wt.blk.b; if(!puck.owner){ looseAt(b.x+(b.side?-14:14),b.y); puck.vx=-puck.vx*.2+(Math.random()-.5)*80; puck.vy=puck.vy*.2+(Math.random()-.5)*120; puck.shot=null; sfx.pad(); flashTxt(b,'Blocked!'); } Wt.blk=null; } }
   if(Wt.allow!=null&&state==='play'){ Wt.goalT-=dt; if(Wt.goalT<=0) wForceGoal(Wt.goalE,Wt.allow); }
 }
 function wGoal(s){
   const Wt=G.watch, e=Wt.goalE; Wt.allow=null; Wt.goalT=0;
+  if(e&&e.pl&&wFake(e.pl)){ puck.hist=[e.pl,e.p2,e.p3].filter(x=>x&&wFake(x)).map(x=>({pl:wFake(x),side:s})); }
   goalScored(s); G.rev=null;
   if(e&&e.h!=null){ score[0]=e.h; score[1]=e.a; }
 }
@@ -5282,7 +5325,7 @@ function wForceGoal(e,s){
 function wPen(e,s){
   const pt=e.x!=null?wPt(e):{x:W/2,y:CY}, inBox=skaters.filter(q=>q.box&&q.side===s).length;
   if(inBox>=2) return;
-  const p=wNear(s,pt,G.watch.act); if(!p) return;
+  const p=e.pl&&wFake(e.pl)?wWho(e.pl,s,pt):wNear(s,pt,G.watch.act); if(!p) return;
   if(puck.owner===p) puck.owner=null;
   const dur=e.dur||2; sendToBox(p,dur); p.box=Math.max(4,dur*60/wSpeed);
   sfx.whistle(); flashTxt(p,'Penalty');
@@ -5291,10 +5334,14 @@ function wPen(e,s){
 function wDo(e){
   const Wt=G.watch, k=e.k, s=e.tm!=null?wSide(e):0, pt=e.x!=null?wPt(e):null;
   wNote(e,s);
+  if(k==='stoppage'){
+    if(state==='play'){ const f=Wt.d.plays.slice(Wt.i,Wt.i+4).find(q=>q.k==='faceoff'); stopPlay('Whistle',(e.st||'').replace(/-/g,' '),f&&f.x!=null?wDot(wPt(f)):null); stateT=1.1; Wt.act=Wt.vic=null; Wt.carry=false; }
+    return;
+  }
   if(k==='period-end'){ wEndPeriod(); return; }
   if(k==='game-end'){ wFinish(); return; }
   if(k==='faceoff'){
-    Wt.foWin=s;
+    Wt.foWin=s; Wt.foPl=e.pl; wSync(e.pl,s);
     if(Wt.faceAt!=null&&e.t-Wt.faceAt<=2) { Wt.faceAt=null; return; }
     if(state==='play'&&pt){ faceoff(wDot(pt)); Wt.faceAt=null; }
     return;
@@ -5303,7 +5350,7 @@ function wDo(e){
   if(k==='goal'&&state!=='play'){ wForceGoal(e,s); return; }
   if(state!=='play'||!pt) return;
   if(k==='shot-on-goal'||k==='missed-shot'||k==='goal'){
-    const p=(Wt.act&&Wt.act.side===s)?Wt.act:wNear(s,pt); if(!p) return;
+    const p=(Wt.act&&Wt.act.side===s&&(!e.pl||Wt.act.pl===wFake(e.pl)))?Wt.act:wWho(e.pl,s,pt); if(!p) return;
     p.x+=(pt.x-p.x)*.6; p.y+=(pt.y-p.y)*.6;
     if(puck.owner!==p) givePuck(p);
     const gx=s===0?W-GX:GX, gy=k==='missed-shot'?CY+(Math.random()<.5?-1:1)*(NHW+16+Math.random()*30):CY+(Math.random()-.5)*NHW*1.3;
@@ -5312,20 +5359,20 @@ function wDo(e){
     if(k==='goal'){ Wt.allow=s; Wt.goalT=1.3; Wt.goalE=e; puck.ghost=goalies[1-s]; }
     Wt.act=null;
   } else if(k==='blocked-shot'){
-    const sh=(Wt.act&&Wt.act.side===1-s)?Wt.act:wNear(1-s,pt), b=Wt.vic||wNear(s,pt);
+    const sh=(Wt.act&&Wt.act.side===1-s)?Wt.act:wWho(e.pl,1-s,pt), b=Wt.vic||wWho(e.p2,s,pt);
     if(sh){ if(puck.owner!==sh) givePuck(sh); const gx=sh.side===0?W-GX:GX; sh.ang=Math.atan2(CY-sh.y,gx-sh.x); sh.shotCool=0; sh.stun=0; fire(sh,.6); }
     if(b){ b.x+=(pt.x-b.x)*.7; b.y+=(pt.y-b.y)*.7; Wt.blk={b,t:.12}; }
     Wt.act=Wt.vic=null;
   } else if(k==='hit'){
-    const a=Wt.act||wNear(s,pt), v=Wt.vic||wNear(1-s,pt,a);
+    const a=Wt.act||wWho(e.pl,s,pt), v=Wt.vic||wWho(e.p2,1-s,pt);
     if(v){ const dir=a?Math.atan2(v.y-a.y,v.x-a.x):(s?Math.PI:0); v.vx=Math.cos(dir)*240; v.vy=Math.sin(dir)*240; v.stun=.7; if(puck.owner===v){ puck.owner=null; looseAt(v.x+Math.cos(dir)*20,v.y+Math.sin(dir)*20); puck.vx=Math.cos(dir)*120; puck.vy=Math.sin(dir)*120; } flashTxt(v,'Hit!'); }
     sfx.hit(); shake=.25; Wt.act=Wt.vic=null;
   } else if(k==='giveaway'){
-    const a=(Wt.act&&Wt.act.side===s)?Wt.act:wNear(s,pt), o=wNear(1-s,pt);
+    const a=(Wt.act&&Wt.act.side===s)?Wt.act:wWho(e.pl,s,pt), o=wNear(1-s,pt);
     if(a&&o){ if(puck.owner!==a) givePuck(a); a.shotCool=0; doPass(a,o); }
     Wt.act=null;
   } else if(k==='takeaway'){
-    const t=Wt.vic||wNear(s,pt); if(t){ givePuck(t); flashTxt(t,'Takeaway'); }
+    const t=Wt.vic||wWho(e.pl,s,pt); if(t){ givePuck(t); flashTxt(t,'Takeaway'); }
     Wt.act=Wt.vic=null;
   }
 }
@@ -5335,9 +5382,9 @@ function watchClock(dt){
   const nt=Wt.t+dt*wSpeed;
   while(Wt.i<P.length){
     const e=P[Wt.i];
-    if(e.p<Wt.p||e.k==='period-start'||e.k==='stoppage'&&e.p===Wt.p&&e.t<=nt){ if(e.k==='stoppage'&&!puck.frozen) wNote(e,0); Wt.i++; continue; }
+    if(e.p<Wt.p||e.k==='period-start'){ Wt.i++; continue; }
     if(e.p>Wt.p){ if(nt>=wLen(Wt.p)){ Wt.t=wLen(Wt.p); clock=0; wEndPeriod(); return; } break; }
-    if(e.t<=nt){ Wt.t=e.t; Wt.i++; wDo(e); clock=wLen(Wt.p)-Wt.t; if(state!=='play'||!G||G.watch!==Wt||Wt.allow!=null) return; continue; }
+    if(e.t<=nt){ Wt.t=e.t; Wt.i++; Wt.exT=time; Wt.evT=null; wDo(e); clock=wLen(Wt.p)-Wt.t; if(state!=='play'||!G||G.watch!==Wt||Wt.allow!=null) return; continue; }
     break;
   }
   if(Wt.i>=P.length){
@@ -5347,7 +5394,7 @@ function watchClock(dt){
   Wt.wait=false;
   Wt.t=Math.min(nt,wLen(Wt.p)); clock=wLen(Wt.p)-Wt.t;
   const nx=P[Wt.i];
-  if(nx&&nx.p===Wt.p&&Wt.staged!==Wt.i&&nx.t-Wt.t<=W_LEAD*wSpeed){ Wt.staged=Wt.i; wStage(nx); }
+  if(nx&&nx.p===Wt.p&&Wt.staged!==Wt.i&&(time-(Wt.exT||0)>.45||nx.t-Wt.t<=W_LEAD*wSpeed)){ Wt.staged=Wt.i; wStage(nx); }
 }
 function wEndPeriod(){
   const Wt=G.watch;
@@ -5417,12 +5464,22 @@ async function startWatch(id){
   wPickClose();
   audio();
   const h=teamByAbbr(d.home.ab), a=teamByAbbr(d.away.ab,h);
-  const o={kind:'watch',t:[h,a],kit:[0,1],rosters:[DEF[h].roster,DEF[a].roster],lineup:'full',humans:[],ai:[.75,.75],ups:null,sudden:false,home:null};
+  const map={}, sideOf={}, used=[new Set(),new Set()];
+  const mk=(tid,si)=>{ const R=[]; for(const [rid,tm,num,pos] of d.ros||[]) if(tm===tid){
+      const fp=pos==='L'?'LW':pos==='R'?'RW':pos, pl=genPlayer(fp,80,22+rid%12,used[si]);
+      pl.num=num; pl.name=FIRST[rid%FIRST.length]+' '+LAST[Math.floor(rid/7)%LAST.length]; pl.realId=rid; map[rid]=pl; sideOf[rid]=si; R.push(pl); }
+    return R; };
+  let rH=mk(d.home.id,0), rA=mk(d.away.id,1);
+  const okR=r=>r.filter(p=>p.pos==='G').length>=1&&r.filter(p=>p.pos==='D').length>=4&&r.filter(p=>p.pos!=='D'&&p.pos!=='G').length>=8;
+  if(!okR(rH)||!okR(rA)){ rH=DEF[h].roster; rA=DEF[a].roster; for(const k in map) delete map[k]; }
+  const o={kind:'watch',t:[h,a],kit:[0,1],rosters:[rH,rA],lineup:'full',humans:[],ai:[.75,.75],ups:null,sudden:false,home:null};
   lastStart=()=>startWatch(id);
   OUTDOOR=false;
   beginGame(o); setView(view);
-  const Wt={id,d,i:0,t:0,p:1,act:null,vic:null,live:!/^(OFF|FINAL)$/.test(d.state),foWin:null,allow:null,goalT:0,faceAt:0,staged:-1,note:''};
+  const Wt={id,d,map,side:sideOf,sh:Object.keys(map).length?(d.sh||[]):[],i:0,t:0,p:1,act:null,vic:null,live:!/^(OFF|FINAL)$/.test(d.state),foWin:null,allow:null,goalT:0,faceAt:0,staged:-1,note:''};
   G.watch=Wt;
+  for(const side of [0,1]){ const st=Wt.sh.filter(z=>z[1]===1&&map[z[0]]&&map[z[0]].pos==='G'&&sideOf[z[0]]===side).sort((x,y)=>x[2]-y[2])[0]; if(st){ const g=goalies[side]; g.pl=map[st[0]]; g.num=g.pl.num; const b=boxRec(g.pl); b.gk=true; b.side=side; } }
+  wSync();
   if(Wt.live) Wt.poll=setInterval(()=>wPoll(Wt),30000);
   toast(`Watching the real ${d.away.ab} at ${d.home.ab} game with our own players. Change the speed at the bottom.`);
   wBar();
