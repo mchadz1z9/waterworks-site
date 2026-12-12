@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Reversi</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Reversi: trap your rival's discs between yours to flip them. Most discs at the end wins. */
+(function(){
+const W=640, H=820, N=8, CS=72, OX=(W-N*CS)/2, OY=150;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const DIRS=[-9,-8,-7,-1,1,7,8,9];
+const WT=[100,-20,10,5,5,10,-20,100,-20,-50,-2,-2,-2,-2,-50,-20,10,-2,1,1,1,1,-2,10,5,-2,1,0,0,1,-2,5,5,-2,1,0,0,1,-2,5,10,-2,1,1,1,1,-2,10,-20,-50,-2,-2,-2,-2,-50,-20,100,-20,10,5,5,10,-20,100];
+let G=null;
+function flips(b,i,p){ if(b[i]) return []; const out=[]; const r=Math.floor(i/N), c=i%N;
+  for(const d of DIRS){ let rr_=r, cc=c; const line=[];
+    const sr=d<-1?-1:d>1?1:0, sc=(d===-9||d===-1||d===7)?-1:(d===-7||d===1||d===9)?1:0;
+    while(true){ rr_+=sr; cc+=sc; if(rr_<0||rr_>=N||cc<0||cc>=N) { line.length=0; break; } const j=rr_*N+cc; if(b[j]===-p) line.push(j); else { if(b[j]!==p) line.length=0; break; } }
+    for(const j of line) out.push(j); }
+  return out; }
+function moves(b,p){ const L=[]; for(let i=0;i<64;i++) if(!b[i]&&flips(b,i,p).length) L.push(i); return L; }
+function play(b,i,p){ const f=flips(b,i,p); const nb=b.slice(); nb[i]=p; for(const j of f) nb[j]=p; return nb; }
+function evalB(b,p){ let s=0, mine=0, theirs=0; for(let i=0;i<64;i++){ if(b[i]===p){ s+=WT[i]; mine++; } else if(b[i]===-p){ s-=WT[i]; theirs++; } }
+  const empty=64-mine-theirs; if(empty<=10) s+=(mine-theirs)*6;
+  // corners make nearby X/C squares safe
+  for(const [cn,adj] of [[0,[1,8,9]],[7,[6,15,14]],[56,[57,48,49]],[63,[62,55,54]]]) if(b[cn]) for(const a of adj){ if(b[a]===p) s-=WT[a]; else if(b[a]===-p) s+=WT[a]; }
+  s+=(moves(b,p).length-moves(b,-p).length)*4; return s; }
+function search(b,p,depth,a,bt,deadline){ const L=moves(b,p);
+  if(depth===0||performance.now()>deadline) return evalB(b,p);
+  if(!L.length){ if(!moves(b,-p).length){ let d=0; for(const v of b) d+=v===p?1:v===-p?-1:0; return d*1000; } return -search(b,-p,depth-1,-bt,-a,deadline); }
+  L.sort((x,y)=>WT[y]-WT[x]);
+  for(const m of L){ const v=-search(play(b,m,p),-p,depth-1,-bt,-a,deadline); if(v>a) a=v; if(a>=bt) break; }
+  return a; }
+function cpuPick(b,p,mode){ const L=moves(b,p); if(!L.length) return -1;
+  if(mode==='easy'){ if(Math.random()<.3) return L[Math.floor(Math.random()*L.length)]; let best=L[0], bv=-1e9; for(const m of L){ const v=WT[m]+flips(b,m,p).length*2+Math.random()*12; if(v>bv){ bv=v; best=m; } } return best; }
+  const empty=b.filter(v=>!v).length; const depth=empty<=12?10:5; const deadline=performance.now()+(empty<=12?700:350);
+  let best=L[0], bv=-1e9; L.sort((x,y)=>WT[y]-WT[x]);
+  for(const m of L){ const v=-search(play(b,m,p),-p,depth-1,-1e9,1e9,deadline); if(v>bv){ bv=v; best=m; } }
+  return best; }
+function newGame(mode){ const b=new Array(64).fill(0); b[27]=b[36]=-1; b[28]=b[35]=1; G={mode,b,turn:1,over:false,t:0,last:-1,flipAnim:{},cpuT:0,msg:'',msgT:0,moves:0}; }
+function counts(){ let a=0,c=0; for(const v of G.b){ if(v===1)a++; else if(v===-1)c++; } return [a,c]; }
+const isCpu=p=>G.mode!=='2p'&&p===-1;
+function doMove(i){ const f=flips(G.b,i,G.turn); if(!f.length) return false; G.b[i]=G.turn; for(const j of f){ G.b[j]=G.turn; G.flipAnim[j]=0; } G.last=i; G.moves++;
+  AK.tone(G.turn===1?520:380,.06,'triangle',.06); for(let k=0;k<Math.min(f.length,6);k++) AK.tone(600+k*60,.04,'sine',.03,0,.04*(k+1));
+  advance(); return true; }
+function advance(){ const nx=-G.turn; if(moves(G.b,nx).length){ G.turn=nx; G.cpuT=0; return; }
+  if(moves(G.b,G.turn).length){ G.msg=(G.mode==='2p'?(nx===1?'Black':'White'):(nx===1?'You have':'CPU has'))+(G.mode==='2p'?' has no moves, pass!':' no moves, pass!'); G.msgT=0; G.cpuT=0; return; }
+  end(); }
+function end(){ G.over=true; const [a,c]=counts(); const win=a>c; let sc;
+  if(G.mode==='2p') sc=Math.max(a,c)*20; else sc=win?(G.mode==='hard'?2000:800)+(a-c)*20:a*10;
+  AK.sfx(win||G.mode==='2p'?'win':'lose'); const title=a===c?'Tie game!':G.mode==='2p'?(a>c?'Black':'White')+' wins!':win?'You win!':'CPU wins!';
+  setTimeout(()=>AK.over({score:sc,txt:a+' – '+c,title,win:G.mode==='2p'||win,stats:[[G.mode==='2p'?'Black':'Your discs',a],[G.mode==='2p'?'White':'CPU discs',c],['Moves',G.moves]]}),1200); }
+function update(dt){ if(!G) return; G.t+=dt; G.msgT+=dt; for(const k in G.flipAnim){ G.flipAnim[k]+=dt; if(G.flipAnim[k]>.3) delete G.flipAnim[k]; }
+  if(G.over) return; if(isCpu(G.turn)){ G.cpuT+=dt; if(G.cpuT>.55){ const m=cpuPick(G.b,-1,G.mode); if(m>=0) doMove(m); else advance(); } } }
+function disc(g,x,y,v,k){ const sx=Math.abs(Math.cos(k*Math.PI)); g.save(); g.translate(x,y); g.scale(Math.max(.08,sx),1);
+  g.fillStyle='rgba(0,0,0,.3)'; g.beginPath(); g.arc(2,4,CS*.38,0,7); g.fill();
+  g.fillStyle=v===1?'#18181b':'#fafafa'; g.beginPath(); g.arc(0,0,CS*.38,0,7); g.fill();
+  g.fillStyle=v===1?'#3f3f46':'#e4e4e7'; g.beginPath(); g.arc(0,0,CS*.28,0,7); g.fill();
+  g.fillStyle=v===1?'rgba(255,255,255,.18)':'rgba(255,255,255,.9)'; g.beginPath(); g.ellipse(-CS*.1,-CS*.14,CS*.12,CS*.06,-.5,0,7); g.fill(); g.restore(); }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#064e3b'); bg.addColorStop(1,'#022c22'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  const [a,c]=counts(); const names=G.mode==='2p'?['Black','White']:['You','CPU'];
+  for(let p=0;p<2;p++){ const x=p?W-220:20, me=p?-1:1, on=G.turn===me&&!G.over; rr(x,28,200,76,18); g.fillStyle=on?'#facc15':'#065f46'; g.fill();
+    disc(g,x+42,66,me,0); T(names[p]+'  '+(p?c:a),x+120,66,26,on?'#052e16':'#d1fae5','center',700); }
+  const msg=G.over?'':G.msgT<1.6&&G.msg?G.msg:isCpu(G.turn)?'CPU is thinking…':(G.mode==='2p'?names[G.turn===1?0:1]+' to move':'Your move');
+  T(msg,W/2,128,20,'#a7f3d0','center',600);
+  rr(OX-12,OY-12,N*CS+24,N*CS+24,18); g.fillStyle='#14532d'; g.fill();
+  for(let r=0;r<N;r++) for(let cc=0;cc<N;cc++){ g.fillStyle=(r+cc)%2?'#15803d':'#178a42'; g.fillRect(OX+cc*CS,OY+r*CS,CS,CS); }
+  g.strokeStyle='rgba(0,0,0,.25)'; g.lineWidth=2; for(let i=0;i<=N;i++){ g.beginPath(); g.moveTo(OX+i*CS,OY); g.lineTo(OX+i*CS,OY+N*CS); g.stroke(); g.beginPath(); g.moveTo(OX,OY+i*CS); g.lineTo(OX+N*CS,OY+i*CS); g.stroke(); }
+  g.fillStyle='rgba(0,0,0,.4)'; for(const [x,y] of [[2,2],[6,2],[2,6],[6,6]]){ g.beginPath(); g.arc(OX+x*CS,OY+y*CS,5,0,7); g.fill(); }
+  const showHints=!G.over&&!isCpu(G.turn); const L=showHints?moves(G.b,G.turn):[];
+  for(const i of L){ g.fillStyle=G.turn===1?'rgba(0,0,0,.28)':'rgba(255,255,255,.38)'; g.beginPath(); g.arc(OX+(i%N+.5)*CS,OY+(Math.floor(i/N)+.5)*CS,9,0,7); g.fill(); }
+  for(let i=0;i<64;i++) if(G.b[i]){ const k=G.flipAnim[i]!==undefined?1-G.flipAnim[i]/.3:0; const v=k>.5?-G.b[i]:G.b[i]; disc(g,OX+(i%N+.5)*CS,OY+(Math.floor(i/N)+.5)*CS,v,k); }
+  if(G.last>=0){ g.strokeStyle='#facc15'; g.lineWidth=3; rr(OX+(G.last%N)*CS+4,OY+Math.floor(G.last/N)*CS+4,CS-8,CS-8,10); g.stroke(); }
+  T('Corners can never be flipped. Grab them!',W/2,OY+N*CS+50,18,'rgba(209,250,229,.6)','center',500);
+}
+AK.init({ id:'reversi', goals:[[800,'Beat the Easy CPU',100],[2000,'Beat the Hard CPU',400],[2600,'Beat Hard CPU by 30+',800]],
+  title:'Reversi', icon:'⚫', W, H, accent:'#22c55e', sub:'Trap discs to flip them. Most discs wins!',
+  modes:[{k:'easy',n:'vs Easy CPU',d:'Learn the moves'},{k:'hard',n:'vs Hard CPU',d:'Looks ahead, loves corners'},{k:'2p',n:'2 players',d:'Pass and play'}],
+  how:'You play <b>black</b> and go first. Place a disc so that it traps a straight line (across, down or diagonal) of your rival\'s discs between it and another of your discs: they all flip to your colour. Dots show where you can play. If you can\'t move, your turn passes. When nobody can move, the player with the most discs wins.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over||isCpu(G.turn)) return; const c=Math.floor((pt.x-OX)/CS), r=Math.floor((pt.y-OY)/CS); if(c<0||r<0||c>=N||r>=N) return;
+    if(!doMove(r*N+c)) AK.tone(160,.05,'square',.03); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__RV={ get G(){ return G; }, moves, play, flips, cpuPick, evalB, doMove, OX, OY, CS };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
