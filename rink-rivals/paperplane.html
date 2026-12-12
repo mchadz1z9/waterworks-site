@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Paper Plane</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Paper Plane: hold to dive and build speed, let go to climb. Ride warm air columns, grab stars, dodge birds, don't touch the hills. */
+(function(){
+const W=900, H=560, PX=220;
+const {rr,text,clamp,rand,lerp}=AK;
+let G=null;
+function ground(x){ return H-70-38*Math.sin(x/310)-26*Math.sin(x/760+1)-14*Math.sin(x/150+2)-Math.min(90,x/400)*Math.max(0,Math.sin(x/1900)); }
+function newGame(mode){ G={mode,x:0,y:200,ang:0,sp:250,hold:false,stars:0,score:0,t:0,over:false,items:[],therm:[],gen:600,fx:[],trail:[],boost:0,best:0,cloud:[]};
+  for(let i=0;i<8;i++) G.cloud.push({x:rand(0,W*2),y:rand(30,240),s:rand(.6,1.4),p:rand(.15,.45)}); }
+function spawnChunk(){ const x0=G.gen, d=G.gen/10; G.gen+=rand(380,520);
+  const pick=Math.random();
+  if(pick<.45){ // star arc
+    const n=5, y0=rand(120,ground(x0)-140), arc=rand(-60,60); for(let i=0;i<n;i++) G.items.push({k:'star',x:x0+i*42,y:y0+Math.sin(i/(n-1)*Math.PI)*arc,r:14}); }
+  else if(pick<.62||(G.mode==='zen')){ G.therm.push({x:x0,w:rand(90,140)}); if(Math.random()<.6) G.items.push({k:'star',x:x0+60,y:rand(80,200),r:14}); }
+  if(G.mode!=='zen'&&d>60){ const nb=Math.min(3,1+Math.floor(d/900)+(Math.random()<.3?1:0)); for(let i=0;i<nb;i++){ const by=rand(70,ground(x0+i*120)-70); G.items.push({k:'bird',x:x0+rand(100,300)+i*130,y:by,y0:by,ph:rand(0,6),vx:rand(40,90)+Math.min(80,d/40),r:17}); } }
+  if(Math.random()<.18) G.items.push({k:'ring',x:x0+rand(150,300),y:rand(110,ground(x0)-120),r:34}); }
+function crash(why){ if(G.over) return; G.over=true; AK.sfx('lose'); G.shake=.5; for(let i=0;i<24;i++){ const a=rand(0,6.28),s=rand(60,260); G.fx.push({x:PX,y:G.y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:0,col:i%2?'#fff':'#93c5fd'}); }
+  const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:why,stats:[['Distance',Math.floor(G.x/10)+' m'],['Stars',G.stars],['Rings',G.rings||0],['Top speed',Math.round(G.best/10)+' m/s']]}),900); }
+function update(dt){ if(!G) return; G.t+=dt; G.shake=Math.max(0,(G.shake||0)-dt);
+  for(const f of G.fx){ f.t+=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; f.vy+=300*dt; } G.fx=G.fx.filter(f=>f.t<1);
+  if(G.over) return;
+  const hold=G.hold||AK.keys.has('Space')||AK.keys.has('ArrowDown')||AK.keys.has('KeyS');
+  let target=hold?.62:-.42; if(G.sp<140) target=Math.max(target,.45); // stall: the nose drops
+  G.ang=lerp(G.ang,target,Math.min(1,dt*(hold?3.2:2.4)));
+  G.sp+=(Math.sin(G.ang)*360-(G.sp-230)*.22)*dt; if(G.boost>0){ G.boost-=dt; G.sp+=180*dt; } G.sp=clamp(G.sp,90,620); G.best=Math.max(G.best,G.sp);
+  let vy=Math.sin(G.ang)*G.sp+28; let up=false;
+  for(const th of G.therm) if(G.x+PX>th.x&&G.x+PX<th.x+th.w){ vy-=300; up=true; }
+  G.inTherm=up;
+  G.x+=Math.cos(G.ang)*G.sp*dt; G.y+=vy*dt;
+  if(G.y<24){ G.y=24; G.ang=Math.max(G.ang,0); G.sp*=1-dt; }
+  const wx=G.x+PX; if(G.y>ground(wx)-8) return crash('Crash landing!');
+  while(G.gen<G.x+W+400) spawnChunk();
+  for(const it of G.items){ if(it.k==='bird'){ it.x-=it.vx*dt; it.ph+=dt*6; it.y=it.y0+Math.sin(it.ph*.5)*22; }
+    if(it.got) continue; const dx=it.x-wx, dy=it.y-G.y; const D=Math.hypot(dx,dy);
+    if(it.k==='star'&&D<it.r+16){ it.got=true; G.stars++; AK.tone(880+G.stars%5*80,.06,'triangle',.05); G.fx.push({x:it.x-G.x,y:it.y,vx:0,vy:-60,t:.4,col:'#fde047',txt:'+50'}); }
+    else if(it.k==='ring'&&Math.abs(dx)<10&&Math.abs(dy)<it.r){ it.got=true; G.boost=1.2; G.rings=(G.rings||0)+1; AK.sfx('coin'); G.fx.push({x:it.x-G.x,y:it.y,vx:0,vy:-60,t:.2,col:'#86efac',txt:'BOOST +100'}); }
+    else if(it.k==='bird'&&D<it.r+10){ return crash('Bonked a bird!'); } }
+  G.items=G.items.filter(it=>it.x>G.x-200&&!(it.got&&it.k==='star')); G.therm=G.therm.filter(t=>t.x+t.w>G.x-100);
+  G.score=Math.floor(G.x/10)+G.stars*50+(G.rings||0)*100;
+  G.trail.push({x:wx,y:G.y}); if(G.trail.length>40) G.trail.shift();
+  if(Math.random()<dt*2.5) AK.tone(200+G.sp*.4,.02,'sine',.008); }
+function draw(g){
+  const sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#38bdf8'); sky.addColorStop(.7,'#bae6fd'); sky.addColorStop(1,'#fef3c7'); g.fillStyle=sky; g.fillRect(0,0,W,H);
+  const cam=G?G.x:0; g.save(); if(G&&G.shake) g.translate(rand(-6,6)*G.shake,rand(-6,6)*G.shake);
+  g.fillStyle='rgba(255,255,255,.9)';
+  for(const c of (G?G.cloud:[])){ let x=((c.x-cam*c.p)%(W+300)+W+300)%(W+300)-150; g.beginPath(); g.ellipse(x,c.y,60*c.s,22*c.s,0,0,7); g.ellipse(x+30*c.s,c.y-14*c.s,36*c.s,22*c.s,0,0,7); g.ellipse(x-28*c.s,c.y-6*c.s,30*c.s,18*c.s,0,0,7); g.fill(); }
+  // far hills
+  g.fillStyle='#86c5a4'; g.beginPath(); g.moveTo(0,H); for(let x=0;x<=W;x+=20){ const wx=x+cam*.4; g.lineTo(x,H-150-50*Math.sin(wx/400)-30*Math.sin(wx/170)); } g.lineTo(W,H); g.fill();
+  if(G){
+    for(const th of G.therm){ const x=th.x-cam; if(x>W||x+th.w<0) continue; const grd=g.createLinearGradient(0,0,0,H); grd.addColorStop(0,'rgba(251,146,60,0)'); grd.addColorStop(1,'rgba(251,146,60,.28)'); g.fillStyle=grd; g.fillRect(x,0,th.w,H);
+      g.strokeStyle='rgba(255,255,255,.55)'; g.lineWidth=2; for(let i=0;i<4;i++){ const yy=((H-(G.t*140+i*140))%H+H)%H; g.beginPath(); g.moveTo(x+th.w*.25,yy); g.quadraticCurveTo(x+th.w*.5,yy-20,x+th.w*.75,yy); g.stroke(); } }
+    // near ground
+    g.fillStyle='#4ade80'; g.beginPath(); g.moveTo(0,H); for(let x=0;x<=W;x+=10) g.lineTo(x,ground(x+cam)); g.lineTo(W,H); g.fill();
+    g.fillStyle='#22c55e'; g.beginPath(); g.moveTo(0,H); for(let x=0;x<=W;x+=10) g.lineTo(x,ground(x+cam)+14); g.lineTo(W,H); g.fill();
+    for(let tx=Math.floor(cam/180)*180;tx<cam+W+180;tx+=180){ const h=(Math.sin(tx*12.9898)*43758.5453)%1; if(Math.abs(h)<.45) continue; const x=tx-cam, y=ground(tx); g.fillStyle='#78350f'; g.fillRect(x-3,y-18,6,18); g.fillStyle='#15803d'; g.beginPath(); g.arc(x,y-26,14,0,7); g.fill(); }
+    for(const it of G.items){ const x=it.x-cam; if(x<-60||x>W+60) continue;
+      if(it.k==='star'){ text('⭐',x,it.y+Math.sin(G.t*4+it.x)*3,26,'#fff','center',700,false); }
+      else if(it.k==='ring'){ g.strokeStyle=it.got?'rgba(134,239,172,.35)':'#22c55e'; g.lineWidth=7; g.beginPath(); g.ellipse(x,it.y,12,it.r,0,0,7); g.stroke(); g.strokeStyle='rgba(255,255,255,.7)'; g.lineWidth=2; g.stroke(); }
+      else { const f=Math.sin(it.ph)*.8; g.save(); g.translate(x,it.y); g.fillStyle='#475569'; g.beginPath(); g.ellipse(0,0,14,9,0,0,7); g.fill(); g.fillStyle='#64748b'; g.beginPath(); g.moveTo(-4,-2); g.lineTo(6,-2); g.lineTo(0,-2-16*f); g.fill(); g.beginPath(); g.moveTo(-4,2); g.lineTo(6,2); g.lineTo(0,2+10*f); g.fill(); g.fillStyle='#f59e0b'; g.beginPath(); g.moveTo(-14,-2); g.lineTo(-22,1); g.lineTo(-14,4); g.fill(); g.fillStyle='#fff'; g.beginPath(); g.arc(-8,-3,3,0,7); g.fill(); g.fillStyle='#000'; g.beginPath(); g.arc(-9,-3,1.5,0,7); g.fill(); g.restore(); } }
+    // trail + plane
+    g.strokeStyle='rgba(255,255,255,.6)'; g.lineWidth=2; g.setLineDash([6,6]); g.beginPath(); G.trail.forEach((p,i)=>{ const x=p.x-cam; i?g.lineTo(x,p.y):g.moveTo(x,p.y); }); g.stroke(); g.setLineDash([]);
+    if(!G.over){ g.save(); g.translate(PX,G.y); g.rotate(G.ang); g.fillStyle='#fff'; g.strokeStyle='#64748b'; g.lineWidth=1.5; g.beginPath(); g.moveTo(26,0); g.lineTo(-22,-14); g.lineTo(-12,0); g.lineTo(-22,10); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle='#e2e8f0'; g.beginPath(); g.moveTo(26,0); g.lineTo(-12,0); g.lineTo(-18,6); g.closePath(); g.fill(); g.stroke(); if(G.boost>0){ g.fillStyle='rgba(134,239,172,.8)'; g.beginPath(); g.arc(-26,0,5+Math.random()*4,0,7); g.fill(); } g.restore(); }
+    for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t); if(f.txt) text(f.txt,f.x,f.y-f.t*40,20,f.col,'center',700); else { g.fillStyle=f.col; g.fillRect(f.x-3,f.y-3,6,6); } g.globalAlpha=1; }
+  }
+  g.restore(); if(!G) return;
+  text(G.score.toLocaleString(),W/2,34,32,'#fff','center',700); text(Math.floor(G.x/10)+' m · ⭐ '+G.stars,W/2,66,18,'#0f172a','center',700,false);
+  const sp=clamp((G.sp-90)/530,0,1); g.fillStyle='rgba(15,23,42,.45)'; rr(20,20,170,18,9); g.fill(); g.fillStyle=G.sp<140?'#f87171':sp>.6?'#facc15':'#4ade80'; rr(20,20,170*sp,18,9); g.fill(); text('Speed',24,50,14,'#0f172a','left',700,false);
+  if(G.sp<140&&!G.over) text('STALL — hold to dive!',W/2,96,20,'#dc2626','center',700);
+  if(G.inTherm&&!G.over) text('⬆ Warm air!',PX,G.y-36,16,'#c2410c','center',700,false);
+  if(G.t<4&&!G.over) text('Hold to dive · let go to climb',W/2,H-30,22,'#0f172a','center',700,false);
+}
+AK.init({ id:'paperplane', daily:'classic', goals:[[1000,'Score 1,000',50],[3000,'Score 3,000',200],[7000,'Score 7,000',600]],
+  title:'Paper Plane', icon:'✈️', W, H, accent:'#38bdf8', sub:'Hold to dive, let go to climb. How far can you glide?',
+  modes:[{k:'classic',n:'Classic',d:'Stars, rings and birds'},{k:'zen',n:'Zen',d:'No birds, extra warm air'}],
+  how:'<b>Hold</b> (mouse, touch or Space) to point the nose down and pick up speed. <b>Let go</b> and the plane climbs, but it slows down while climbing. Too slow and it stalls! Glide through orange <b>warm air</b> columns to rise for free, fly through green <b>rings</b> for a speed boost, and grab ⭐ stars. Don\'t touch the hills, and dodge the birds!',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type)=>{ if(!G) return; if(type==='down') G.hold=true; else if(type==='up') G.hold=false; } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__PP={ get G(){ return G; }, ground, update };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
