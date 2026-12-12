@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Flashlight Find</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Flashlight Find: the lights are out! Sweep your flashlight around a dark room and tap the things on your list before time runs out. */
+(function(){
+const W=640, H=860, TOP=150, BOT=840;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const POOL=['🧸','🔑','🦉','🍎','⚽','🎈','🐱','🐶','🦊','🐸','🌟','🎁','📚','🧦','👟','🎩','🪁','🦆','🍪','🧁','🎨','🎸','🥁','📷','⏰','🧲','🦋','🐢','🐞','🍄','🌵','🌻','🍩','🍌','🥕','🐟','🦖','🚀','🎲','🧩','🪀','🖍️','🍓','🐙','🦒','🐧','🛼','🏀','🎺','🪐'];
+const MODES={classic:{rooms:3,find:6,decoys:34,light:110,time:60},easy:{rooms:3,find:5,decoys:24,light:140,time:75},hard:{rooms:4,find:7,decoys:46,light:86,time:55}};
+const ROOMS=[{wall:'#7c3aed',floor:'#92400e',name:'Bedroom'},{wall:'#0e7490',floor:'#78350f',name:'Playroom'},{wall:'#b45309',floor:'#57534e',name:'Attic'},{wall:'#15803d',floor:'#713f12',name:'Library'}];
+let G=null, dark=null;
+const rnd=n=>Math.floor(Math.random()*n);
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=rnd(i+1); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function newGame(mode){ G={mode,M:MODES[mode],room:0,score:0,over:false,t:0,fx:[],light:{x:W/2,y:(TOP+BOT)/2},found:0,misses:0}; nextRoom(); }
+function nextRoom(){ G.room++; const M=G.M; const pool=shuffle(POOL.slice()); const targets=pool.slice(0,M.find), decoys=pool.slice(M.find);
+  const items=[]; const place=(e,target)=>{ for(let k=0;k<200;k++){ const s=30+Math.random()*16; const x=30+Math.random()*(W-60), y=TOP+30+Math.random()*(BOT-TOP-60); if(items.some(o=>Math.hypot(o.x-x,o.y-y)<(o.s+s)*.62)) continue; items.push({e,x,y,s,rot:(Math.random()-.5)*.8,target,found:false}); return; } };
+  for(const e of targets) place(e,true); for(let k=0;k<M.decoys;k++) place(decoys[k%decoys.length],false);
+  G.items=items; G.list=targets; G.left=M.time; G.state='play'; G.rt=0; G.style=ROOMS[(G.room-1)%ROOMS.length]; G.furn=makeFurniture(); }
+function makeFurniture(){ const f=[]; for(let k=0;k<5;k++){ const w=90+Math.random()*140, h=50+Math.random()*120; f.push({x:Math.random()*(W-w),y:TOP+40+Math.random()*(BOT-TOP-h-60),w,h,c:['#a16207','#854d0e','#6b21a8','#1d4ed8','#be123c'][rnd(5)]}); } return f; }
+function pick(x,y){ if(G.state!=='play') return; const L=G.light; let best=null, bd=1e9; for(const o of G.items){ if(o.found) continue; const d=Math.hypot(o.x-x,o.y-y); if(d<o.s*.75&&d<bd&&Math.hypot(o.x-L.x,o.y-L.y)<G.M.light+10){ bd=d; best=o; } }
+  if(best&&best.target){ best.found=true; G.found++; const pts=100; G.score+=pts; AK.sfx('coin'); G.fx.push({x:best.x,y:best.y-30,t:0,life:1,txt:'+'+pts}); if(G.items.every(o=>!o.target||o.found)) roomDone(); }
+  else { G.misses++; G.left=Math.max(0,G.left-3); AK.tone(170,.1,'square',.04); G.fx.push({x,y:y-20,t:0,life:.8,txt:best?'Not on the list! −3s':'−3s'}); } }
+function roomDone(){ const bonus=Math.round(G.left*10); G.score+=bonus; G.state='done'; G.rt=0; G.lastBonus=bonus; AK.sfx('win'); }
+function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<f.life); if(G.over) return; G.rt+=dt;
+  if(G.state==='play'){ G.left-=dt; if(G.left<=0){ G.left=0; G.state='timeout'; G.rt=0; AK.sfx('lose'); } }
+  const k=AK.keys; const sp=420*dt; if(k.has('ArrowLeft')) G.light.x-=sp; if(k.has('ArrowRight')) G.light.x+=sp; if(k.has('ArrowUp')) G.light.y-=sp; if(k.has('ArrowDown')) G.light.y+=sp; G.light.x=AK.clamp(G.light.x,0,W); G.light.y=AK.clamp(G.light.y,TOP,BOT); }
+function finish(){ G.over=true; const all=G.M.rooms*G.M.find; AK.over({score:G.score,txt:G.found+' of '+all+' found',title:G.found===all?'Super sleuth!':'Lights on!',win:G.found===all,stats:[['Found',G.found+'/'+all],['Wrong taps',G.misses],['Rooms',G.room]]}); }
+function advance(){ if(G.state==='done'&&G.room<G.M.rooms) nextRoom(); else finish(); }
+function draw(g){ g.fillStyle='#020617'; g.fillRect(0,0,W,H); if(!G) return; const st=G.style;
+  // room
+  g.fillStyle=st.wall; g.fillRect(0,TOP,W,(BOT-TOP)*.55); g.fillStyle=st.floor; g.fillRect(0,TOP+(BOT-TOP)*.55,W,(BOT-TOP)*.45);
+  g.strokeStyle='rgba(0,0,0,.2)'; g.lineWidth=2; for(let x=0;x<W;x+=48){ g.beginPath(); g.moveTo(x,TOP+(BOT-TOP)*.55); g.lineTo(x-40,BOT); g.stroke(); }
+  for(const f of G.furn){ rr(f.x,f.y,f.w,f.h,10); g.fillStyle=f.c; g.fill(); g.fillStyle='rgba(255,255,255,.12)'; g.fillRect(f.x+8,f.y+8,f.w-16,6); }
+  // window
+  rr(W-170,TOP+30,120,90,8); g.fillStyle='#1e3a8a'; g.fill(); g.fillStyle='#fef3c7'; g.beginPath(); g.arc(W-80,TOP+60,12,0,7); g.fill();
+  for(const o of G.items){ g.save(); g.translate(o.x,o.y); g.rotate(o.rot); g.globalAlpha=o.found?.35:1; g.font=`${o.s}px system-ui,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji"`; g.textAlign='center'; g.textBaseline='middle'; g.fillStyle='#fff'; g.fillText(o.e,0,0); g.restore(); if(o.found){ g.strokeStyle='#22c55e'; g.lineWidth=4; g.beginPath(); g.arc(o.x,o.y,o.s*.6,0,7); g.stroke(); } }
+  g.globalAlpha=1;
+  // darkness with a flashlight hole
+  if(!dark){ dark=document.createElement('canvas'); dark.width=W; dark.height=H; } const d=dark.getContext('2d'); d.globalCompositeOperation='source-over'; d.clearRect(0,0,W,H); const lit=G.state!=='play';
+  d.fillStyle=lit?'rgba(2,6,23,.25)':'rgb(2,6,23)'; d.fillRect(0,TOP,W,BOT-TOP);
+  if(!lit){ d.globalCompositeOperation='destination-out'; const L=G.light, R=G.M.light*(1+.03*Math.sin(G.t*9)); const gr=d.createRadialGradient(L.x,L.y,R*.25,L.x,L.y,R); gr.addColorStop(0,'rgba(0,0,0,1)'); gr.addColorStop(.75,'rgba(0,0,0,.85)'); gr.addColorStop(1,'rgba(0,0,0,0)'); d.fillStyle=gr; d.beginPath(); d.arc(L.x,L.y,R,0,7); d.fill(); }
+  g.drawImage(dark,0,0);
+  if(!lit){ const L=G.light; g.strokeStyle='rgba(254,240,138,.25)'; g.lineWidth=2; g.beginPath(); g.arc(L.x,L.y,G.M.light,0,7); g.stroke(); }
+  for(const f of G.fx){ g.globalAlpha=1-f.t/f.life; T(f.txt,f.x,f.y-f.t*30,22,f.txt.startsWith('+')?'#86efac':'#fca5a5','center',700); g.globalAlpha=1; }
+  // HUD + list
+  T(st.name+' · room '+G.room+'/'+G.M.rooms,20,40,20,'#e2e8f0','left',700); T(G.score.toLocaleString(),W-20,40,24,'#fde047','right',700);
+  T('⏱ '+Math.ceil(G.left),W/2,40,22,G.left<10?'#fca5a5':'#e2e8f0','center',700);
+  const n=G.list.length, bw=Math.min(78,(W-40)/n); for(let k=0;k<n;k++){ const e=G.list[k]; const got=G.items.find(o=>o.e===e&&o.target).found; const x=W/2-(n*bw)/2+k*bw+bw/2;
+    rr(x-bw/2+4,62,bw-8,72,14); g.fillStyle=got?'rgba(34,197,94,.35)':'rgba(255,255,255,.1)'; g.fill(); g.font='40px system-ui,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji"'; g.textAlign='center'; g.textBaseline='middle'; g.globalAlpha=got?.5:1; g.fillStyle='#fff'; g.fillText(e,x,98); g.globalAlpha=1; if(got) T('✓',x+bw/2-16,80,18,'#86efac','center',700); }
+  if(G.state==='done'||G.state==='timeout'){ rr(W/2-220,380,440,160,22); g.fillStyle='rgba(2,6,23,.9)'; g.fill(); const ok=G.state==='done';
+    T(ok?'Room cleared! 🔦':'Time\'s up!',W/2,436,32,ok?'#86efac':'#fca5a5','center',700); T(ok?'Time bonus +'+G.lastBonus:'The lights are back on',W/2,474,20,'#e2e8f0','center',600); if(G.rt>.7) T(ok&&G.room<G.M.rooms?'Tap for the next room':'Tap to finish',W/2,512,18,'#94a3b8','center',600); }
+  if(G.room===1&&G.rt<4&&G.state==='play') T('Drag to move the light · tap what you find',W/2,TOP+24,18,'#fef9c3','center',700); }
+let down=null;
+AK.init({ id:'flashfind', title:'Flashlight Find', icon:'🔦', W, H, accent:'#facc15', sub:'Find the hidden things in the dark',
+  modes:[{k:'classic',n:'Classic',d:'3 rooms, 6 things each'},{k:'easy',n:'Night light',d:'Bigger beam, more time'},{k:'hard',n:'Low battery',d:'4 rooms, tiny beam, more clutter'}],
+  goals:[[1500,'Score 1,500',50],[2200,'Score 2,200',200],[3000,'Score 3,000',600]],
+  how:'The lights are out! <b>Drag</b> to move your flashlight beam around the room (or use the <b>arrow keys</b> and <b>Space</b>). When you spot something from your <b>list</b> at the top, <b>tap</b> it. Each find is worth 100 points and leftover time gives a bonus, but a wrong tap costs <b>3 seconds</b>.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,dn)=>{ if(!G||!dn||G.over) return; if(c==='Space'||c==='Enter'){ if(G.state==='play') pick(G.light.x,G.light.y); else if(G.rt>.7) advance(); } },
+  onPointer:(type,pt)=>{ if(!G||G.over) return;
+    if(type==='down'){ if(G.state!=='play'){ if(G.rt>.7) advance(); return; } down={x:pt.x,y:pt.y,t:G.t,moved:false,ox:G.light.x,oy:G.light.y}; return; }
+    if(type==='move'){ if(down){ if(Math.hypot(pt.x-down.x,pt.y-down.y)>12) down.moved=true; } if(pt.y>TOP||down){ G.light.x=AK.clamp(pt.x,0,W); G.light.y=AK.clamp(pt.y,TOP,BOT); } return; }
+    if(type==='up'&&down){ const tap=!down.moved&&G.t-down.t<.45; if(tap&&G.state==='play'){ if(Math.hypot(pt.x-G.light.x,pt.y-G.light.y)>G.M.light){ G.light.x=pt.x; G.light.y=AK.clamp(pt.y,TOP,BOT); } else pick(pt.x,pt.y); } down=null; } } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__FF={ get G(){ return G; }, pick, update, advance };
+})();
+</script>
+</body>
+</html>
