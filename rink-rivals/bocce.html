@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Bocce</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Bocce: roll your balls as close to the little white jack as you can. Knock rivals away, and the closest side scores a point for every ball nearer than the other side's best. */
+(function(){
+const W=640, H=860, CL=40, CR=W-40, CT=120, CB=800, FOUL=690, BR=15, JR=8, DEC=600, VMAX=880, START={x:W/2,y:750};
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const COLS=['#dc2626','#2563eb'], NAMES2=['Red','Blue'];
+let G=null;
+function newGame(mode){ G={mode,two:mode==='2p',score:[0,0],target:mode==='quick'?5:7,end:0,starter:0,over:false,t:0,fx:[],aim:null}; newEnd(); }
+function newEnd(){ G.end++; G.balls=[]; G.jack=null; G.left=[4,4]; G.turn=G.starter; G.phase='jack'; G.moving=false; G.acc=0; G.cpuT=0; G.msg=(G.turn===0||G.two?NAMES(G.turn)+' throws the jack':'CPU throws the jack'); G.msgT=0; G.endT=0; }
+function NAMES(s){ return G.two?NAMES2[s]:s===0?'You':'CPU'; }
+// ---------- physics ----------
+function stepWorld(list,dt){ let moving=false;
+  for(const b of list){ const sp=Math.hypot(b.vx,b.vy); if(sp>0){ const ns=Math.max(0,sp-DEC*dt); b.vx*=ns/sp; b.vy*=ns/sp; b.x+=b.vx*dt; b.y+=b.vy*dt; if(ns>0) moving=true; }
+    if(b.x<CL+b.r){ b.x=CL+b.r; b.vx=Math.abs(b.vx)*.45; } if(b.x>CR-b.r){ b.x=CR-b.r; b.vx=-Math.abs(b.vx)*.45; } if(b.y<CT+b.r){ b.y=CT+b.r; b.vy=Math.abs(b.vy)*.45; } if(b.y>CB-b.r){ b.y=CB-b.r; b.vy=-Math.abs(b.vy)*.45; } }
+  for(let i=0;i<list.length;i++) for(let j=i+1;j<list.length;j++){ const a=list[i], c=list[j]; const dx=c.x-a.x, dy=c.y-a.y, d=Math.hypot(dx,dy), md=a.r+c.r; if(d>=md||d<.001) continue;
+    const nx=dx/d, ny=dy/d, ov=md-d; const im=1/a.m+1/c.m; a.x-=nx*ov*(1/a.m)/im; a.y-=ny*ov*(1/a.m)/im; c.x+=nx*ov*(1/c.m)/im; c.y+=ny*ov*(1/c.m)/im;
+    const rv=(c.vx-a.vx)*nx+(c.vy-a.vy)*ny; if(rv>=0) continue; const jj=-(1+.82)*rv/im; a.vx-=jj*nx/a.m; a.vy-=jj*ny/a.m; c.vx+=jj*nx/c.m; c.vy+=jj*ny/c.m; if(list===G.live&&Math.abs(rv)>40){ AK.tone(900+Math.random()*200,.04,'square',Math.min(.08,Math.abs(rv)/6000)); } }
+  return moving; }
+function mkBall(side,ang,pow){ const v=pow*VMAX; return {side,x:START.x,y:START.y,vx:Math.cos(ang)*v,vy:Math.sin(ang)*v,r:side<0?JR:BR,m:side<0?.35:1}; }
+function dist(b){ return Math.hypot(b.x-G.jack.x,b.y-G.jack.y); }
+function standing(balls,jack){ const d=[[],[]]; for(const b of balls) d[b.side].push(Math.hypot(b.x-jack.x,b.y-jack.y)); d[0].sort((a,b)=>a-b); d[1].sort((a,b)=>a-b); return d; }
+function endPoints(balls,jack){ const d=standing(balls,jack); if(!d[0].length&&!d[1].length) return {side:-1,pts:0}; const b0=d[0][0]??1e9, b1=d[1][0]??1e9; const w=b0<b1?0:1; const other=w?b0:b1; return {side:w,pts:d[w].filter(x=>x<other).length}; }
+// ---------- turns ----------
+function nextTurn(){ if(G.left[0]+G.left[1]===0){ scoreEnd(); return; }
+  if(!G.left[0]) G.turn=1; else if(!G.left[1]) G.turn=0; else { const d=standing(G.balls,G.jack); const b0=d[0][0]??1e9, b1=d[1][0]??1e9; G.turn=b0<b1?1:b1<b0?0:1-G.lastSide; }
+  G.phase='ball'; G.cpuT=0; G.msg=(G.turn===0||G.two?NAMES(G.turn)+(G.two||G.turn===0?'':'')+' to throw':'CPU to throw'); G.msgT=0; }
+function throwIt(ang,pow){ if(G.moving) return; const side=G.phase==='jack'?-1:G.turn; const b=mkBall(side,ang,pow); if(side<0) G.jack=b; else { G.balls.push(b); G.left[side]--; G.lastSide=side; }
+  G.live=[...G.balls,...(G.jack&&side>=0?[G.jack]:[]),...(side<0?[b]:[])].filter((v,i,a)=>a.indexOf(v)===i); G.moving=true; G.acc=0; G.aim=null; AK.noise(.08,.03,900); AK.tone(220,.12,'triangle',.04,160); }
+function settled(){ G.moving=false; G.live=null;
+  if(G.phase==='jack'){ const j=G.jack; if(j.y>FOUL-150){ G.jack=null; G.msg='Too short! The jack must pass the line'; G.msgT=0; G.jackTries=(G.jackTries||0)+1; if(G.jackTries>=2){ G.jack={side:-1,x:CL+80+Math.random()*(CR-CL-160),y:CT+80+Math.random()*220,vx:0,vy:0,r:JR,m:.35}; G.jackTries=0; G.balls=[]; G.phase='ball'; G.turn=G.starter; G.msg='Jack placed for you'; } return; }
+    G.jackTries=0; G.phase='ball'; G.turn=G.starter; G.msg=NAMES(G.turn)+' throws first'; G.msgT=0; G.cpuT=0; return; }
+  nextTurn(); }
+function scoreEnd(){ const r=endPoints(G.balls,G.jack); G.phase='endover'; G.endT=0; G.lastEnd=r; if(r.side>=0){ G.score[r.side]+=r.pts; G.starter=r.side; } AK.sfx(r.side===0||G.two?'win':'lose'); }
+// ---------- CPU ----------
+function simulate(balls,jack,ang,pow){ const list=balls.map(b=>({...b})); const j={...jack}; list.push(j); const nb=mkBall(1,ang,pow); list.push(nb); const saved=G.live; for(let k=0;k<900;k++){ if(!stepWorld(list,1/90)) break; } G.live=saved; return {balls:list.filter(b=>b.side>=0),jack:j}; }
+function cpuPlan(){ const hard=G.mode==='hard'; const J=G.jack; const base=Math.atan2(J.y-START.y,J.x-START.x); const D=Math.hypot(J.x-START.x,J.y-START.y); const pw=Math.sqrt(2*DEC*D)/VMAX;
+  let best={ang:base,pow:pw,v:-1e9}; const tries=hard?70:10;
+  for(let k=0;k<tries;k++){ const ang=base+(k?(Math.random()-.5)*.16:0); const pow=AK.clamp(pw*(k?.92+Math.random()*.3:1),.1,1); const r=simulate(G.balls,J,ang,pow); const e=endPoints(r.balls,r.jack); const st=standing(r.balls,r.jack);
+    const v=(e.side===1?e.pts*100:-e.pts*100)-(st[1][0]??400)*.5; if(v>best.v) best={ang,pow,v}; }
+  const err=hard?.014:.07, perr=hard?.03:.14; return {ang:best.ang+(Math.random()-.5)*2*err,pow:AK.clamp(best.pow*(1+(Math.random()-.5)*2*perr),.05,1)}; }
+function cpuJack(){ const tx=CL+100+Math.random()*(CR-CL-200), ty=CT+90+Math.random()*250; const ang=Math.atan2(ty-START.y,tx-START.x); const pw=Math.sqrt(2*DEC*Math.hypot(tx-START.x,ty-START.y))/VMAX; return {ang,pow:pw}; }
+function update(dt){ if(!G) return; G.t+=dt; G.msgT+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<f.life); if(G.over) return;
+  if(G.moving){ G.acc+=dt; let still=false; while(G.acc>=1/120){ G.acc-=1/120; if(!stepWorld(G.live,1/120)){ still=true; break; } } if(still) settled(); return; }
+  if(G.phase==='endover'){ G.endT+=dt; if(G.endT>2.6){ if(G.score[0]>=G.target||G.score[1]>=G.target) finish(); else newEnd(); } return; }
+  if(!G.two&&G.turn===1&&(G.phase==='ball'||G.phase==='jack')){ G.cpuT+=dt; if(G.cpuT>.9){ const s=G.phase==='jack'?cpuJack():cpuPlan(); throwIt(s.ang,s.pow); } } }
+function finish(){ G.over=true; const win=G.score[0]>G.score[1]; const sc=G.two?0:(win?(G.mode==='hard'?1400:800):0)+G.score[0]*60; AK.over({score:sc,txt:G.score[0]+' – '+G.score[1],title:G.two?(win?'Red':'Blue')+' wins!':win?'You win the match!':'The CPU wins',win:G.two||win,stats:[['Ends played',G.end],['Your points',G.score[0]]]}); }
+function drawBall(g,b){ g.fillStyle='rgba(0,0,0,.25)'; g.beginPath(); g.arc(b.x+2,b.y+3,b.r,0,7); g.fill(); const gr=g.createRadialGradient(b.x-b.r*.35,b.y-b.r*.35,b.r*.1,b.x,b.y,b.r); const c=b.side<0?'#f8fafc':COLS[b.side]; gr.addColorStop(0,'#fff'); gr.addColorStop(.3,c); gr.addColorStop(1,b.side<0?'#cbd5e1':c); g.fillStyle=gr; g.beginPath(); g.arc(b.x,b.y,b.r,0,7); g.fill();
+  if(b.side>=0){ g.strokeStyle='rgba(255,255,255,.5)'; g.lineWidth=1.5; g.beginPath(); g.arc(b.x,b.y,b.r*.6,0,Math.PI*(b.side?1:2)); g.stroke(); } }
+function draw(g){ g.fillStyle='#365314'; g.fillRect(0,0,W,H); if(!G) return;
+  // court
+  rr(CL-14,CT-14,CR-CL+28,CB-CT+28,10); g.fillStyle='#92400e'; g.fill(); g.fillStyle='#d6b57f'; g.fillRect(CL,CT,CR-CL,CB-CT);
+  for(let k=0;k<12;k++){ g.fillStyle=k%2?'rgba(255,255,255,.05)':'rgba(0,0,0,.03)'; g.fillRect(CL,CT+k*(CB-CT)/12,CR-CL,(CB-CT)/12); }
+  g.strokeStyle='rgba(255,255,255,.8)'; g.lineWidth=3; g.setLineDash([12,8]); g.beginPath(); g.moveTo(CL,FOUL); g.lineTo(CR,FOUL); g.stroke(); g.beginPath(); g.moveTo(CL,FOUL-150); g.lineTo(CR,FOUL-150); g.stroke(); g.setLineDash([]);
+  // closest highlight
+  if(G.jack&&G.balls.length&&!G.moving){ const d=standing(G.balls,G.jack); const e=endPoints(G.balls,G.jack); if(e.side>=0){ for(const b of G.balls){ if(b.side===e.side&&dist(b)<((e.side?d[0][0]:d[1][0])??1e9)){ g.strokeStyle=COLS[e.side]; g.lineWidth=3; g.beginPath(); g.arc(b.x,b.y,b.r+6,0,7); g.stroke(); } } } }
+  if(G.jack) drawBall(g,G.jack); for(const b of G.balls) drawBall(g,b);
+  // thrower + aim
+  const human=G.two||G.turn===0; const ready=!G.moving&&(G.phase==='ball'||G.phase==='jack');
+  if(ready){ const side=G.phase==='jack'?-1:G.turn; drawBall(g,{x:START.x,y:START.y,r:side<0?JR:BR,side}); }
+  if(G.aim&&ready&&human){ const {ang,pow}=G.aim; const d=(pow*VMAX)**2/(2*DEC); g.strokeStyle='rgba(255,255,255,.85)'; g.lineWidth=3; g.setLineDash([6,8]); const guide=G.mode==='hard'?.45:.8; g.beginPath(); g.moveTo(START.x,START.y); g.lineTo(START.x+Math.cos(ang)*d*guide,START.y+Math.sin(ang)*d*guide); g.stroke(); g.setLineDash([]);
+    if(G.mode!=='hard'){ g.strokeStyle='rgba(255,255,255,.7)'; g.lineWidth=2; g.beginPath(); g.arc(START.x+Math.cos(ang)*d,START.y+Math.sin(ang)*d,10,0,7); g.stroke(); }
+    rr(W/2-100,CB+18,200,12,6); g.fillStyle='rgba(0,0,0,.4)'; g.fill(); rr(W/2-100,CB+18,200*pow,12,6); g.fillStyle=pow>.85?'#f97316':'#facc15'; g.fill(); }
+  // HUD
+  T((G.two?'Red ':'You ')+G.score[0],24,50,26,COLS[0],'left',700); T((G.two?'Blue ':'CPU ')+G.score[1],W-24,50,26,'#60a5fa','right',700); T('End '+G.end+' · first to '+G.target,W/2,50,18,'#ecfccb','center',700);
+  for(let s=0;s<2;s++) for(let k=0;k<4;k++){ g.globalAlpha=k<G.left[s]?1:.2; g.fillStyle=COLS[s]; g.beginPath(); g.arc(s?W-30-k*22:30+k*22,86,8,0,7); g.fill(); } g.globalAlpha=1;
+  const msg=G.phase==='endover'?'':G.msgT<1.8&&G.msg?G.msg:G.moving?'':human?(G.phase==='jack'?'Drag back from anywhere to throw the jack':'Drag back and let go to roll'):'CPU is lining up…';
+  T(msg,W/2,CB+52,17,'#ecfccb','center',700);
+  if(G.phase==='endover'&&G.lastEnd){ const e=G.lastEnd; rr(W/2-200,330,400,130,20); g.fillStyle='rgba(20,30,10,.88)'; g.fill(); T(e.side<0?'No points':NAMES(e.side)+(G.two||e.side===0?' score':' scores')+' '+e.pts,W/2,388,30,e.side<0?'#fff':e.side?'#93c5fd':'#fca5a5','center',700); T(G.score[0]+' – '+G.score[1],W/2,428,22,'#fff','center',700); } }
+let drag=null;
+AK.init({ id:'bocce', title:'Bocce', icon:'🟤', W, H, accent:'#dc2626', sub:'Roll closest to the jack',
+  modes:[{k:'classic',n:'vs CPU',d:'First to 7'},{k:'quick',n:'Quick game',d:'First to 5'},{k:'hard',n:'vs Pro CPU',d:'Sharper CPU, shorter aim guide'},{k:'2p',n:'2 players',d:'Pass and play'}],
+  goals:[[900,'Win a match',100],[1300,'Win big',300],[1700,'Beat the Pro CPU',800]],
+  how:'First someone rolls the small white <b>jack</b> down the court (it must pass the second dashed line). Then both sides take turns rolling their 4 balls: <b>drag back</b> from anywhere, aim with the dotted line, and <b>let go</b>. The side that is <b>farther</b> from the jack always throws next. Knock the other side\'s balls away! When all 8 balls are rolled, the closest side scores <b>1 point for every ball</b> nearer than the other side\'s best.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||G.over) return; const human=G.two||G.turn===0; const ready=!G.moving&&(G.phase==='ball'||G.phase==='jack')&&human;
+    if(type==='down'&&ready){ drag={x:pt.x,y:pt.y}; return; }
+    if(type==='move'&&drag&&ready){ const dx=drag.x-pt.x, dy=drag.y-pt.y, l=Math.hypot(dx,dy); if(l<8){ G.aim=null; return; } let ang=Math.atan2(dy,dx); if(ang>-0.15) ang=ang>Math.PI/2?-Math.PI+.15:-.15; G.aim={ang,pow:Math.min(1,l/260)}; return; }
+    if(type==='up'&&drag){ drag=null; if(ready&&G.aim&&G.aim.pow>.06) throwIt(G.aim.ang,G.aim.pow); G.aim=null; } } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__BC={ get G(){ return G; }, update, throwIt, cpuPlan, cpuJack, endPoints, standing };
+})();
+</script>
+</body>
+</html>
