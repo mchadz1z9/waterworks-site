@@ -10,10 +10,10 @@
   const css=document.createElement('style'); css.textContent=`
   #rrToys{position:fixed;inset:0;z-index:99995;background:#020617d0;backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:12px;font:600 14px system-ui;color:#e2e8f0}
   #rrToys .bx{width:min(640px,100%);max-height:94vh;overflow:auto;background:#0f172a;border:1px solid #6d28d9;border-radius:20px;box-shadow:0 30px 80px #000b;padding:14px}
-  #rrToys .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
-  #rrToys .tabs button{border:1px solid #475569;background:#1e293b;color:#fff;border-radius:999px;padding:7px 12px;font:800 13px system-ui;cursor:pointer}
-  #rrToys .tabs button.on{background:linear-gradient(135deg,#7c3aed,#db2777);border-color:#fde68a}
-  #rrToys .x{margin-left:auto;background:#334155!important;border-radius:50%!important;width:34px;height:34px;padding:0!important}
+  #rrToys .rrTabs{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;margin-bottom:12px;align-items:center;padding-bottom:4px;scrollbar-width:none}
+  #rrToys .rrTabs button{border:1px solid #475569;background:#1e293b;color:#fff;border-radius:999px;padding:7px 12px;font:800 13px system-ui;cursor:pointer;white-space:nowrap;flex:0 0 auto;width:auto;height:auto;min-width:0;margin:0}
+  #rrToys .rrTabs button.on{background:linear-gradient(135deg,#7c3aed,#db2777);border-color:#fde68a}
+  #rrToys .x{margin-left:auto;position:sticky;right:0;flex:0 0 34px!important;background:#334155!important;border-radius:50%!important;width:34px;height:34px;padding:0!important}
   #rrToys .area{min-height:320px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;user-select:none;-webkit-user-select:none;touch-action:manipulation}
   .rrBub{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;width:100%;max-width:440px}
   .rrBub i{aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff9,#7dd3fc55 40%,#0ea5e933);border:1px solid #7dd3fc88;cursor:pointer;transition:transform .08s}
@@ -34,14 +34,14 @@
   .rrMini{color:#94a3b8;font-size:12px;text-align:center}`;
   document.head.appendChild(css);
 
-  const TABS=[['bubble','🫧 Bubble wrap'],['piano','🎹 Piano'],['drums','🥁 Drums'],['doodle','🖍️ Doodle'],['spin','🌀 Spinner'],['quiz','❓ Emoji quiz']];
+  const TABS=[['bubble','🫧 Bubble wrap'],['piano','🎹 Piano'],['drums','🥁 Drums'],['doodle','🖍️ Doodle'],['spin','🌀 Spinner'],['quiz','❓ Emoji quiz'],['sounds','🌧️ Sounds'],['beats','🎵 Beats'],['wrapped','🎁 Wrapped']];
   let root=null, cleanup=null;
-  function open(tab){ close(); root=document.createElement('div'); root.id='rrToys'; root.innerHTML=`<div class="bx"><div class="tabs">${TABS.map(([k,n])=>`<button data-t="${k}">${n}</button>`).join('')}<button class="x" aria-label="Close">✕</button></div><div class="area"></div></div>`;
-    document.body.appendChild(root); root.onclick=e=>{ if(e.target===root) close(); const t=e.target.closest('[data-t]'); if(t) show(t.dataset.t); if(e.target.closest('.x')) close(); };
+  function open(tab){ close(); root=document.createElement('div'); root.id='rrToys'; root.innerHTML=`<div class="bx"><div class="rrTabs">${TABS.map(([k,n])=>`<button data-rrt="${k}">${n}</button>`).join('')}<button class="x" aria-label="Close">✕</button></div><div class="area"></div></div>`;
+    document.body.appendChild(root); root.onclick=e=>{ if(e.target===root) close(); const t=e.target.closest('[data-rrt]'); if(t) show(t.dataset.rrt); if(e.target.closest('.x')) close(); };
     show(tab||LSg('rrToyTab','bubble')); }
   function close(){ if(cleanup){ cleanup(); cleanup=null; } if(root){ root.remove(); root=null; } }
   addEventListener('keydown',e=>{ if(e.key==='Escape'&&root) close(); });
-  function show(t){ if(cleanup){ cleanup(); cleanup=null; } LSs('rrToyTab',t); root.querySelectorAll('[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t)); const A=root.querySelector('.area'); A.innerHTML=''; (T[t]||T.bubble)(A); }
+  function show(t){ if(cleanup){ cleanup(); cleanup=null; } LSs('rrToyTab',t); root.querySelectorAll('[data-rrt]').forEach(b=>b.classList.toggle('on',b.dataset.rrt===t)); const A=root.querySelector('.area'); A.innerHTML=''; (T[t]||T.bubble)(A); }
 
   const T={
     bubble(A){ let popped=0; const tot=LSg('rrBubTot',0); A.innerHTML=`<div class="rrBub">${'<i></i>'.repeat(48)}</div><div class="rrMini"><span id="rrBubN">0</span> popped · <span id="rrBubT">${tot}</span> all time</div><button class="rrNew" style="border:0;background:#334155;color:#fff;border-radius:10px;padding:7px 14px;font:800 13px system-ui;cursor:pointer">🔄 New sheet</button>`;
@@ -86,5 +86,42 @@
         A.querySelector('.rrQo').onclick=e=>{ const b=e.target.closest('button'); if(!b||A.dataset.lock) return; A.dataset.lock=1; const ok=b.textContent===q[1]; if(ok){ score++; tone(660,.15,'triangle'); setTimeout(()=>tone(880,.2,'triangle'),110); } else tone(180,.3,'sawtooth',.08); A.querySelectorAll('.rrQo button').forEach(x=>{ if(x.textContent===q[1]) x.classList.add('ok'); else if(x===b) x.classList.add('no'); }); n++; setTimeout(()=>{ delete A.dataset.lock; next(); },900); }; };
       next(); }
   };
+  /* ambient sounds: filtered noise loops */
+  T.sounds=A=>{ const a=ac(); const S=[['rain','🌧️ Rain',800,'highpass',.5,0],['ocean','🌊 Ocean',500,'lowpass',.6,.12],['wind','🍃 Wind',400,'bandpass',.5,.07],['fire','🔥 Campfire',2500,'highpass',.25,0],['night','🦗 Night crickets',0,'',0,0]], live={};
+    A.innerHTML=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;max-width:440px">${S.map(x=>`<button data-s="${x[0]}" style="border:1px solid #475569;background:#1e293b;color:#fff;border-radius:16px;padding:18px 8px;font:800 15px system-ui;cursor:pointer">${x[1]}</button>`).join('')}</div><div class="rrMini">Mix sounds to relax. Tap again to stop.</div>`;
+    function start(x){ if(!a) return null; const out=a.createGain(); out.gain.value=0; out.connect(a.destination); out.gain.linearRampToValueAtTime(x[4]||.3,a.currentTime+1);
+      if(x[0]==='night'){ const iv=setInterval(()=>{ for(let i=0;i<3;i++) setTimeout(()=>{ const o=a.createOscillator(), g=a.createGain(); o.frequency.value=4200+Math.random()*400; g.gain.setValueAtTime(.025,a.currentTime); g.gain.exponentialRampToValueAtTime(.0001,a.currentTime+.05); o.connect(g).connect(out); o.start(); o.stop(a.currentTime+.06); },i*70); },500+Math.random()*400); out.gain.value=1; return {stop(){ clearInterval(iv); out.disconnect(); }}; }
+      const n=a.sampleRate*4, b=a.createBuffer(1,n,a.sampleRate), d=b.getChannelData(0); let l=0; for(let i=0;i<n;i++){ const w=Math.random()*2-1; l=x[0]==='ocean'||x[0]==='wind'?(l+.02*w)/1.02:w; d[i]=x[0]==='fire'&&Math.random()<.0008?(Math.random()*2-1)*6:l*(x[0]==='ocean'||x[0]==='wind'?3.5:1); }
+      const src=a.createBufferSource(); src.buffer=b; src.loop=true; const f=a.createBiquadFilter(); f.type=x[3]; f.frequency.value=x[2]; src.connect(f).connect(out); src.start();
+      let lfo=null; if(x[5]){ lfo=a.createOscillator(); const lg=a.createGain(); lfo.frequency.value=x[5]; lg.gain.value=(x[4]||.3)*.8; lfo.connect(lg).connect(out.gain); lfo.start(); }
+      return {stop(){ try{ out.gain.cancelScheduledValues(a.currentTime); out.gain.setValueAtTime(out.gain.value,a.currentTime); out.gain.linearRampToValueAtTime(0,a.currentTime+.6); setTimeout(()=>{ try{ src.stop(); lfo&&lfo.stop(); out.disconnect(); }catch(e){} },700); }catch(e){} }}; }
+    A.firstChild.onclick=e=>{ const b=e.target.closest('[data-s]'); if(!b) return; const k=b.dataset.s; if(live[k]){ live[k].stop(); delete live[k]; b.style.background='#1e293b'; b.style.borderColor='#475569'; } else { live[k]=start(S.find(x=>x[0]===k)); b.style.background='linear-gradient(135deg,#0e7490,#6d28d9)'; b.style.borderColor='#67e8f9'; } };
+    cleanup=()=>{ for(const k in live) live[k].stop(); }; };
+  /* chill beats: a tiny step sequencer that plays a mellow loop */
+  T.beats=A=>{ const a=ac(); const CH=[[220,261.63,329.63],[174.61,220,261.63],[196,246.94,293.66],[164.81,196,246.94]]; let step=0, timer=0, bpm=78, on=false;
+    A.innerHTML=`<div style="font-size:64px" id="rrBtV">🎧</div><button id="rrBtP" style="border:0;background:linear-gradient(135deg,#7c3aed,#db2777);color:#fff;border-radius:14px;padding:12px 26px;font:900 16px system-ui;cursor:pointer">▶ Play</button><label class="rrMini">Speed <input id="rrBtS" type="range" min="60" max="110" value="78"></label><div class="rrMini">A calm loop to play along with, made live in your browser</div>`;
+    const kick=t=>{ const o=a.createOscillator(), g=a.createGain(); o.frequency.setValueAtTime(120,t); o.frequency.exponentialRampToValueAtTime(40,t+.2); g.gain.setValueAtTime(.5,t); g.gain.exponentialRampToValueAtTime(.001,t+.25); o.connect(g).connect(a.destination); o.start(t); o.stop(t+.26); };
+    const hat=(t,v)=>{ const n=a.sampleRate*.04, b=a.createBuffer(1,n,a.sampleRate), d=b.getChannelData(0); for(let i=0;i<n;i++) d[i]=(Math.random()*2-1)*(1-i/n); const s=a.createBufferSource(), f=a.createBiquadFilter(), g=a.createGain(); f.type='highpass'; f.frequency.value=7000; g.gain.value=v; s.buffer=b; s.connect(f).connect(g).connect(a.destination); s.start(t); };
+    const pad=(t,ch,dur)=>{ for(const fq of ch){ const o=a.createOscillator(), g=a.createGain(), f=a.createBiquadFilter(); o.type='triangle'; o.frequency.value=fq; f.type='lowpass'; f.frequency.value=900; g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(.05,t+.3); g.gain.linearRampToValueAtTime(0,t+dur); o.connect(f).connect(g).connect(a.destination); o.start(t); o.stop(t+dur+.05); } };
+    const tick=()=>{ if(!on||!a) return; const t=a.currentTime+.05, s16=60/bpm/4; const bar=Math.floor(step/16)%4, s=step%16; if(s===0) pad(t,CH[bar],s16*16); if(s===0||s===10) kick(t); if(s%2===0) hat(t,s%4===2?.12:.06); if(s===4||s===12) hat(t,.25); if(s%4===0) A.querySelector('#rrBtV').style.transform=`scale(${s===0?1.18:1.08})`; else A.querySelector('#rrBtV').style.transform='scale(1)'; step++; timer=setTimeout(tick,s16*1000); };
+    A.querySelector('#rrBtP').onclick=e=>{ on=!on; e.target.textContent=on?'⏸ Pause':'▶ Play'; clearTimeout(timer); if(on){ ac(); tick(); } };
+    A.querySelector('#rrBtS').oninput=e=>{ bpm=+e.target.value; };
+    cleanup=()=>{ on=false; clearTimeout(timer); }; };
+  /* year wrapped: a little story of your year on the site */
+  T.wrapped=A=>{ const y=new Date().getFullYear(), J=k=>LSg(k,null);
+    const tried=new Set([...(J('rrTried')||[]),...(J('rrRecent')||[])]).size, fav=(J('rrFav')||[]).length, pb=J('rrPB')||{}, pbs=Object.keys(pb).length, ach=Object.keys(J('rrAch3d')||{}).length, stars=(J('rrStars')||[]).length, bub=J('rrBubTot')||0, quiz=J('rrQuizBest')||0, visits=J('rrVisits')||0;
+    let coins=null; try{ coins=window.RRCOIN&&RRCOIN.bal; }catch(e){}
+    const top=Object.keys(pb).map(k=>k.split('|')[0]).reduce((m,g)=>(m[g]=(m[g]||0)+1,m),{}), fave=Object.entries(top).sort((a,b)=>b[1]-a[1])[0];
+    const S=[['🎁',`Your ${y}<br>in Arcade Rivals`,'Tap to see your year'],
+      ['🕹️',`You tried <b>${tried}</b> different games`,tried>50?'An explorer! 🧭':tried>15?'You like variety!':'Lots more to discover!'],
+      ['🏅',`You set <b>${pbs}</b> personal bests`,fave?`Most bests in: <b>${esc(fave[0])}</b>`:'Go set some records!'],
+      ['🪙',coins!=null?`You have <b>${Number(coins).toLocaleString()}</b> coins`:'Coins, coins, coins',fav?`and <b>${fav}</b> favourite games ⭐`:'Tap ☆ on a game to make it a favourite'],
+      ['🧊',`<b>${ach}</b> 3D badges · <b>${stars}</b> / 10 hidden stars`,stars<10?'Some stars are still hiding… ⭐':'Star Hunt champion! 🌟'],
+      ['🫧',`<b>${bub.toLocaleString()}</b> bubbles popped`,quiz?`Best emoji quiz: <b>${quiz}</b> / 8`:'Try the emoji quiz in the Toy Box!'],
+      ['🎉',`Thanks for playing in ${y}!`,`${visits?`Home page visits counted: <b>${visits}</b> · `:''}See you in ${y+1}! 🎆`]];
+    let i=0; const draw=()=>{ const s=S[i]; A.innerHTML=`<div style="width:100%;max-width:440px;min-height:300px;border-radius:22px;padding:26px 18px;text-align:center;background:linear-gradient(${140+i*30}deg,#4c1d95,#be185d,#f59e0b);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;cursor:pointer;box-shadow:0 20px 50px #0008"><div style="font-size:72px;animation:rrWr .5s ease-out">${s[0]}</div><div style="font:900 26px system-ui;line-height:1.25">${s[1]}</div><div style="font:700 15px system-ui;color:#fde68a">${s[2]}</div></div><div style="display:flex;gap:6px">${S.map((_,n)=>`<i style="width:${n===i?22:8}px;height:8px;border-radius:9px;background:${n===i?'#fde68a':'#475569'};transition:width .2s"></i>`).join('')}</div><div class="rrMini">${i<S.length-1?'Tap the card for the next one':'Tap to start again'}</div>`;
+      A.firstChild.onclick=()=>{ i=(i+1)%S.length; tone(520+i*60,.15,'triangle',.1); draw(); }; };
+    if(!document.getElementById('rrWrK')){ const k=document.createElement('style'); k.id='rrWrK'; k.textContent='@keyframes rrWr{from{transform:scale(.3) rotate(-20deg);opacity:0}to{transform:none;opacity:1}}'; document.head.appendChild(k); }
+    draw(); };
   window.RRTOYS={open,close};
 })();

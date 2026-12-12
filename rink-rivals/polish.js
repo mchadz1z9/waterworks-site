@@ -9,7 +9,7 @@
   const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const PAGE=(location.pathname.split('/').pop()||'index').replace(/\.html$/,'')||'index', HOME=PAGE==='index'||PAGE==='';
   const RM=matchMedia('(prefers-reduced-motion: reduce)').matches, FINE=matchMedia('(pointer:fine)').matches;
-  const DEF={blips:false,lucky:true,trail:true,burst:true,tilt:true,snow:true,progress:true,fade:true,away:true,saver:true};
+  const DEF={pet:'',crt:false,big:false,hue:0,spot:true,blips:false,lucky:true,trail:true,burst:true,tilt:true,snow:true,progress:true,fade:true,away:true,saver:true};
   const opt=Object.assign({},DEF,LSg('rrPolish',{}));
   const on=k=>opt[k]&&!(RM&&['trail','burst','tilt','snow','fade','saver'].includes(k));
   // "content" pages scroll; full-screen games don't. Effects that could get in the way of play only run on content pages.
@@ -143,11 +143,22 @@
       {t:'Roll a dice',i:'🎲',k:'fun',run(){ toast('🎲 You rolled a <b>'+(1+((Math.random()*6)|0))+'</b>'); }},
       {t:'Fun fact',i:'💡',k:'fun',run(){ toast('💡 '+FACTS[(Math.random()*FACTS.length)|0],5500); }},
       {t:'Set my birthday',i:'🎂',k:'action',run:setBday},
+      ...['🐱','🐶','🐰','🦊','🐼','🐸','🐧','🦄','🐉','🤖'].map(e=>({t:(opt.pet===e?'Put away my pet ':'Get a pet ')+e,i:e,k:'pet',run(){ opt.pet=opt.pet===e?'':e; LSs('rrPolish',opt); petSetup(); toast(opt.pet?e+' Your pet will follow you around the site!':'Pet put away. Bye bye!'); }})),
+      {t:opt.crt?'Turn off retro TV look':'Retro TV look',i:'📺',k:'look',run(){ opt.crt=!opt.crt; LSs('rrPolish',opt); looks(); }},
+      {t:opt.big?'Normal text size':'Bigger text',i:'🔠',k:'look',run(){ opt.big=!opt.big; LSs('rrPolish',opt); looks(); }},
+      {t:'Colour shift: '+['off','cool','candy','forest','sunset'][opt.hue|0]+' (tap to change)',i:'🎨',k:'look',run(){ opt.hue=((opt.hue|0)+1)%5; LSs('rrPolish',opt); looks(); toast('🎨 Colour shift: <b>'+['off','cool','candy','forest','sunset'][opt.hue]+'</b>'); }},
+      {t:'My '+new Date().getFullYear()+' Wrapped',i:'🎁',k:'fun',run(){ toys('wrapped'); }},
+      ...(lastRes?[{t:'Make a score card: '+lastRes.txt,i:'📸',k:'share',run(){ scoreCard(lastRes); }}]:[]),
+      {t:'Star Hunt: '+starCount()+' / 10 stars found',i:'⭐',k:'hunt',run(){ toast(starCount()>=10?'⭐ You found all 10 stars! Legend.':'⭐ 10 stars are hidden around the site (not in games). Scroll around the pages to find them!',5500); }},
+      {t:'World clock',i:'🌍',k:'info',run(){ const Z=[['🇺🇸 New York','America/New_York'],['🇺🇸 Los Angeles','America/Los_Angeles'],['🇬🇧 London','Europe/London'],['🇯🇵 Tokyo','Asia/Tokyo'],['🇦🇺 Sydney','Australia/Sydney']]; toast(Z.map(([n,z])=>{ try{ return n+' <b>'+new Date().toLocaleTimeString([], {timeZone:z,hour:'numeric',minute:'2-digit'})+'</b>'; }catch(e){ return ''; } }).join('<br>'),7000); }},
+      {t:'How long until the weekend?',i:'🗓️',k:'info',run(){ const n=new Date(), d=n.getDay(); if(d===0||d===6) return toast('🎉 It is the weekend right now!'); const f=new Date(n); f.setDate(n.getDate()+(6-d)); f.setHours(0,0,0,0); const ms=f-n, h=Math.floor(ms/36e5), m=Math.floor(ms%36e5/6e4); toast(`🗓️ The weekend starts in <b>${Math.floor(h/24)}d ${h%24}h ${m}m</b>`); }},
+      {t:'Toy Box: Rain and ocean sounds',i:'🌧️',k:'toy',run(){ toys('sounds'); }},
+      {t:'Toy Box: Chill beats',i:'🎵',k:'toy',run(){ toys('beats'); }},
       ...[['bubble','Bubble wrap','🫧'],['piano','Mini piano','🎹'],['drums','Drum pad','🥁'],['doodle','Doodle board','🖍️'],['spin','Fidget spinner','🌀'],['quiz','Emoji quiz','❓']].map(([k,n,i])=>({t:'Toy Box: '+n,i,k:'toy',run(){ toys(k); }})),
       {t:breakT?'Cancel my break reminder':'Remind me to take a break in 30 minutes',i:'⏰',k:'action',run(){ if(breakT){ clearTimeout(breakT); breakT=0; LSs('rrBreakAt',0); toast('⏰ Break reminder cancelled'); } else { LSs('rrBreakAt',Date.now()+30*60000); armBreak(); toast('⏰ OK! I will remind you in 30 minutes.'); } }},
       {t:'Battery saver: turn off all effects',i:'🔋',k:'setting',run(){ for(const k of ['trail','burst','tilt','snow','fade','saver','blips','progress']) opt[k]=false; LSs('rrPolish',opt); apply(); toast('🔋 Battery saver on. All effects off.'); }},
       {t:'Turn all effects back on',i:'✨',k:'setting',run(){ Object.assign(opt,DEF); LSs('rrPolish',opt); apply(); toast('✨ Effects back on!'); }},
-      tog('trail','cursor sparkles','✨'),tog('burst','click bursts','💥'),tog('tilt','card tilt','🃏'),tog('snow','seasonal effects','❄️'),tog('blips','hover sounds','🔊'),tog('lucky','lucky coin drops','🪙'),tog('progress','scroll bar','📏'),tog('fade','page fade','🌫️'),tog('away','"come back" tab title','👀'),tog('saver','idle screensaver','🌙')]; }
+      tog('trail','cursor sparkles','✨'),tog('burst','click bursts','💥'),tog('tilt','card tilt','🃏'),tog('snow','seasonal effects','❄️'),tog('blips','hover sounds','🔊'),tog('lucky','lucky coin drops','🪙'),tog('spot','spotlight glow','🔦'),tog('progress','scroll bar','📏'),tog('fade','page fade','🌫️'),tog('away','"come back" tab title','👀'),tog('saver','idle screensaver','🌙')]; }
   function score(q,t){ t=t.toLowerCase(); if(!q) return 1; const i=t.indexOf(q); if(i===0) return 100-t.length/50; if(i>0) return (t[i-1]===' '?80:60)-i/10; let j=0,s=0; for(const ch of t){ if(ch===q[j]){ j++; s++; if(j===q.length) return 20+s-t.length/40; } } return 0; }
   async function palette(){ if(document.getElementById('rrPal')){ closePal(); return; } const d=document.createElement('div'); d.id='rrPal';
     d.innerHTML=`<div class="bx"><input placeholder="Search games, pages and settings…" autocomplete="off" spellcheck="false"><ul></ul><div class="ft"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span><span><kbd>?</kbd> shortcuts</span></div></div>`;
@@ -223,5 +234,61 @@
   let breakT=0; function armBreak(){ clearTimeout(breakT); breakT=0; const at=LSg('rrBreakAt',0); if(!at) return; const ms=at-Date.now(); if(ms<-600000){ LSs('rrBreakAt',0); return; } breakT=setTimeout(()=>{ breakT=0; LSs('rrBreakAt',0); confetti(40); toast('⏰ <b>Break time!</b> Stretch, drink some water and rest your eyes for a few minutes. 🧃',9000); try{ new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} },Math.max(0,ms)); }
   armBreak();
 
-  window.RRPOLISH={toys,palette,help,rainbow,opt,holiday,startSaver,confetti,lucky,fortune};
+  /* ---------- star hunt: 10 stars hidden on content pages ---------- */
+  const STARS=['trophy','exchange','crypto','cardmarket','fantasy','vault','bank','clans','crates','trade'];
+  function starCount(){ return LSg('rrStars',[]).filter(x=>STARS.includes(x)).length; }
+  if(STARS.includes(PAGE)&&!LSg('rrStars',[]).includes(PAGE)) setTimeout(()=>{ const h=[...PAGE].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7), H=Math.max(document.documentElement.scrollHeight,innerHeight);
+    const st=document.createElement('button'); st.id='rrStar'; st.textContent='⭐'; st.setAttribute('aria-label','Hidden star'); st.title='You found a hidden star!';
+    st.style.cssText=`position:absolute;z-index:50;left:${6+h%82}%;top:${Math.round(Math.min(H-60,140+(h>>>8)%1000/1000*(H-220)))}px;font-size:22px;background:none;border:0;cursor:pointer;opacity:.85;animation:rrStarT 2.4s ease-in-out infinite;padding:4px`;
+    const k=document.createElement('style'); k.textContent='@keyframes rrStarT{0%,100%{transform:scale(1) rotate(0)}50%{transform:scale(1.25) rotate(18deg);filter:drop-shadow(0 0 8px #fde68a)}}'; document.head.appendChild(k);
+    st.onclick=e=>{ e.stopPropagation(); const L=LSg('rrStars',[]); if(!L.includes(PAGE)) L.push(PAGE); LSs('rrStars',L); const n=starCount(), r=st.getBoundingClientRect(); for(let i=0;i<16;i++){ const a=i/16*6.28; spark(r.left+r.width/2,r.top+r.height/2,Math.cos(a)*60,Math.sin(a)*60,7,'#fde68a'); } st.remove();
+      if(n>=10){ confetti(150); try{ window.RRCOIN&&RRCOIN.add(500,'Star Hunt complete'); }catch(x){} toast('🌟 <b>All 10 stars found!</b> Star Hunt complete. +500 coins!',7000); } else { try{ window.RRCOIN&&RRCOIN.add(20,'Hidden star'); }catch(x){} toast(`⭐ Hidden star found! <b>${n} / 10</b>. Keep hunting around the site.`,4500); } };
+    document.body.appendChild(st); },2500);
+
+  /* ---------- spotlight glow that follows the mouse over the home grid ---------- */
+  if(HOME&&FINE&&!RM){ const sp=document.createElement('div'); sp.style.cssText='position:fixed;left:0;top:0;width:520px;height:520px;margin:-260px 0 0 -260px;border-radius:50%;pointer-events:none;z-index:0;background:radial-gradient(circle,#a855f72e,#22d3ee12 40%,transparent 68%);opacity:0;transition:opacity .4s;will-change:transform'; document.body.appendChild(sp);
+    addEventListener('pointermove',e=>{ if(!opt.spot||e.pointerType!=='mouse'){ sp.style.opacity=0; return; } sp.style.opacity=1; sp.style.transform=`translate(${e.clientX}px,${e.clientY}px)`; },{passive:true}); document.addEventListener('pointerleave',()=>sp.style.opacity=0); }
+
+  /* ---------- score card image ---------- */
+  let lastRes=null;
+  const gameName=()=>document.title.replace(/^Arcade Rivals\s*[-·|:]\s*/,'').replace(/\s*[-·|]\s*Arcade Rivals$/,'').trim()||'Arcade Rivals';
+  addEventListener('rr-3d',e=>{ const d=e.detail||{}; if(isFinite(d.score)) lastRes={score:d.score,txt:String(d.txt||d.score),game:gameName()}; });
+  addEventListener('rr-result',e=>{ const d=e.detail||{}; if(isFinite(+d.score)&&!/^(wk\d+|daily)/.test(d.id||'')) lastRes={score:d.score,txt:String(d.txt||d.score),game:gameName()}; showCardBtn(); });
+  addEventListener('rr-3d',()=>showCardBtn());
+  let cardBtn=null; function showCardBtn(){ if(!lastRes) return; if(cardBtn) cardBtn.remove(); const b=cardBtn=document.createElement('button'); b.textContent='📸 Score card'; b.style.cssText='position:fixed;right:14px;bottom:196px;z-index:9400;border:2px solid #67e8f9;background:linear-gradient(135deg,#0e7490,#4f46e5);color:#fff;border-radius:14px;padding:8px 13px;font:900 13px system-ui;cursor:pointer;box-shadow:0 6px 20px #0007'; b.onclick=e=>{ e.stopPropagation(); scoreCard(lastRes); }; document.body.appendChild(b); setTimeout(()=>{ if(cardBtn===b){ b.remove(); cardBtn=null; } },12000); }
+  async function scoreCard(r){ if(!r) return; const c=document.createElement('canvas'); c.width=c.height=1080; const g=c.getContext('2d');
+    const gr=g.createLinearGradient(0,0,1080,1080); gr.addColorStop(0,'#1e1b4b'); gr.addColorStop(.55,'#6d28d9'); gr.addColorStop(1,'#db2777'); g.fillStyle=gr; g.fillRect(0,0,1080,1080);
+    for(let i=0;i<70;i++){ g.globalAlpha=.08+Math.random()*.25; g.fillStyle='#fff'; g.beginPath(); g.arc(Math.random()*1080,Math.random()*1080,1+Math.random()*4,0,7); g.fill(); } g.globalAlpha=1;
+    g.strokeStyle='#fde68a'; g.lineWidth=10; g.strokeRect(40,40,1000,1000); g.textAlign='center'; g.fillStyle='#fde68a'; g.font='900 52px system-ui,sans-serif'; g.fillText('🏆 ARCADE RIVALS',540,150);
+    g.fillStyle='#fff'; let fs=88; g.font=`900 ${fs}px system-ui,sans-serif`; while(g.measureText(r.game).width>900&&fs>40){ fs-=4; g.font=`900 ${fs}px system-ui,sans-serif`; } g.fillText(r.game,540,330);
+    g.fillStyle='#e9d5ff'; g.font='700 44px system-ui,sans-serif'; g.fillText('MY SCORE',540,470); g.fillStyle='#fff'; fs=190; g.font=`900 ${fs}px system-ui,sans-serif`; while(g.measureText(r.txt).width>940&&fs>60){ fs-=8; g.font=`900 ${fs}px system-ui,sans-serif`; } g.shadowColor='#f472b6'; g.shadowBlur=40; g.fillText(r.txt,540,650); g.shadowBlur=0;
+    let nm=''; try{ nm=localStorage.getItem('rrOnlineName')||''; }catch(e){} g.fillStyle='#fde68a'; g.font='800 50px system-ui,sans-serif'; if(nm) g.fillText('by '+nm.slice(0,20),540,780);
+    g.fillStyle='#c4b5fd'; g.font='600 36px system-ui,sans-serif'; g.fillText(new Date().toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'}),540,860); g.fillStyle='#fff'; g.font='800 40px system-ui,sans-serif'; g.fillText('Can you beat it? '+location.host,540,960);
+    const blob=await new Promise(res=>c.toBlob(res,'image/png')); const f=new File([blob],'arcade-rivals-score.png',{type:'image/png'});
+    try{ if(navigator.canShare&&navigator.canShare({files:[f]})){ await navigator.share({files:[f],title:'My Arcade Rivals score'}); return; } }catch(e){ if(e&&e.name==='AbortError') return; }
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='arcade-rivals-score.png'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); toast('📸 Score card saved!'); }
+
+  /* ---------- secret word: type "arcade" on any non-game page ---------- */
+  let typed=''; addEventListener('keydown',e=>{ if(e.key.length!==1||e.ctrlKey||e.metaKey) return; const t=document.activeElement; if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable)) return; typed=(typed+e.key.toLowerCase()).slice(-12); if(typed.endsWith('arcade')&&isContent()){ typed=''; confetti(90); const k='rrSecretWord'; if(!LSg(k,0)){ LSs(k,1); try{ window.RRCOIN&&RRCOIN.add(75,'Secret word'); }catch(x){} toast('🤫 You typed the secret word! <b>+75 coins</b>',4500); } else toast('🤫 Shhh… you already know the secret word.'); } });
+
+  /* ---------- holiday party: confetti on the day itself ---------- */
+  if(HOME&&/^\S+ Happy /.test(holiday())) setTimeout(()=>confetti(110),1800);
+
+  /* ---------- looks: retro TV, bigger text, colour shift (content pages only) ---------- */
+  function looks(){ const H=document.documentElement, c=isContent(); let st=document.getElementById('rrLooks'); if(!st){ st=document.createElement('style'); st.id='rrLooks'; document.head.appendChild(st); }
+    const hue=[0,-40,60,140,-80][opt.hue|0]; st.textContent=(c&&opt.big?'body{zoom:1.15}':'')+(c&&hue?`html{filter:hue-rotate(${hue}deg)}`:'');
+    let crt=document.getElementById('rrCrt'); if(c&&opt.crt&&!crt){ crt=document.createElement('div'); crt.id='rrCrt'; crt.style.cssText='position:fixed;inset:0;z-index:99970;pointer-events:none;background:repeating-linear-gradient(0deg,#0000 0 2px,#0000002e 2px 4px),radial-gradient(ellipse at center,#0000 60%,#000a 100%);mix-blend-mode:multiply;animation:rrCrtF 4s steps(30) infinite'; const k=document.createElement('style'); k.textContent='@keyframes rrCrtF{0%,100%{opacity:.9}50%{opacity:1}}'; document.head.appendChild(k); document.body.appendChild(crt); } else if(!(c&&opt.crt)&&crt) crt.remove(); }
+  setTimeout(looks,300);
+
+  /* ---------- pet that follows the cursor (or your finger) ---------- */
+  let pet=null; function petSetup(){ if(pet){ pet.el.remove(); pet.go=false; pet=null; } if(!opt.pet||!isContent()) return;
+    const el=document.createElement('div'); el.textContent=opt.pet; el.style.cssText='position:fixed;left:0;top:0;z-index:9350;font-size:34px;pointer-events:none;filter:drop-shadow(0 4px 6px #0007);will-change:transform'; document.body.appendChild(el);
+    const P=pet={el,go:true,x:innerWidth-80,y:innerHeight-120,tx:innerWidth-80,ty:innerHeight-120,f:1,last:performance.now()};
+    const loop=t=>{ if(!P.go) return; const dx=P.tx-P.x, dy=P.ty-P.y, d=Math.hypot(dx,dy); if(d>46){ const sp=Math.min(d-40,4.2); P.x+=dx/d*sp; P.y+=dy/d*sp; P.last=t; if(Math.abs(dx)>2) P.f=dx<0?1:-1; }
+      const idle=t-P.last>2500, hop=d>46?Math.abs(Math.sin(t/90))*-6:(idle?Math.sin(t/600)*2:0); el.style.transform=`translate(${P.x-17}px,${P.y-17+hop}px) scaleX(${P.f})`; el.textContent=idle&&t-P.last>15000?'💤':opt.pet; requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+  addEventListener('pointermove',e=>{ if(pet){ pet.tx=e.clientX+28; pet.ty=e.clientY+24; } },{passive:true});
+  addEventListener('pointerdown',e=>{ if(pet){ pet.tx=e.clientX+28; pet.ty=e.clientY+24; } },{passive:true});
+  setTimeout(petSetup,800);
+
+  window.RRPOLISH={looks,petSetup,scoreCard,starCount,toys,palette,help,rainbow,opt,holiday,startSaver,confetti,lucky,fortune};
 })();
