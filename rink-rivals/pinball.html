@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Pinball Blast</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Pinball Blast: an original pinball table with real ball physics. Flip with the left/right keys (or tap the left/right
+   half of the screen). Bumpers and slingshots kick the ball around, lighting all three lanes doubles your points,
+   and stars that pop up on the table are worth big bonuses. 3 balls, plus an extra ball at 50,000. */
+(function(){
+const W=540, H=860, BR=11, GRAV=1100, FL=92;
+const {rr,text,rand,clamp,lerp}=AK;
+const seg=(x1,y1,x2,y2,k)=>({x1,y1,x2,y2,k:k||1});
+const WALLS=[seg(22,860,22,170),seg(22,170,60,90),seg(60,90,140,40),seg(140,40,270,24),seg(270,24,400,40),seg(400,40,480,90),seg(480,90,518,170),seg(518,170,518,860),
+  seg(478,860,478,250), /* launch lane inner wall */ seg(22,640,150,752),seg(478,640,350,752), /* outlanes slope to flippers */
+  seg(90,560,90,650),seg(90,650,140,690),seg(140,690,90,560,1.35), seg(410,560,410,650),seg(410,650,360,690),seg(360,690,410,560,1.35), /* slingshots: the long edge kicks */
+  seg(160,120,160,170),seg(240,110,240,160),seg(320,120,320,170)]; /* top lane guides */
+const BUMP=[{x:180,y:270,r:30},{x:300,y:230,r:30},{x:360,y:350,r:28},{x:230,y:380,r:24}];
+const LANES=[{x:200,y:135},{x:280,y:135},{x:115,y:150}];
+let G=null, keyL=false, keyR=false;
+function flipper(px,py,side){ return {px,py,side,a:side<0?.5:Math.PI-.5,rest:side<0?.5:Math.PI-.5,up:side<0?-.45:Math.PI+.45,w:0}; }
+function newGame(mode){ G={mode,score:0,balls:3,extra:false,mult:1,lanes:[0,0,0],ball:null,stars:[],fx:[],t:0,over:false,fl:[flipper(150,760,-1),flipper(350,760,1)],flash:0,save:0,hits:0}; serve(); }
+function serve(){ G.ball={x:498,y:820,vx:0,vy:-rand(1550,1700),live:false}; G.save=G.mode==='easy'?12:6; AK.sfx('power'); }
+function addPts(n,x,y){ const p=n*G.mult; G.score+=p; if(x!=null) G.fx.push({x,y,txt:'+'+p,t:.7}); if(!G.extra&&G.score>=50000){ G.extra=true; G.balls++; AK.toast('🎉 Extra ball!'); AK.sfx('win'); } }
+function colSeg(b,s,e){ const dx=s.x2-s.x1, dy=s.y2-s.y1, L=dx*dx+dy*dy; let t=((b.x-s.x1)*dx+(b.y-s.y1)*dy)/L; t=clamp(t,0,1); const cx=s.x1+dx*t, cy=s.y1+dy*t, ox=b.x-cx, oy=b.y-cy, d=Math.hypot(ox,oy);
+  if(d<BR&&d>0){ const nx=ox/d, ny=oy/d; b.x=cx+nx*BR; b.y=cy+ny*BR; const vn=b.vx*nx+b.vy*ny; if(vn<0){ const k=s.k||1; b.vx-=(1+e)*vn*nx; b.vy-=(1+e)*vn*ny; if(k>1){ b.vx+=nx*420; b.vy+=ny*420; addPts(50,cx,cy); AK.sfx('hit'); s.flash=.15; } } return true; } return false; }
+function step(dt){ const b=G.ball; if(!b) return;
+  for(const f of G.fl){ const tgt=(f.side<0?keyL:keyR)?f.up:f.rest, prev=f.a, sp=28*dt; f.a=Math.abs(tgt-f.a)<sp?tgt:f.a+Math.sign(tgt-f.a)*sp; f.w=(f.a-prev)/dt; }
+  b.vy+=GRAV*dt; if(b.live&&Math.abs(b.vx)+Math.abs(b.vy)<60) b.vx+=Math.sign(250-b.x||1)*500*dt; b.x+=b.vx*dt; b.y+=b.vy*dt;
+  for(const s of WALLS) colSeg(b,s,.45);
+  for(const u of BUMP){ const dx=b.x-u.x, dy=b.y-u.y, d=Math.hypot(dx,dy); if(d<u.r+BR){ const nx=dx/d, ny=dy/d; b.x=u.x+nx*(u.r+BR); b.y=u.y+ny*(u.r+BR); const vn=b.vx*nx+b.vy*ny; b.vx-=2*vn*nx; b.vy-=2*vn*ny; b.vx+=nx*380; b.vy+=ny*380; u.flash=.15; addPts(100,u.x,u.y-u.r-8); AK.sfx('pop'); G.hits++; } }
+  for(const f of G.fl){ const tx=f.px+Math.cos(f.a)*FL, ty=f.py+Math.sin(f.a)*FL, dx=tx-f.px, dy=ty-f.py; let t=clamp(((b.x-f.px)*dx+(b.y-f.py)*dy)/(FL*FL),0,1); const cx=f.px+dx*t, cy=f.py+dy*t, th=lerp(9,5,t), ox=b.x-cx, oy=b.y-cy, d=Math.hypot(ox,oy);
+    if(d<BR+th&&d>0){ const nx=ox/d, ny=oy/d; b.x=cx+nx*(BR+th); b.y=cy+ny*(BR+th); const r=t*FL, svx=-Math.sin(f.a)*f.w*r, svy=Math.cos(f.a)*f.w*r; const rvx=b.vx-svx, rvy=b.vy-svy, vn=rvx*nx+rvy*ny;
+      if(vn<0){ b.vx=rvx-(1.35)*vn*nx+svx; b.vy=rvy-(1.35)*vn*ny+svy; } } }
+  const sp=Math.hypot(b.vx,b.vy); if(sp>2600){ b.vx*=2600/sp; b.vy*=2600/sp; }
+  if(!b.live&&b.x<470) b.live=true;
+  /* top lanes */ for(let i=0;i<3;i++){ const L=LANES[i]; if(Math.abs(b.x-(L.x))<26&&Math.abs(b.y-L.y)<20&&!G.lanes[i]){ G.lanes[i]=1; addPts(250,L.x,L.y); AK.sfx('coin'); if(G.lanes.every(v=>v)){ G.mult=Math.min(5,G.mult+1); G.lanes=[0,0,0]; AK.toast(`✨ All lanes lit! Points ×${G.mult}`); AK.sfx('win'); G.flash=.5; } } }
+  for(const s of G.stars){ if(!s.got&&Math.hypot(b.x-s.x,b.y-s.y)<BR+16){ s.got=1; addPts(1000,s.x,s.y); AK.sfx('power'); AK.toast('⭐ Star +'+(1000*G.mult)); } }
+  if(b.y>H+20){ if(b.x>478){ serve(); return; } if(G.save>0){ AK.toast('🛟 Ball saved!'); serve(); return; } G.balls--; G.ball=null; AK.sfx('lose'); if(G.balls<=0){ G.over=true; const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Game over!',stats:[['Bumper hits',G.hits],['Best multiplier','×'+G.mult]]}),900); } else setTimeout(()=>{ if(G&&!G.over){ G.mult=1; serve(); } },1200); } }
+function update(dt){ G.t+=dt; G.flash=Math.max(0,G.flash-dt); if(G.ball&&G.ball.live) G.save=Math.max(0,G.save-dt); const n=10; for(let i=0;i<n;i++) step(dt/n);
+  for(const u of BUMP) u.flash=Math.max(0,(u.flash||0)-dt); for(const s of WALLS) if(s.flash) s.flash=Math.max(0,s.flash-dt);
+  if(G.stars.filter(s=>!s.got).length<1&&Math.random()<dt*.15) G.stars.push({x:rand(90,420),y:rand(180,520),t:0}); for(const s of G.stars) s.t+=dt; G.stars=G.stars.filter(s=>!s.got&&s.t<12);
+  for(const f of G.fx) f.t-=dt; G.fx=G.fx.filter(f=>f.t>0); }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#1e1b4b'); bg.addColorStop(1,'#701a75'); g.fillStyle=bg; g.fillRect(0,0,W,H);
+  if(!G){ text('🎰',W/2,H/2,100,'#fff','center'); return; }
+  if(G.flash){ g.fillStyle=`rgba(253,224,71,${G.flash*.4})`; g.fillRect(0,0,W,H); }
+  g.strokeStyle='rgba(255,255,255,.06)'; for(let i=0;i<12;i++){ g.beginPath(); g.arc(W/2,H*1.2,120+i*60,0,7); g.stroke(); }
+  g.lineCap='round'; for(const s of WALLS){ g.strokeStyle=s.flash?'#fde047':s.k>1?'#f472b6':'#c4b5fd'; g.lineWidth=s.k>1?7:6; g.beginPath(); g.moveTo(s.x1,s.y1); g.lineTo(s.x2,s.y2); g.stroke(); }
+  for(let i=0;i<3;i++){ const L=LANES[i]; g.fillStyle=G.lanes[i]?'#fde047':'rgba(253,224,71,.2)'; g.beginPath(); g.arc(L.x,L.y+30,8,0,7); g.fill(); }
+  for(const u of BUMP){ const gr=g.createRadialGradient(u.x-8,u.y-8,2,u.x,u.y,u.r); gr.addColorStop(0,u.flash?'#fff':'#fde68a'); gr.addColorStop(1,u.flash?'#facc15':'#db2777'); g.fillStyle=gr; g.beginPath(); g.arc(u.x,u.y,u.r+(u.flash?3:0),0,7); g.fill(); g.strokeStyle='#fff'; g.lineWidth=3; g.stroke(); text('★',u.x,u.y+1,18,'#fff','center',700,false); }
+  for(const s of G.stars){ g.save(); g.translate(s.x,s.y); g.rotate(s.t*2); text('⭐',0,0,30+Math.sin(s.t*6)*3,'#fff','center',700,false); g.restore(); }
+  for(const f of G.fl){ const tx=f.px+Math.cos(f.a)*FL, ty=f.py+Math.sin(f.a)*FL; g.strokeStyle='#f8fafc'; g.lineWidth=18; g.beginPath(); g.moveTo(f.px,f.py); g.lineTo(tx,ty); g.stroke(); g.strokeStyle='#38bdf8'; g.lineWidth=10; g.stroke(); g.fillStyle='#0f172a'; g.beginPath(); g.arc(f.px,f.py,5,0,7); g.fill(); }
+  const b=G.ball; if(b){ const gr=g.createRadialGradient(b.x-4,b.y-4,1,b.x,b.y,BR); gr.addColorStop(0,'#fff'); gr.addColorStop(1,'#94a3b8'); g.fillStyle=gr; g.beginPath(); g.arc(b.x,b.y,BR,0,7); g.fill(); }
+  for(const f of G.fx) text(f.txt,f.x,f.y-(.7-f.t)*40,18,'#fde047','center');
+  g.fillStyle='rgba(2,6,23,.7)'; rr(28,786,190,64,12); g.fill(); text(G.score.toLocaleString(),40,808,24,'#fff'); text(`${'⚪'.repeat(Math.max(0,G.balls))}  ×${G.mult}`,40,834,16,'#c4b5fd');
+  if(G.save>0&&G.ball&&G.ball.live) text('🛟 Ball save',W/2,840,16,'#86efac','center'); }
+AK.init({ id:'pinball', daily:'classic', goals:[[10000,'Score 10,000',50],[30000,'Score 30,000',150],[75000,'Score 75,000',400],[150000,'Score 150,000',1000]],
+  title:'Pinball Blast', icon:'🎰', W, H, accent:'#f472b6', sub:'Flip, bump and light the lanes!',
+  modes:[{k:'classic',n:'Play',d:'3 balls · extra ball at 50,000'},{k:'easy',n:'Practice',d:'Longer ball save'}],
+  how:'<b>Left flipper:</b> ← / A / Z. <b>Right flipper:</b> → / D / M. On a phone, <b>tap the left or right half</b> of the screen. The ball launches by itself. Light all <b>3 top lanes</b> to raise your multiplier, hit the bumpers, and grab the ⭐ stars that pop up. You get a few seconds of 🛟 ball save at the start of each ball.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>{ keyL=keyR=false; newGame(m); }, onQuit:()=>{ G=null; },
+  onKey:(k,down)=>{ if(['ArrowLeft','KeyA','KeyZ','ShiftLeft'].includes(k)){ if(down&&!keyL) AK.sfx('click'); keyL=down; } if(['ArrowRight','KeyD','KeyM','ShiftRight','Slash'].includes(k)){ if(down&&!keyR) AK.sfx('click'); keyR=down; } },
+  onPointer:(type,pt)=>{ if(type==='down'){ if(pt.x<W/2) keyL=true; else keyR=true; } else if(type==='up'){ keyL=keyR=false; } } });
+AK.loop(dt=>{ if(G) update(dt); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__PB={ get G(){ return G; }, set L(v){ keyL=v; }, set R(v){ keyR=v; } };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
