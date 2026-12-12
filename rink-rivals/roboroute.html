@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Robo Route</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Robo Route: plan a program of moves, then press Run and watch the robot follow it. Grab every battery and reach the charging pad in as few commands as you can. */
+(function(){
+const W=640, H=860, GY=110, GS=430;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const D=[[0,-1],[1,0],[0,1],[-1,0]]; // up right down left
+const MODES={easy:{n:6,lv:6,gems:[0,1],wall:.18,par:[4,9]},classic:{n:7,lv:8,gems:[1,2],wall:.22,par:[6,13]},hard:{n:8,lv:10,gems:[2,3],wall:.26,par:[9,17]}};
+const MAXP=24;
+let G=null;
+function newGame(mode){ G={mode,M:MODES[mode],level:0,score:0,stars:0,over:false,t:0,fx:[],runs:0}; nextLevel(); }
+// BFS over (x,y,dir,gem mask) with commands F/L/R: returns shortest program
+function solve(L){ const n=L.n, gi={}; L.gems.forEach((g,k)=>gi[g[1]*n+g[0]]=k); const full=(1<<L.gems.length)-1;
+  const key=(x,y,d,m)=>((m*n+y)*n+x)*4+d; const start=[L.sx,L.sy,L.sd,0]; const prev=new Map([[key(...start),null]]); const q=[start];
+  for(let h=0;h<q.length;h++){ const [x,y,d,m]=q[h]; if(x===L.gx&&y===L.gy&&m===full){ const path=[]; let k=key(x,y,d,m); while(prev.get(k)){ const [pk,c]=prev.get(k); path.push(c); k=pk; } return path.reverse(); }
+    const ck=key(x,y,d,m);
+    for(const c of 'FLR'){ let nx=x,ny=y,nd=d,nm=m; if(c==='L') nd=(d+3)%4; else if(c==='R') nd=(d+1)%4; else { nx=x+D[d][0]; ny=y+D[d][1]; if(nx<0||ny<0||nx>=n||ny>=n||L.wall[ny*n+nx]) continue; const g=gi[ny*n+nx]; if(g!==undefined) nm|=1<<g; }
+      const k=key(nx,ny,nd,nm); if(!prev.has(k)){ prev.set(k,[ck,c]); q.push([nx,ny,nd,nm]); } } }
+  return null; }
+function genLevel(){ const M=G.M, n=M.n; const lvlT=(G.level-1)/M.lv;
+  for(let tries=0;tries<500;tries++){ const wall=new Uint8Array(n*n); for(let i=0;i<n*n;i++) if(Math.random()<M.wall*(.7+lvlT*.5)) wall[i]=1;
+    const free=[]; for(let i=0;i<n*n;i++) if(!wall[i]) free.push(i); if(free.length<n*2) continue; const pick=()=>free.splice(Math.floor(Math.random()*free.length),1)[0];
+    const s=pick(), g=pick(); const ng=M.gems[0]+Math.round((M.gems[1]-M.gems[0])*Math.min(1,lvlT*1.3+Math.random()*.3)); const gems=[]; for(let k=0;k<ng;k++){ const c=pick(); gems.push([c%n,c/n|0]); }
+    const L={n,wall,sx:s%n,sy:s/n|0,sd:Math.floor(Math.random()*4),gx:g%n,gy:g/n|0,gems};
+    const sol=solve(L); if(!sol) continue; const lo=M.par[0]+Math.round(lvlT*3), hi=lo+3+Math.round(lvlT*(M.par[1]-M.par[0])); if(sol.length<lo||sol.length>Math.min(MAXP-2,hi)) continue;
+    L.par=sol.length; L.sol=sol; return L; }
+  return null; }
+function nextLevel(){ G.level++; let L=null; while(!L) L=genLevel(); G.L=L; G.prog=[]; G.state='edit'; G.runs=0; G.bot=null; G.msg=''; G.msgT=9; }
+function say(m){ G.msg=m; G.msgT=0; }
+function add(c){ if(!G||G.state!=='edit') return; if(G.prog.length>=MAXP){ say('Program is full'); return; } G.prog.push(c); AK.tone({F:520,L:440,R:480}[c],.05,'triangle',.05); }
+function run(){ if(!G||G.state!=='edit'||!G.prog.length) return; const L=G.L; G.runs++; G.state='run'; G.bot={x:L.sx,y:L.sy,d:L.sd,ax:L.sx,ay:L.sy,ad:L.sd,got:new Set(),pc:-1,stepT:0,bonk:0}; AK.sfx('click'); }
+function stepBot(){ const B=G.bot, L=G.L; B.pc++; B.ax=B.x; B.ay=B.y; B.ad=B.d; if(B.pc>=G.prog.length){ endRun(); return; }
+  const c=G.prog[B.pc]; if(c==='L') B.d=(B.d+3)%4; else if(c==='R') B.d=(B.d+1)%4; else { const nx=B.x+D[B.d][0], ny=B.y+D[B.d][1];
+    if(nx<0||ny<0||nx>=L.n||ny>=L.n||L.wall[ny*L.n+nx]){ B.bonk=.35; AK.noise(.1,.06,500); AK.tone(140,.15,'square',.04); say('Bonk! Step '+(B.pc+1)+' hits a wall'); G.state='bonk'; G.bonkT=0; return; }
+    B.x=nx; B.y=ny; AK.tone(300,.04,'square',.03); L.gems.forEach((g,k)=>{ if(g[0]===nx&&g[1]===ny&&!B.got.has(k)){ B.got.add(k); AK.sfx('coin'); } }); }
+  B.stepT=0; }
+function endRun(){ const B=G.bot, L=G.L; const ok=B.x===L.gx&&B.y===L.gy&&B.got.size===L.gems.length;
+  if(!ok){ say(B.x===L.gx&&B.y===L.gy?'Collect every battery first!':'The robot didn\'t reach the charging pad'); G.state='bonk'; G.bonkT=0; AK.tone(200,.2,'triangle',.04,120); return; }
+  const len=G.prog.length, st=len<=L.par?3:len<=L.par+2?2:1; const pts=st*100+Math.max(0,50-(G.runs-1)*10); G.score+=pts; G.stars+=st; G.state='done'; G.doneT=0; G.lastSt=st; G.lastPts=pts; AK.sfx('win'); }
+function update(dt){ if(!G) return; G.t+=dt; G.msgT+=dt; if(G.over) return;
+  if(G.state==='run'){ const B=G.bot; B.stepT+=dt; if(B.pc<0||B.stepT>.32) stepBot(); }
+  if(G.state==='bonk'){ G.bonkT+=dt; if(G.bot) G.bot.bonk=Math.max(0,G.bot.bonk-dt); if(G.bonkT>1.1){ G.state='edit'; G.bot=null; } }
+  if(G.state==='done') G.doneT+=dt; }
+function cs(){ return GS/G.L.n; } function gx0(){ return (W-GS)/2; }
+const CMD=[{c:'F',ico:'⬆',lab:'Forward'},{c:'L',ico:'↺',lab:'Turn left'},{c:'R',ico:'↻',lab:'Turn right'}];
+function cmdRects(){ return CMD.map((m,i)=>({...m,x:24+i*124,y:H-150,w:112,h:80})); }
+const RUNB={x:W-232,y:H-150,w:96,h:80}, DELB={x:W-124,y:H-150,w:100,h:80};
+function slotXY(i){ const per=12, w=(W-48)/per; return {x:24+(i%per)*w,y:GY+GS+40+Math.floor(i/per)*62,w:w-6,h:54}; }
+function drawRobot(g,x,y,d,s){ g.save(); g.translate(x,y); g.rotate(d*Math.PI/2); const k=s/60;
+  g.fillStyle='rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(2*k,4*k,22*k,20*k,0,0,7); g.fill();
+  rr(-20*k,-18*k,40*k,38*k,10*k); g.fillStyle='#38bdf8'; g.fill(); rr(-14*k,-12*k,28*k,16*k,6*k); g.fillStyle='#0c4a6e'; g.fill();
+  g.fillStyle='#a5f3fc'; g.beginPath(); g.arc(-6*k,-4*k,3.5*k,0,7); g.arc(6*k,-4*k,3.5*k,0,7); g.fill();
+  g.fillStyle='#f97316'; g.beginPath(); g.moveTo(0,-30*k); g.lineTo(-8*k,-20*k); g.lineTo(8*k,-20*k); g.fill(); // heading arrow
+  g.fillStyle='#0369a1'; g.fillRect(-24*k,-10*k,5*k,22*k); g.fillRect(19*k,-10*k,5*k,22*k); g.restore(); }
+function draw(g){ g.fillStyle='#0f172a'; g.fillRect(0,0,W,H); if(!G) return; const L=G.L, S=cs(), X0=gx0();
+  T('Level '+G.level+'/'+G.M.lv,24,50,26,'#e2e8f0','left',700); T(G.score.toLocaleString(),W-24,50,28,'#fde047','right',700);
+  T('Best possible: '+L.par+' commands · ⭐ '+G.stars,W/2,86,17,'#94a3b8','center',600);
+  for(let y=0;y<L.n;y++) for(let x=0;x<L.n;x++){ const px=X0+x*S, py=GY+y*S; if(L.wall[y*L.n+x]){ rr(px+2,py+2,S-4,S-4,8); g.fillStyle='#475569'; g.fill(); g.fillStyle='#64748b'; g.fillRect(px+6,py+6,S-12,6); continue; }
+    rr(px+2,py+2,S-4,S-4,8); g.fillStyle=(x+y)%2?'#1e293b':'#233044'; g.fill(); }
+  // pad + gems
+  const gpx=X0+L.gx*S+S/2, gpy=GY+L.gy*S+S/2; g.fillStyle=`rgba(34,197,94,${.5+.3*Math.sin(G.t*4)})`; g.beginPath(); g.arc(gpx,gpy,S*.36,0,7); g.fill(); T('⚡',gpx,gpy+S*.15,S*.4,'#052e16','center',700);
+  const got=G.bot?G.bot.got:new Set(); L.gems.forEach((gm,k)=>{ if(got.has(k)) return; const x=X0+gm[0]*S+S/2, y=GY+gm[1]*S+S/2+Math.sin(G.t*3+k)*3; rr(x-S*.14,y-S*.24,S*.28,S*.44,5); g.fillStyle='#facc15'; g.fill(); g.fillStyle='#854d0e'; g.fillRect(x-S*.06,y-S*.3,S*.12,S*.07); g.fillStyle='#854d0e'; T('+',x,y+S*.1,S*.26,'#854d0e','center',700); });
+  // robot
+  let rx=L.sx, ry=L.sy, rd=L.sd; if(G.bot){ const B=G.bot; const u=G.state==='run'?Math.min(1,B.stepT/.25):1; rx=B.ax+(B.x-B.ax)*u; ry=B.ay+(B.y-B.ay)*u; let dd=B.d-B.ad; if(dd===3) dd=-1; if(dd===-3) dd=1; rd=B.ad+dd*u; if(B.bonk>0){ rx+=D[B.d][0]*Math.sin(B.bonk*30)*.06; ry+=D[B.d][1]*Math.sin(B.bonk*30)*.06; } }
+  drawRobot(g,X0+rx*S+S/2,GY+ry*S+S/2,rd,S);
+  // program strip
+  T('Program ('+G.prog.length+'/'+MAXP+')',24,GY+GS+28,16,'#94a3b8','left',700);
+  for(let i=0;i<MAXP;i++){ const r=slotXY(i); rr(r.x,r.y,r.w,r.h,8); const c=G.prog[i]; const active=G.bot&&G.bot.pc===i;
+    g.fillStyle=active?'#f59e0b':c?'#334155':'rgba(255,255,255,.04)'; g.fill(); if(c) T({F:'⬆',L:'↺',R:'↻'}[c],r.x+r.w/2,r.y+r.h*.68,26,active?'#111':'#e2e8f0','center',700); }
+  const ed=G.state==='edit';
+  for(const b of cmdRects()){ rr(b.x,b.y,b.w,b.h,16); g.fillStyle=ed?'#2563eb':'#1e293b'; g.fill(); T(b.ico,b.x+b.w/2,b.y+44,32,'#fff','center',700); T(b.lab,b.x+b.w/2,b.y+70,13,'#bfdbfe','center',600); }
+  rr(RUNB.x,RUNB.y,RUNB.w,RUNB.h,16); g.fillStyle=ed&&G.prog.length?'#16a34a':'#1e293b'; g.fill(); T('▶',RUNB.x+RUNB.w/2,RUNB.y+44,30,'#fff','center',700); T('Run',RUNB.x+RUNB.w/2,RUNB.y+70,13,'#dcfce7','center',600);
+  rr(DELB.x,DELB.y,DELB.w,DELB.h,16); g.fillStyle=ed?'#475569':'#1e293b'; g.fill(); T('⌫',DELB.x+DELB.w/2,DELB.y+44,28,'#fff','center',700); T('Undo · hold=clear',DELB.x+DELB.w/2,DELB.y+70,11,'#e2e8f0','center',600);
+  const msg=G.msgT<2.2&&G.msg?G.msg:G.state==='edit'?(G.prog.length?'Tap ▶ Run to test your program':'Build a program: get every 🔋 then reach ⚡'):G.state==='run'?'Running…':'';
+  T(msg,W/2,H-40,18,'#fef9c3','center',700);
+  if(G.state==='done'){ g.fillStyle='rgba(15,23,42,.8)'; g.fillRect(0,GY+GS/2-90,W,180); T('Charged up! '+'⭐'.repeat(G.lastSt)+'☆'.repeat(3-G.lastSt),W/2,GY+GS/2-30,34,'#86efac','center',700);
+    T(G.prog.length+' commands (best '+L.par+') · +'+G.lastPts,W/2,GY+GS/2+12,20,'#e2e8f0','center',600); if(G.doneT>.6) T(G.level<G.M.lv?'Tap for the next level':'Tap to finish',W/2,GY+GS/2+56,18,'#94a3b8','center',600); } }
+function inR(pt,r){ return pt.x>=r.x&&pt.x<=r.x+r.w&&pt.y>=r.y&&pt.y<=r.y+r.h; }
+function advance(){ if(G.level<G.M.lv) nextLevel(); else { G.over=true; AK.over({score:G.score,txt:G.stars+' of '+G.M.lv*3+' stars',title:G.stars>=G.M.lv*2.5?'Master programmer!':'All levels done!',win:true,stats:[['Stars',G.stars+'/'+G.M.lv*3],['Levels',G.M.lv]]}); } }
+let holdT=null;
+AK.init({ id:'roboroute', title:'Robo Route', icon:'🤖', W, H, accent:'#38bdf8', sub:'Program the robot, then press Run',
+  modes:[{k:'classic',n:'Classic',d:'8 levels, 7×7 grids'},{k:'easy',n:'Starter',d:'6 levels, 6×6 grids'},{k:'hard',n:'Engineer',d:'10 levels, 8×8, more batteries'}],
+  goals:[[1200,'Score 1,200',100],[2200,'Score 2,200',300],[3200,'Score 3,200',800]],
+  how:'You don\'t drive this robot directly: you <b>write a program</b> for it. Tap <b>⬆ Forward</b>, <b>↺ Turn left</b> and <b>↻ Turn right</b> to add steps (the orange arrow shows which way the robot faces), then tap <b>▶ Run</b>. The robot must pick up every <b>🔋 battery</b> and finish on the <b>⚡ charging pad</b>. Hit a wall and it stops so you can fix the program. Match the <b>best possible</b> length for 3 stars! Keys: <b>↑ ← →</b> add steps, <b>Backspace</b> undo, <b>Enter</b> run.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!G||!down||G.over) return; if(G.state==='done'){ if(G.doneT>.6&&(c==='Enter'||c==='Space')) advance(); return; }
+    if(c==='ArrowUp'||c==='KeyW') add('F'); else if(c==='ArrowLeft'||c==='KeyA') add('L'); else if(c==='ArrowRight'||c==='KeyD') add('R'); else if(c==='Backspace'&&G.state==='edit') G.prog.pop(); else if(c==='Enter'||c==='Space') run(); },
+  onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='up'){ if(holdT){ clearTimeout(holdT); holdT=null; } return; } if(type!=='down') return;
+    if(G.state==='done'){ if(G.doneT>.6) advance(); return; }
+    for(const b of cmdRects()) if(inR(pt,b)) return add(b.c);
+    if(inR(pt,RUNB)) return run();
+    if(inR(pt,DELB)&&G.state==='edit'){ G.prog.pop(); AK.sfx('click'); holdT=setTimeout(()=>{ if(G&&G.state==='edit'){ G.prog=[]; say('Program cleared'); } holdT=null; },600); return; }
+    if(G.state==='edit') for(let i=0;i<G.prog.length;i++){ const r=slotXY(i); if(inR(pt,r)){ G.prog.splice(i,1); AK.sfx('click'); return; } } } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__RR={ get G(){ return G; }, add, run, update, advance, solve };
+})();
+</script>
+</body>
+</html>
