@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Four in a Row</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Four in a Row: drop discs into the columns and be first to line up four (across, down or diagonal).
+   Play the computer at three levels (it looks ahead with minimax) or a friend on the same screen. */
+(function(){
+const W=640, H=720, C=7, R=6, CS=80, OX=(W-C*CS)/2, OY=170;
+const {rr,text,clamp}=AK;
+const COL=['','#ef4444','#facc15'], NAME=['','Red','Yellow'];
+let G=null;
+function newGame(mode){ G={mode,b:Array.from({length:R},()=>Array(C).fill(0)),turn:1,hover:3,anim:null,over:false,win:null,moves:0,t:0,think:0,streak:G&&G.mode===mode?G.streak:0}; }
+const cpu=()=>G.mode!=='2p'&&G.turn===2;
+function lowest(b,c){ for(let r=R-1;r>=0;r--) if(!b[r][c]) return r; return -1; }
+function winner(b){ const D=[[0,1],[1,0],[1,1],[1,-1]]; for(let r=0;r<R;r++) for(let c=0;c<C;c++){ const p=b[r][c]; if(!p) continue;
+  for(const [dr,dc] of D){ const cells=[[r,c]]; for(let k=1;k<4;k++){ const rr2=r+dr*k, cc=c+dc*k; if(rr2<0||rr2>=R||cc<0||cc>=C||b[rr2][cc]!==p) break; cells.push([rr2,cc]); } if(cells.length===4) return {p,cells}; } } return null; }
+function full(b){ return b[0].every(v=>v); }
+/* AI: alpha-beta minimax with a window-count heuristic */
+function scoreWin(w,p){ const me=w.filter(v=>v===p).length, op=w.filter(v=>v===3-p).length, em=4-me-op; if(me===4) return 1000; if(me===3&&em===1) return 6; if(me===2&&em===2) return 2; if(op===3&&em===1) return -5; return 0; }
+function evalB(b,p){ let s=0; for(let r=0;r<R;r++) if(b[r][3]===p) s+=3;
+  for(let r=0;r<R;r++) for(let c=0;c<C;c++){ if(c+3<C) s+=scoreWin([b[r][c],b[r][c+1],b[r][c+2],b[r][c+3]],p); if(r+3<R) s+=scoreWin([b[r][c],b[r+1][c],b[r+2][c],b[r+3][c]],p);
+    if(r+3<R&&c+3<C) s+=scoreWin([b[r][c],b[r+1][c+1],b[r+2][c+2],b[r+3][c+3]],p); if(r-3>=0&&c+3<C) s+=scoreWin([b[r][c],b[r-1][c+1],b[r-2][c+2],b[r-3][c+3]],p); } return s; }
+const ORDER=[3,2,4,1,5,0,6];
+function mm(b,d,a,bt,maxP,p){ const w=winner(b); if(w) return w.p===p?100000+d:-100000-d; if(full(b)) return 0; if(d===0) return evalB(b,p);
+  let best=maxP?-1e9:1e9; for(const c of ORDER){ const r=lowest(b,c); if(r<0) continue; b[r][c]=maxP?p:3-p; const v=mm(b,d-1,a,bt,!maxP,p); b[r][c]=0;
+    if(maxP){ best=Math.max(best,v); a=Math.max(a,v); } else { best=Math.min(best,v); bt=Math.min(bt,v); } if(a>=bt) break; } return best; }
+function aiMove(){ const b=G.b.map(r=>r.slice()), depth={easy:2,medium:4,hard:7}[G.mode]||4; let best=-1e9, pick=[];
+  for(const c of ORDER){ const r=lowest(b,c); if(r<0) continue; b[r][c]=2; let v=mm(b,depth-1,-1e9,1e9,false,2); b[r][c]=0;
+    if(G.mode==='easy') v+=Math.random()*400-200; if(v>best){ best=v; pick=[c]; } else if(v===best) pick.push(c); }
+  return pick[Math.floor(Math.random()*pick.length)]; }
+function play(c){ if(!G||G.over||G.anim) return false; const r=lowest(G.b,c); if(r<0) return false; G.anim={c,r,y:OY-CS,vy:0,p:G.turn}; AK.sfx('click'); return true; }
+function land(){ const {c,r,p}=G.anim; G.b[r][c]=p; G.anim=null; G.moves++; AK.tone(160+r*20,.08,'triangle',.12);
+  const w=winner(G.b); if(w){ G.over=true; G.win=w; finish(w.p); return; } if(full(G.b)){ G.over=true; finish(0); return; } G.turn=3-G.turn; G.think=.45; }
+function finish(p){ const base={easy:100,medium:250,hard:600}[G.mode]||0; let score=0, title, win=false;
+  if(G.mode==='2p'){ title=p?`${NAME[p]} wins!`:'It\'s a draw!'; win=!!p; AK.sfx(p?'win':'lose'); }
+  else if(p===1){ G.streak++; score=Math.round(base*(1+(42-G.moves)/42))+G.streak*20; title='You win!'; win=true; AK.sfx('win'); }
+  else if(p===2){ G.streak=0; title='The computer wins'; AK.sfx('lose'); } else { score=Math.round(base*.3); title='It\'s a draw!'; AK.sfx('lose'); }
+  const st=G.mode==='2p'?[['Moves',G.moves]]:[['Level',G.mode],['Moves',G.moves],['Win streak',G.streak]];
+  setTimeout(()=>AK.over({score,txt:G.mode==='2p'?title:score+' pts',title,win,stats:st}),1300); }
+function update(dt){ G.t+=dt; if(G.anim){ const a=G.anim, ty=OY+a.r*CS+CS/2; a.vy+=5600*dt; a.y+=a.vy*dt; if(a.y>=ty){ a.y=ty; if(a.vy>900){ a.vy*=-.2; } else land(); } }
+  else if(!G.over&&cpu()){ G.think-=dt; if(G.think<=0){ const c=aiMove(); G.hover=c; play(c); } } }
+function disc(g,x,y,p,r=CS*.4){ g.beginPath(); g.arc(x,y,r,0,7); g.fillStyle=COL[p]; g.fill(); g.lineWidth=5; g.strokeStyle='rgba(0,0,0,.18)'; g.beginPath(); g.arc(x,y,r*.7,0,7); g.stroke(); g.fillStyle='rgba(255,255,255,.3)'; g.beginPath(); g.arc(x-r*.3,y-r*.35,r*.22,0,7); g.fill(); }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#1e3a8a'); bg.addColorStop(1,'#0f172a'); g.fillStyle=bg; g.fillRect(0,0,W,H);
+  if(!G){ text('🔴',W/2-40,H/2,80,'#fff','center'); text('🟡',W/2+40,H/2,80,'#fff','center'); return; }
+  const cpuLabel=G.mode==='2p'?NAME[G.turn]+'\'s turn':(G.turn===1?'Your turn':'Computer is thinking…');
+  if(!G.over){ disc(g,W/2-130,58,G.turn,18); text(cpuLabel,W/2-100,60,26,'#fff'); }
+  else text(G.win?(G.mode==='2p'?NAME[G.win.p]+' wins!':G.win.p===1?'🎉 You win!':'Computer wins'):'Draw!',W/2,60,32,'#fde047','center');
+  if(G.mode!=='2p') text(`Level: ${G.mode}${G.streak?' · 🔥 '+G.streak+' streak':''}`,W/2,106,16,'#bfdbfe','center');
+  if(!G.over&&!G.anim&&!cpu()) disc(g,OX+G.hover*CS+CS/2,OY-CS/2+Math.sin(G.t*5)*3,G.turn);
+  if(G.anim) disc(g,OX+G.anim.c*CS+CS/2,G.anim.y,G.anim.p);
+  for(let r=0;r<R;r++) for(let c=0;c<C;c++) if(G.b[r][c]) disc(g,OX+c*CS+CS/2,OY+r*CS+CS/2,G.b[r][c]);
+  // board with holes (even-odd fill)
+  g.beginPath(); g.rect(OX-12,OY-8,C*CS+24,R*CS+20); for(let r=0;r<R;r++) for(let c=0;c<C;c++){ const x=OX+c*CS+CS/2, y=OY+r*CS+CS/2; g.moveTo(x+CS*.4,y); g.arc(x,y,CS*.4,0,Math.PI*2,true); }
+  g.fillStyle='#2563eb'; g.fill('evenodd'); g.strokeStyle='#1d4ed8'; g.lineWidth=4; g.strokeRect(OX-12,OY-8,C*CS+24,R*CS+20);
+  g.fillStyle='#1e40af'; g.fillRect(OX-30,OY+R*CS+12,C*CS+60,16);
+  if(G.win){ const ce=G.win.cells; g.strokeStyle='#fff'; g.lineWidth=8; g.lineCap='round'; g.globalAlpha=.6+.4*Math.sin(G.t*8); g.beginPath(); g.moveTo(OX+ce[0][1]*CS+CS/2,OY+ce[0][0]*CS+CS/2); g.lineTo(OX+ce[3][1]*CS+CS/2,OY+ce[3][0]*CS+CS/2); g.stroke(); g.globalAlpha=1; }
+  text('Tap a column to drop · ←/→ and Space',W/2,H-30,16,'rgba(255,255,255,.55)','center'); }
+AK.init({ id:'fourrow', goals:[[150,'Beat Medium',60],[700,'Beat Hard',300]],
+  title:'Four in a Row', icon:'🔴', W, H, accent:'#2563eb', sub:'Line up four before the other side does!',
+  modes:[{k:'easy',n:'vs CPU · Easy',d:'A friendly warm-up'},{k:'medium',n:'vs CPU · Medium',d:'Thinks 4 moves ahead'},{k:'hard',n:'vs CPU · Hard',d:'Thinks 7 moves ahead. Good luck!'},{k:'2p',n:'2 Players',d:'Take turns on one screen'}],
+  how:'Take turns dropping discs into the 7 columns. The first to get <b>four in a row</b> (across, up and down, or diagonally) wins! Tap or click a column, or use <b>←/→</b> and <b>Space</b>. Beating the computer scores more on harder levels and in fewer moves, and wins in a row add a streak bonus.',
+  boards:[{id:'best',name:'Best win',mode:'max'}],
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!G||!down||cpu()) return; if(c==='ArrowLeft') G.hover=clamp(G.hover-1,0,C-1); else if(c==='ArrowRight') G.hover=clamp(G.hover+1,0,C-1); else if(c==='Space'||c==='Enter'||c==='ArrowDown') play(G.hover); else if(/^Digit[1-7]$/.test(c)){ G.hover=+c.slice(5)-1; play(G.hover); } },
+  onPointer:(type,pt)=>{ if(!G) return; const c=Math.floor((pt.x-OX)/CS); if(c<0||c>=C) return; if(type==='move'||type==='down') G.hover=c; if(type==='up'&&!cpu()) play(c); } });
+AK.loop(dt=>{ if(G) update(Math.min(dt,1/30)); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__FR={ get G(){ return G; }, play, aiMove, winner };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
