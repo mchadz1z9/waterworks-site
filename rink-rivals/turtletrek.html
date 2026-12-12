@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Turtle Trek</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Turtle Trek: hop the little turtle up the endless trail. Dodge cars, ride logs and lily pads across rivers, watch for trains. */
+(function(){
+const W=640, H=820, C=64, NC=10, VIS=14;
+const {rr,text,clamp,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const CARS=['#ef4444','#3b82f6','#f59e0b','#8b5cf6','#10b981','#ec4899','#f8fafc'];
+let G=null;
+function makeRow(i){ if(i<5) return grass(i,i<2?0:.12);
+  const prev=G.rows[i-1]; const lvl=Math.min(1,i/180); let r=Math.random();
+  if(prev&&prev.type!=='grass'&&Math.random()<.35) r=0; // sprinkle safe grass between hazards
+  if(r<.3) return grass(i,.18);
+  if(r<.62) return road(i,lvl); if(r<.88) return river(i,lvl); return rail(i); }
+function grass(i,bush){ const b=new Set(); for(let c=0;c<NC;c++) if(Math.random()<bush) b.add(c); const coin=Math.random()<.25?Math.floor(rand(0,NC)):-1; if(coin>=0) b.delete(coin); return {type:'grass',bush:b,coin}; }
+function road(i,lvl){ const dir=Math.random()<.5?1:-1, sp=rand(70,130)+lvl*150, items=[]; const truck=Math.random()<.3; const w=truck?C*2.2:C*1.1; let x=rand(0,200);
+  while(x<W+300){ items.push({x,w,col:CARS[Math.floor(rand(0,CARS.length))]}); x+=w+rand(C*2.2,C*4.5)-lvl*C; } return {type:'road',dir,sp,items,truck}; }
+function river(i,lvl){ const dir=Math.random()<.5?1:-1, pads=Math.random()<.3, sp=rand(50,95)+lvl*70, items=[]; let x=rand(-50,100);
+  while(x<W+300){ const w=pads?C*.9:C*rand(2,3.4)-lvl*C*.6; items.push({x,w,pad:pads}); x+=w+(pads?rand(C*.3,C*1.3):rand(C*1.1,C*2.2)+lvl*C*.6); } return {type:'river',dir,sp,items}; }
+function rail(i){ return {type:'rail',train:null,next:rand(2,6),warn:0}; }
+function newGame(mode){ G={mode,rows:[],px:4*C+C/2,row:2,best:2,hop:0,from:null,cam:0,coins:0,over:false,t:0,fx:[],face:0,queue:[],camSp:mode==='chill'?0:14};
+  for(let i=0;i<VIS+6;i++) G.rows.push(makeRow(i)); G.cam=0; }
+function rowY(i){ return H-120-(i*C)+G.cam; }
+function ensure(){ while(G.rows.length<G.best+VIS+4) G.rows.push(makeRow(G.rows.length)); }
+function blocked(row,px){ const R=G.rows[row]; if(!R) return true; const c=Math.floor(px/C); return R.type==='grass'&&R.bush.has(c); }
+function hop(dr,dc){ if(!G||G.over) return; if(G.hop>0){ if(G.queue.length<2) G.queue.push([dr,dc]); return; }
+  const nr=G.row+dr; let nx=G.px+dc*C; if(nr<0||rowY(nr)>H-40) return; if(nx<C/2-1||nx>W-C/2+1) return;
+  if(G.rows[nr]&&G.rows[nr].type!=='river'&&G.rows[G.row].type==='river') nx=Math.floor(nx/C)*C+C/2; // step off a log onto the grid
+  if(blocked(nr,nx)) { G.face=dr?(dr>0?0:2):(dc>0?1:3); return; }
+  G.from={row:G.row,px:G.px}; G.row=nr; G.px=nx; G.hop=.11; G.face=dr?(dr>0?0:2):(dc>0?1:3); AK.tone(520+dr*60,.03,'square',.03);
+  if(G.row>G.best){ G.best=G.row; ensure(); } }
+function die(why){ if(G.over) return; G.over=true; G.why=why; AK.sfx('lose'); G.shake=.4;
+  const sc=G.best-2+G.coins*5; G.score=sc; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:why,stats:[['Distance',G.best-2],['Coins',G.coins]]}),900); }
+function update(dt){ if(!G) return; G.t+=dt; G.shake=Math.max(0,(G.shake||0)-dt); for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1);
+  // move lanes (even after a crash, so the world keeps living)
+  for(let i=Math.max(0,G.best-VIS-4);i<G.rows.length;i++){ const R=G.rows[i];
+    if(R.type==='road'||R.type==='river'){ for(const it of R.items){ it.x+=R.dir*R.sp*dt; } const span=W+600; for(const it of R.items){ if(R.dir>0&&it.x>W+150) it.x-=span; if(R.dir<0&&it.x+it.w<-150) it.x+=span; } }
+    else if(R.type==='rail'){ if(R.train){ R.train.x+=R.train.dir*1100*dt; if(R.train.x<-1400||R.train.x>W+1400){ R.train=null; R.next=rand(2.5,7); } } else { R.next-=dt; if(R.next<1.1) R.warn=1; if(R.next<=0){ R.warn=0; const dir=Math.random()<.5?1:-1; R.train={dir,x:dir>0?-1200:W+200,w:1000}; } } } }
+  if(G.over) return;
+  if(G.hop>0){ G.hop-=dt; if(G.hop<=0){ G.hop=0; const R=G.rows[G.row]; if(R.type==='grass'&&R.coin>=0&&Math.floor(G.px/C)===R.coin){ R.coin=-1; G.coins++; AK.sfx('coin'); G.fx.push({x:G.px,y:rowY(G.row),t:0,txt:'+5'}); } if(G.queue.length){ const q=G.queue.shift(); hop(q[0],q[1]); } } }
+  const R=G.rows[G.row];
+  if(!G.hop){
+    if(R.type==='road'){ for(const it of R.items) if(G.px+18>it.x&&G.px-18<it.x+it.w) return die('Bonked by a car!'); }
+    if(R.type==='river'){ const on=R.items.find(it=>G.px>it.x+4&&G.px<it.x+it.w-4); if(!on) return die('Splash! Turtles can\'t swim fast enough here.'); G.px+=R.dir*R.sp*dt; if(G.px<6||G.px>W-6) return die('Floated away!'); }
+    if(R.type==='rail'&&R.train&&G.px+18>R.train.x&&G.px-18<R.train.x+R.train.w) return die('Look both ways for trains!'); }
+  // the camera creeps forward; fall too far behind and a hungry gull swoops in
+  const target=(G.best-4)*C; const speed=G.mode==='chill'?0:G.camSp+(G.best>10?Math.min(40,G.best/6):0); G.cam=Math.max(G.cam+speed*dt, Math.min(target,G.cam+600*dt)); if(G.mode==='chill') G.cam=Math.max(G.cam,target-C*2);
+  if(rowY(G.row)>H+10) return die('A gull grabbed you for being too slow!'); }
+function drawTurtle(g,x,y,face,hopK){ const s=1+Math.sin(hopK*Math.PI)*.18; g.save(); g.translate(x,y); g.rotate([0,Math.PI/2,Math.PI,-Math.PI/2][face]); g.scale(s,s);
+  g.fillStyle='#65a30d'; for(const [dx,dy] of [[-15,-12],[15,-12],[-15,12],[15,12]]){ g.beginPath(); g.ellipse(dx,dy,7,5,0,0,7); g.fill(); } g.beginPath(); g.ellipse(0,-22,8,9,0,0,7); g.fill();
+  g.fillStyle='#000'; g.beginPath(); g.arc(-3,-25,1.8,0,7); g.arc(3,-25,1.8,0,7); g.fill();
+  g.fillStyle='#166534'; g.beginPath(); g.ellipse(0,0,18,20,0,0,7); g.fill(); g.fillStyle='#22c55e'; g.beginPath(); g.ellipse(0,0,13,15,0,0,7); g.fill(); g.strokeStyle='#166534'; g.lineWidth=2; g.beginPath(); g.moveTo(-13,0); g.lineTo(13,0); g.moveTo(0,-15); g.lineTo(0,15); g.stroke(); g.restore(); }
+function draw(g){ g.fillStyle='#14532d'; g.fillRect(0,0,W,H); if(!G) return; g.save(); if(G.shake) g.translate(rand(-5,5)*G.shake*2,rand(-5,5)*G.shake*2);
+  const lo=Math.max(0,Math.floor((G.cam-160)/C)), hi=Math.min(G.rows.length-1,lo+VIS+3);
+  for(let i=hi;i>=lo;i--){ const R=G.rows[i], y=rowY(i)-C/2;
+    if(R.type==='grass'){ g.fillStyle=i%2?'#4ade80':'#46d07a'; g.fillRect(0,y,W,C); for(const c of R.bush){ g.fillStyle='#15803d'; g.beginPath(); g.arc(c*C+C/2,y+C/2,24,0,7); g.fill(); g.fillStyle='#22c55e'; g.beginPath(); g.arc(c*C+C/2-6,y+C/2-6,12,0,7); g.fill(); }
+      if(R.coin>=0){ g.fillStyle='#facc15'; g.beginPath(); g.ellipse(R.coin*C+C/2,y+C/2,10*Math.abs(Math.cos(G.t*3))+2,11,0,0,7); g.fill(); } }
+    else if(R.type==='road'){ g.fillStyle='#374151'; g.fillRect(0,y,W,C); g.fillStyle='rgba(255,255,255,.35)'; for(let x=0;x<W;x+=48) g.fillRect(x+8,y+C-3,24,3);
+      for(const it of R.items){ g.fillStyle='rgba(0,0,0,.25)'; rr(it.x+3,y+12,it.w,C-18,10); g.fill(); g.fillStyle=it.col; rr(it.x,y+8,it.w,C-18,10); g.fill(); g.fillStyle='#bae6fd'; const wx=R.dir>0?it.x+it.w-24:it.x+8; g.fillRect(wx,y+14,16,C-30); g.fillStyle='#fde047'; g.fillRect(R.dir>0?it.x+it.w-4:it.x,y+12,4,8); g.fillRect(R.dir>0?it.x+it.w-4:it.x,y+C-22,4,8); } }
+    else if(R.type==='river'){ g.fillStyle='#0ea5e9'; g.fillRect(0,y,W,C); g.strokeStyle='rgba(255,255,255,.25)'; g.lineWidth=2; for(let x=((G.t*R.sp*R.dir)%60+60)%60-60;x<W;x+=60){ g.beginPath(); g.moveTo(x,y+C/2); g.quadraticCurveTo(x+15,y+C/2-6,x+30,y+C/2); g.stroke(); }
+      for(const it of R.items){ if(it.pad){ g.fillStyle='#16a34a'; g.beginPath(); g.arc(it.x+it.w/2,y+C/2,it.w/2-2,.3,6.0); g.lineTo(it.x+it.w/2,y+C/2); g.fill(); } else { g.fillStyle='#78350f'; rr(it.x,y+10,it.w,C-20,14); g.fill(); g.fillStyle='#92400e'; rr(it.x+4,y+14,it.w-8,8,4); g.fill(); g.strokeStyle='#5c2a0b'; g.lineWidth=2; g.beginPath(); g.arc(it.x+10,y+C/2,6,0,7); g.stroke(); } } }
+    else if(R.type==='rail'){ g.fillStyle='#78716c'; g.fillRect(0,y,W,C); g.fillStyle='#57534e'; for(let x=0;x<W;x+=28) g.fillRect(x,y+8,10,C-16); g.fillStyle='#d6d3d1'; g.fillRect(0,y+18,W,4); g.fillRect(0,y+C-22,W,4);
+      g.fillStyle=R.warn&&Math.sin(G.t*20)>0?'#ef4444':'#450a0a'; g.beginPath(); g.arc(W-20,y+12,7,0,7); g.fill();
+      if(R.train){ const t=R.train; g.fillStyle='#b91c1c'; rr(t.x,y+6,t.w,C-12,10); g.fill(); g.fillStyle='#fde68a'; for(let k=40;k<t.w-30;k+=80) g.fillRect(t.x+k,y+16,40,C-32); } } }
+  if(!G.over||G.t%0.2<0.1){ let x=G.px, y=rowY(G.row); if(G.hop&&G.from){ const k=1-G.hop/.11; x=G.from.px+(G.px-G.from.px)*k; y=rowY(G.from.row)+(rowY(G.row)-rowY(G.from.row))*k; } drawTurtle(g,x,y,G.face,G.hop?1-G.hop/.11:0); }
+  for(const f of G.fx){ g.globalAlpha=1-f.t; T(f.txt,f.x,f.y-30-f.t*30,22,'#fde047','center',700); g.globalAlpha=1; }
+  g.restore();
+  g.fillStyle='rgba(2,6,23,.55)'; rr(12,12,200,52,14); g.fill(); T('🐢 '+(G.best-2),26,38,26,'#fff','left',700); T('🪙 '+G.coins,130,38,22,'#fde047','left',700);
+  if(G.t<4&&!G.over) T('Tap or ↑ to hop · swipe or ←→ to turn',W/2,H-40,20,'#fff','center',700);
+}
+let sw=null;
+AK.init({ id:'turtletrek', goals:[[40,'Hop 40 rows',50],[100,'Score 100',200],[200,'Score 200',600]],
+  title:'Turtle Trek', icon:'🐢', W, H, accent:'#22c55e', sub:'Hop across roads, rivers and rails. How far can you go?',
+  modes:[{k:'classic',n:'Classic',d:'Keep moving, a gull is watching'},{k:'chill',n:'Chill',d:'No rush, take your time'}],
+  how:'<b>Tap</b> (or ↑ / W) to hop forward. <b>Swipe</b> left, right or down (or use the arrow keys / A S D) to hop sideways or back. Dodge the cars, ride the <b>logs and lily pads</b> across rivers (the water is too fast to swim), and when a rail light <b>flashes red</b>, a train is coming! Bushes block your way. Grab 🪙 coins for bonus points. In Classic, don\'t dawdle, or a gull swoops in!',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; if(c==='ArrowUp'||c==='KeyW'||c==='Space') hop(1,0); else if(c==='ArrowDown'||c==='KeyS') hop(-1,0); else if(c==='ArrowLeft'||c==='KeyA') hop(0,-1); else if(c==='ArrowRight'||c==='KeyD') hop(0,1); },
+  onPointer:(type,pt)=>{ if(!G) return; if(type==='down') sw={x:pt.x,y:pt.y,t:performance.now()}; else if(type==='up'&&sw){ const dx=pt.x-sw.x, dy=pt.y-sw.y; sw=null; if(Math.hypot(dx,dy)<30) hop(1,0); else if(Math.abs(dx)>Math.abs(dy)) hop(0,dx>0?1:-1); else hop(dy<0?1:-1,0); } } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__TT={ get G(){ return G; }, hop, update, rowY, C };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
