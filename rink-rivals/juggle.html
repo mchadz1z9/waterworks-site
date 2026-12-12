@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Juggle Jam</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Juggle Jam: tap the balls to bop them back up. More balls join as you go. Don't let them hit the floor! */
+(function(){
+const W=640, H=820, FLOOR=H-40;
+const {rr,text,clamp,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const KINDS={ball:{r:40,g:900,bop:760,col:['#f43f5e','#fb923c','#38bdf8','#a3e635','#c084fc'],pts:10},heavy:{r:36,g:1350,bop:900,col:['#334155'],pts:20},balloon:{r:46,g:330,bop:420,col:['#f472b6','#fde047'],pts:15},star:{r:34,g:800,bop:780,col:['#facc15'],pts:50}};
+let G=null;
+function addBall(kind){ const k=KINDS[kind]; G.balls.push({kind,x:rand(90,W-90),y:-60,vx:rand(-80,80),vy:80,r:k.r,col:k.col[Math.floor(Math.random()*k.col.length)],rot:0,vr:0,hitT:9,id:G.nid++,life:kind==='star'?7:1e9}); G.warn=1.2; }
+function newGame(mode){ G={mode,balls:[],score:0,bops:0,combo:0,bestCombo:0,lives:mode==='hard'?1:3,t:0,next:6,over:false,fx:[],parts:[],nid:0,warn:0,shake:0,drops:0}; addBall('ball'); G.balls[0].y=200; G.balls[0].vy=0; }
+function spawnKind(){ const r=Math.random(), n=G.balls.length; if(r<.12&&G.t>25) return 'heavy'; if(r<.26&&G.t>12) return 'balloon'; return 'ball'; }
+function bop(b,pt){ const k=KINDS[b.kind]; const off=clamp((b.x-pt.x)/b.r,-1,1); b.vy=-k.bop; b.vx=off*320+b.vx*.3; b.vr=off*8; b.hitT=0;
+  G.combo++; G.bestCombo=Math.max(G.bestCombo,G.combo); G.bops++; const mult=Math.min(5,1+Math.floor(G.combo/10)); const pts=k.pts*mult; G.score+=pts;
+  G.fx.push({txt:'+'+pts+(mult>1?' ×'+mult:''),t:0,x:b.x,y:b.y-b.r-8,col:b.kind==='star'?'#fde047':'#fff'});
+  for(let i=0;i<6;i++) G.parts.push({x:pt.x,y:pt.y,vx:rand(-160,160),vy:rand(-200,40),t:0,c:b.col});
+  AK.tone(b.kind==='heavy'?220:b.kind==='balloon'?660:440+Math.min(G.combo,20)*15,.07,b.kind==='heavy'?'square':'triangle',.07);
+  if(b.kind==='star'){ b.dead=true; AK.sfx('coin'); } }
+function drop(b){ b.dead=true; G.combo=0; G.drops++; G.shake=.3; AK.sfx('hit');
+  for(let i=0;i<10;i++) G.parts.push({x:b.x,y:FLOOR,vx:rand(-220,220),vy:rand(-260,-60),t:0,c:b.col});
+  if(G.mode==='zen'){ G.fx.push({txt:'Oops!',t:0,x:b.x,y:FLOOR-60,col:'#fca5a5'}); setTimeout(()=>{ if(G&&!G.over) addBall(b.kind); },600); return; }
+  G.lives--; G.fx.push({txt:G.lives>0?'-1 ❤️':'',t:0,x:b.x,y:FLOOR-60,col:'#fca5a5'});
+  if(G.lives<=0) end(); else setTimeout(()=>{ if(G&&!G.over&&G.balls.filter(x=>!x.dead&&x.kind!=='star').length===0) addBall('ball'); },400); }
+function end(){ if(G.over) return; G.over=true; AK.sfx('lose'); const sc=G.score;
+  setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Dropped it!',win:false,stats:[['Bops',G.bops],['Best combo',G.bestCombo],['Time',Math.floor(G.t)+' s']]}),800); }
+function update(dt){ if(!G) return; G.shake=Math.max(0,G.shake-dt); G.warn=Math.max(0,G.warn-dt);
+  for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1); for(const p of G.parts){ p.t+=dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=900*dt; } G.parts=G.parts.filter(p=>p.t<.7);
+  if(G.over) return; G.t+=dt;
+  const live=G.balls.filter(b=>!b.dead&&b.kind!=='star').length, cap=G.mode==='zen'?5:7;
+  G.next-=dt; if(G.next<=0&&live<cap){ addBall(spawnKind()); G.next=Math.max(6,14-G.t*.05); }
+  if(Math.random()<dt/14&&G.t>8&&!G.balls.some(b=>b.kind==='star'&&!b.dead)) addBall('star');
+  const sp=G.mode==='hard'?1.15:1;
+  for(const b of G.balls){ if(b.dead) continue; const k=KINDS[b.kind]; b.hitT+=dt; b.life-=dt;
+    b.vy+=k.g*sp*dt; if(b.kind==='balloon') b.vy=Math.min(b.vy,260); b.x+=b.vx*dt; b.y+=b.vy*dt*sp; b.vx*=Math.pow(.7,dt); b.rot+=b.vr*dt; b.vr*=Math.pow(.5,dt);
+    if(b.x<b.r){ b.x=b.r; b.vx=Math.abs(b.vx)*.8; } if(b.x>W-b.r){ b.x=W-b.r; b.vx=-Math.abs(b.vx)*.8; }
+    if(b.y<b.r+60&&b.vy<0){ b.vy*=.5; }
+    if(b.kind==='star'&&b.life<=0){ b.dead=true; continue; }
+    if(b.y>FLOOR-b.r){ if(b.kind==='star'){ b.dead=true; continue; } drop(b); } }
+  // ball-ball bumps
+  const L=G.balls.filter(b=>!b.dead); for(let i=0;i<L.length;i++) for(let j=i+1;j<L.length;j++){ const a=L[i], c=L[j]; const dx=c.x-a.x, dy=c.y-a.y, d=Math.hypot(dx,dy), m=a.r+c.r; if(d<m&&d>.1){ const nx=dx/d, ny=dy/d, o=(m-d)/2; a.x-=nx*o; a.y-=ny*o; c.x+=nx*o; c.y+=ny*o; const rv=(c.vx-a.vx)*nx+(c.vy-a.vy)*ny; if(rv<0){ a.vx+=rv*nx*.9; a.vy+=rv*ny*.9; c.vx-=rv*nx*.9; c.vy-=rv*ny*.9; } } }
+  G.balls=G.balls.filter(b=>!b.dead); }
+function drawBall(g,b){ g.save(); g.translate(b.x,b.y); const sq=b.hitT<.12?1-(.12-b.hitT)*1.5:1; g.scale(1/sq,sq);
+  if(b.kind==='balloon'){ g.strokeStyle='rgba(255,255,255,.5)'; g.lineWidth=2; g.beginPath(); g.moveTo(0,b.r); g.quadraticCurveTo(8,b.r+20,0,b.r+36); g.stroke(); g.fillStyle=b.col; g.beginPath(); g.ellipse(0,0,b.r*.9,b.r,0,0,7); g.fill(); g.beginPath(); g.moveTo(-6,b.r-2); g.lineTo(6,b.r-2); g.lineTo(0,b.r+7); g.fill(); }
+  else if(b.kind==='star'){ g.rotate(b.rot+G.t*2); g.shadowColor='#fde047'; g.shadowBlur=20; g.fillStyle=b.col; g.beginPath(); for(let i=0;i<10;i++){ const a=i*Math.PI/5-Math.PI/2, r=i%2?b.r*.45:b.r; g.lineTo(Math.cos(a)*r,Math.sin(a)*r); } g.closePath(); g.fill(); g.shadowBlur=0; if(b.life<2&&Math.sin(G.t*20)>0) g.globalAlpha=.4; }
+  else { g.rotate(b.rot); const gr=g.createRadialGradient(-b.r*.35,-b.r*.35,b.r*.1,0,0,b.r); gr.addColorStop(0,'#fff'); gr.addColorStop(.25,b.col); gr.addColorStop(1,b.kind==='heavy'?'#0f172a':'rgba(0,0,0,.35)'); g.fillStyle=b.col; g.beginPath(); g.arc(0,0,b.r,0,7); g.fill(); g.fillStyle=gr; g.fill();
+    if(b.kind==='heavy'){ g.fillStyle='#0f172a'; for(const [x,y] of [[-8,-12],[6,-14],[-2,-2]]){ g.beginPath(); g.arc(x,y,4,0,7); g.fill(); } } else { g.strokeStyle='rgba(255,255,255,.5)'; g.lineWidth=3; g.beginPath(); g.arc(0,0,b.r*.7,-.3,1.2); g.stroke(); } }
+  g.restore(); }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#312e81'); bg.addColorStop(1,'#7c3aed'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  g.save(); if(G.shake) g.translate((Math.random()-.5)*12,(Math.random()-.5)*8);
+  g.fillStyle='rgba(255,255,255,.06)'; for(let i=0;i<8;i++){ g.beginPath(); g.arc((i*97+G.t*10)%W,120+(i*131)%500,30+i*6,0,7); g.fill(); }
+  g.fillStyle='#4c1d95'; g.fillRect(0,FLOOR,W,H-FLOOR); g.fillStyle='#a78bfa'; g.fillRect(0,FLOOR,W,5);
+  for(const b of G.balls){ const s=clamp(1-(FLOOR-b.y)/600,.2,1); g.fillStyle='rgba(0,0,0,'+(.25*s)+')'; g.beginPath(); g.ellipse(b.x,FLOOR+8,b.r*s,8*s,0,0,7); g.fill(); }
+  for(const b of G.balls){ if(b.y<-b.r){ g.fillStyle=b.col; g.beginPath(); g.moveTo(b.x,70); g.lineTo(b.x-12,92); g.lineTo(b.x+12,92); g.fill(); } else drawBall(g,b); }
+  for(const p of G.parts){ g.globalAlpha=1-p.t/.7; g.fillStyle=p.c; g.fillRect(p.x-4,p.y-4,8,8); } g.globalAlpha=1;
+  g.restore();
+  T(G.score.toLocaleString(),W/2,40,40,'#fff','center',700);
+  if(G.mode!=='zen') T('❤️'.repeat(Math.max(0,G.lives)),24,40,26,'#fff','left',700);
+  if(G.combo>=3) T('Combo '+G.combo+(G.combo>=10?'  ×'+Math.min(5,1+Math.floor(G.combo/10)):''),W-24,40,22,'#fde047','right',700);
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t); T(f.txt,f.x,f.y-f.t*40,24,f.col,'center',700); g.globalAlpha=1; }
+  if(G.t<3.5){ g.globalAlpha=Math.min(1,(3.5-G.t)); T('Tap the ball to bop it up!',W/2,H/2+120,26,'#ede9fe','center',700); g.globalAlpha=1; }
+}
+AK.init({ id:'juggle', goals:[[1000,'Score 1,000',50],[4000,'Score 4,000',200],[10000,'Score 10,000',600]],
+  title:'Juggle Jam', icon:'🤹', W, H, accent:'#a78bfa', sub:'Tap to bop. Keep every ball in the air!',
+  modes:[{k:'classic',n:'Classic',d:'3 lives'},{k:'hard',n:'Hard',d:'Faster, one drop and you\'re out'},{k:'zen',n:'Zen',d:'No lives, just juggle'}],
+  how:'<b>Tap a ball</b> to bop it upward. Tap its side to send it the other way. New balls drop in from the top (watch for the arrow). <b>Heavy balls</b> fall fast, <b>balloons</b> drift slowly, and a <b>gold star</b> is worth 50: grab it before it fades! Every 10 bops in a row raises your multiplier (up to ×5). Dropping a ball costs a life.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return; let best=null, bd=1e9;
+    for(const b of G.balls){ if(b.dead) continue; const d=Math.hypot(b.x-pt.x,b.y-pt.y); if(d<b.r+26&&d<bd){ bd=d; best=b; } }
+    if(best) bop(best,pt); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__JJ={ get G(){ return G; }, bop, addBall };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
