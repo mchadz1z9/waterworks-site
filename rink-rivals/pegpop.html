@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Peg Pop</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Peg Pop: aim from the top and drop a ball into a field of pegs. Clear every orange peg before you run out of balls.
+   Pegs you touch light up and pop when the ball leaves. Catch the ball in the moving bucket for a free one. */
+(function(){
+const W=640, H=820, BR=9, PR=11, GRAV=640, LX=W/2, LY=86, FLOOR=H-30;
+const {rr,text,clamp,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+let G=null, aim={x:W/2,y:400};
+const LAYOUTS=[
+  ()=>{ const P=[]; for(let r=0;r<7;r++) for(let c=0;c<(r%2?10:11);c++) P.push([60+c*52+(r%2?26:0),220+r*62]); return P; },
+  ()=>{ const P=[]; for(let ring=0;ring<3;ring++){ const n=14+ring*6, R=90+ring*70; for(let k=0;k<n;k++){ const a=k/n*Math.PI*2; P.push([W/2+Math.cos(a)*R,470+Math.sin(a)*R*.9]); } } P.push([W/2,470]); return P; },
+  ()=>{ const P=[]; for(let arc=0;arc<5;arc++) for(let k=0;k<13;k++){ const x=50+k*45; P.push([x,230+arc*80+Math.sin(k/12*Math.PI)*-50]); } return P; },
+  ()=>{ const P=[]; for(let s=0;s<2;s++) for(let k=0;k<34;k++){ const a=k*.42+s*Math.PI, R=30+k*7.2; P.push([W/2+Math.cos(a)*R,480+Math.sin(a)*R*.85]); } return P; },
+  ()=>{ const P=[]; for(let r=0;r<8;r++){ const n=3+r; for(let c=0;c<n;c++) P.push([W/2+(c-(n-1)/2)*50,210+r*58]); } for(let k=0;k<8;k++){ P.push([50,250+k*55]); P.push([W-50,250+k*55]); } return P; },
+  ()=>{ const P=[]; for(let r=0;r<6;r++) for(let c=0;c<9;c++){ const x=70+c*62, y=220+r*72+Math.sin(c*.9+r)*18; P.push([x,y]); } for(let k=0;k<10;k++){ const a=k/10*Math.PI*2; P.push([W/2+Math.cos(a)*40,470+Math.sin(a)*40]); } return P; },
+];
+function makeLevel(){ const L=LAYOUTS[(G.order[(G.level-1)%LAYOUTS.length])]; const pts=L().filter(([x,y])=>x>PR+6&&x<W-PR-6&&y>180&&y<FLOOR-90);
+  const pegs=pts.map(([x,y])=>({x,y,kind:'blue',hit:false,pop:0}));
+  const idx=[...pegs.keys()].sort(()=>Math.random()-.5); const nO=Math.min(pegs.length-3,10+G.level*2); for(let i=0;i<nO;i++) pegs[idx[i]].kind='orange'; pegs[idx[nO]].kind='green'; pegs[idx[nO+1]].kind='purple';
+  G.pegs=pegs; G.balls=G.mode==='easy'?15:12; G.ball=null; G.bucket={x:W/2,dir:1,w:110}; G.longAim=0; G.cleared=false; G.endT=0; G.shotPts=0; }
+function newGame(mode){ const order=[...LAYOUTS.keys()].sort(()=>Math.random()-.5); G={mode,level:1,lv:mode==='easy'?4:5,score:0,order,t:0,over:false,fx:[],parts:[]}; makeLevel(); }
+const orangeLeft=()=>G.pegs.filter(p=>p.kind==='orange'&&!p.gone).length;
+function mult(){ const tot=G.pegs.filter(p=>p.kind==='orange').length, left=orangeLeft(); const k=1-left/Math.max(1,tot); return k<.4?1:k<.65?2:k<.85?3:5; }
+function shoot(){ if(!G||G.over||G.ball||G.cleared||G.balls<=0) return; const a=Math.atan2(aim.y-LY,aim.x-LX); const ang=clamp(a,.12,Math.PI-.12); const sp=640;
+  G.ball={x:LX+Math.cos(ang)*30,y:LY+Math.sin(ang)*30,vx:Math.cos(ang)*sp,vy:Math.sin(ang)*sp,stuck:0,lastX:0,lastY:0,hits:0}; G.balls--; G.shotPts=0; G.longAim=Math.max(0,G.longAim-1); AK.sfx('swish'); }
+function hitPeg(p){ if(p.hit) return; p.hit=true; G.ball.hits++; const m=mult(); let pts=p.kind==='orange'?100*m:p.kind==='purple'?500*m:p.kind==='green'?50:10*m; G.score+=pts; G.shotPts+=pts;
+  AK.tone(400+Math.min(G.ball.hits,24)*30,.07,'triangle',.06);
+  if(p.kind==='green'){ G.longAim=3; G.fx.push({txt:'Long aim ×3!',t:0,x:p.x,y:p.y-24,col:'#86efac'}); }
+  if(p.kind==='purple') G.fx.push({txt:'+'+pts+'!',t:0,x:p.x,y:p.y-24,col:'#d8b4fe'}); }
+function popHit(){ for(const p of G.pegs) if(p.hit&&!p.gone){ p.gone=true; p.pop=0; for(let k=0;k<4;k++) G.parts.push({x:p.x,y:p.y,vx:rand(-120,120),vy:rand(-160,0),t:0,c:pegCol(p)}); } }
+function pegCol(p){ return p.kind==='orange'?'#f97316':p.kind==='green'?'#22c55e':p.kind==='purple'?'#a855f7':'#3b82f6'; }
+function ballDone(caught){ const b=G.ball; G.ball=null; popHit(); if(G.shotPts>0) G.fx.push({txt:'+'+G.shotPts.toLocaleString(),t:0,x:W/2,y:150,col:'#fde047'});
+  if(caught){ G.balls++; G.fx.push({txt:'Free ball!',t:0,x:G.bucket.x,y:FLOOR-50,col:'#86efac'}); AK.sfx('coin'); }
+  if(orangeLeft()===0){ G.cleared=true; G.endT=0; const bonus=G.balls*500; G.score+=bonus; G.lastBonus=bonus; AK.sfx('win'); return; }
+  if(G.balls<=0){ G.over=true; AK.sfx('lose'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Out of balls!',win:false,stats:[['Boards cleared',G.level-1],['Orange left',orangeLeft()]]}),700); } }
+function next(){ if(G.level>=G.lv){ G.over=true; const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Every board cleared!',win:true,stats:[['Boards cleared',G.lv]]}),200); return; } G.level++; makeLevel(); }
+function step(dt){ const b=G.ball; if(!b) return; b.vy+=GRAV*dt; b.x+=b.vx*dt; b.y+=b.vy*dt;
+  if(b.x<BR){ b.x=BR; b.vx=Math.abs(b.vx)*.85; } if(b.x>W-BR){ b.x=W-BR; b.vx=-Math.abs(b.vx)*.85; }
+  for(const p of G.pegs){ if(p.gone) continue; const dx=b.x-p.x, dy=b.y-p.y, d=Math.hypot(dx,dy), m=BR+PR; if(d<m&&d>.01){ const nx=dx/d, ny=dy/d; b.x=p.x+nx*m; b.y=p.y+ny*m; const vn=b.vx*nx+b.vy*ny; if(vn<0){ b.vx-=1.75*vn*nx; b.vy-=1.75*vn*ny; } hitPeg(p); } }
+  const bk=G.bucket; if(b.y>FLOOR-24&&b.y<FLOOR&&Math.abs(b.x-bk.x)<bk.w/2-6&&b.vy>0){ ballDone(true); return; }
+  if(b.y>H+20){ ballDone(false); } }
+function update(dt){ if(!G) return; G.t+=dt; G.endT+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1.2); for(const p of G.parts){ p.t+=dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=500*dt; } G.parts=G.parts.filter(p=>p.t<.6);
+  const bk=G.bucket; bk.x+=bk.dir*150*dt; if(bk.x>W-bk.w/2-10){ bk.x=W-bk.w/2-10; bk.dir=-1; } if(bk.x<bk.w/2+10){ bk.x=bk.w/2+10; bk.dir=1; }
+  if(G.ball){ for(let k=0;k<4;k++){ if(!G.ball) break; step(dt/4); }
+    const b=G.ball; if(b){ if(Math.hypot(b.x-b.lastX,b.y-b.lastY)<2){ b.stuck+=dt; if(b.stuck>1.2){ popHit(); b.stuck=0; } } else { b.stuck=0; b.lastX=b.x; b.lastY=b.y; } } } }
+function aimPath(){ const a=clamp(Math.atan2(aim.y-LY,aim.x-LX),.12,Math.PI-.12); let x=LX+Math.cos(a)*30,y=LY+Math.sin(a)*30,vx=Math.cos(a)*640,vy=Math.sin(a)*640; const pts=[]; const steps=G.longAim>0||G.mode==='easy'?70:26; const dt=1/90; let bounced=G.longAim>0?9:0;
+  for(let k=0;k<steps*3;k++){ vy+=GRAV*dt; x+=vx*dt; y+=vy*dt; if(x<BR||x>W-BR){ vx=-vx; } let hit=null; for(const p of G.pegs){ if(!p.gone&&Math.hypot(x-p.x,y-p.y)<BR+PR){ hit=p; break; } }
+    if(hit){ if(!bounced) { pts.push([x,y]); break; } bounced--; const dx=x-hit.x, dy=y-hit.y, d=Math.hypot(dx,dy), nx=dx/d, ny=dy/d; x=hit.x+nx*(BR+PR); y=hit.y+ny*(BR+PR); const vn=vx*nx+vy*ny; vx-=1.75*vn*nx; vy-=1.75*vn*ny; }
+    if(k%3===0) pts.push([x,y]); if(y>H) break; }
+  return pts; }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#1e1b4b'); bg.addColorStop(1,'#0c4a6e'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  T('Board '+G.level+' / '+G.lv,24,30,22,'#e0e7ff','left',700); T(G.score.toLocaleString(),W/2,30,28,'#fde047','center',700); T('🟠 '+orangeLeft(),W-24,30,22,'#fdba74','right',700);
+  T('Balls '+G.balls,24,64,20,'#c7d2fe','left',600); const m=mult(); T('×'+m,W-24,64,22,m>1?'#f472b6':'#94a3b8','right',700);
+  for(let i=0;i<Math.min(G.balls,14);i++){ g.fillStyle='#e2e8f0'; g.beginPath(); g.arc(110+i*16,64,5,0,7); g.fill(); }
+  // launcher
+  const a=clamp(Math.atan2(aim.y-LY,aim.x-LX),.12,Math.PI-.12); g.save(); g.translate(LX,LY); g.rotate(a); g.fillStyle='#64748b'; rr(0,-10,40,20,8); g.fill(); g.restore(); g.fillStyle='#94a3b8'; g.beginPath(); g.arc(LX,LY,20,0,7); g.fill();
+  if(!G.ball&&!G.cleared&&!G.over){ g.fillStyle='rgba(255,255,255,.7)'; for(const [x,y] of aimPath()){ g.beginPath(); g.arc(x,y,3,0,7); g.fill(); } g.fillStyle='#f8fafc'; g.beginPath(); g.arc(LX+Math.cos(a)*30,LY+Math.sin(a)*30,BR,0,7); g.fill(); }
+  for(const p of G.pegs){ if(p.gone) continue; const col=pegCol(p); g.save(); if(p.hit){ g.shadowColor=col; g.shadowBlur=18; } g.fillStyle=p.hit?'#fff':col; g.beginPath(); g.arc(p.x,p.y,PR,0,7); g.fill(); g.restore();
+    if(p.hit){ g.fillStyle=col; g.beginPath(); g.arc(p.x,p.y,PR-4,0,7); g.fill(); } else { g.fillStyle='rgba(255,255,255,.35)'; g.beginPath(); g.arc(p.x-3,p.y-3,4,0,7); g.fill(); } }
+  for(const p of G.parts){ g.globalAlpha=1-p.t/.6; g.fillStyle=p.c; g.beginPath(); g.arc(p.x,p.y,4,0,7); g.fill(); } g.globalAlpha=1;
+  const bk=G.bucket; g.fillStyle='#0ea5e9'; rr(bk.x-bk.w/2,FLOOR-20,bk.w,28,8); g.fill(); g.fillStyle='#38bdf8'; g.fillRect(bk.x-bk.w/2,FLOOR-20,bk.w,6); T('FREE BALL',bk.x,FLOOR-1,13,'#e0f2fe','center',700);
+  if(G.ball){ const b=G.ball; g.fillStyle='#f8fafc'; g.beginPath(); g.arc(b.x,b.y,BR,0,7); g.fill(); g.fillStyle='rgba(148,163,184,.8)'; g.beginPath(); g.arc(b.x+2,b.y+2,BR*.5,0,7); g.fill(); }
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.2); T(f.txt,f.x,f.y-f.t*30,26,f.col,'center',700); g.globalAlpha=1; }
+  if(G.cleared){ g.globalAlpha=Math.min(1,G.endT*3); g.fillStyle='rgba(15,23,42,.8)'; g.fillRect(0,H/2-100,W,210); T('Board cleared!',W/2,H/2-52,42,'#fde047','center',700); T('Spare balls +'+G.lastBonus.toLocaleString(),W/2,H/2-6,22,'#e2e8f0','center',600);
+    rr(W/2-130,H/2+30,260,60,16); g.fillStyle='#facc15'; g.fill(); T(G.level>=G.lv?'Finish':'Next board →',W/2,H/2+60,24,'#1e1b4b','center',700); g.globalAlpha=1; }
+}
+AK.init({ id:'pegpop', goals:[[8000,'Score 8,000',50],[25000,'Score 25,000',200],[50000,'Score 50,000',600]],
+  title:'Peg Pop', icon:'🟠', W, H, accent:'#f97316', sub:'Aim, drop, bounce. Pop every orange peg!',
+  modes:[{k:'classic',n:'Classic',d:'5 boards, 12 balls each'},{k:'easy',n:'Easy',d:'4 boards, 15 balls, long aim guide'}],
+  how:'Move your finger or mouse to <b>aim</b>, then tap (or press <b>Space</b>) to shoot. Pegs light up when hit and pop when the ball leaves. Clear every <b>🟠 orange</b> peg to win the board. The more oranges you clear, the bigger your multiplier. <b>Green</b> gives a long aim guide for 3 shots, <b>purple</b> is worth big points, and the moving <b>bucket</b> catches a free ball. Spare balls are bonus points.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>{ newGame(m); aim={x:W/2,y:400}; }, onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; if(c==='Space'||c==='Enter'){ if(G.cleared&&G.endT>.3) next(); else shoot(); }
+    if(c==='ArrowLeft'||c==='ArrowRight'){ const a=Math.atan2(aim.y-LY,aim.x-LX)+(c==='ArrowLeft'?.05:-.05); aim={x:LX+Math.cos(a)*300,y:LY+Math.sin(a)*300}; } },
+  onPointer:(type,pt)=>{ if(!G||G.over) return;
+    if(G.cleared){ if(type==='down'&&G.endT>.3&&Math.abs(pt.x-W/2)<=130&&pt.y>=H/2+30&&pt.y<=H/2+90) next(); return; }
+    if(pt.y>LY+10) aim={x:pt.x,y:pt.y}; if(type==='up'&&pt.y>LY+10) shoot(); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__PP={ get G(){ return G; }, shoot, setAim:(x,y)=>{ aim={x,y}; }, next, orangeLeft };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
