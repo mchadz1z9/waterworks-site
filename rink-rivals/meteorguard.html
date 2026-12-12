@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Meteor Guard</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Meteor Guard: tap the sky to launch a burst. Bursts pop any meteor they touch. Keep the little domed towns safe! */
+(function(){
+const W=640, H=820, GY=760, SHOT=900;
+const {rr,text,clamp,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+let G=null;
+const TOWERS=[{x:56},{x:W/2},{x:W-56}];
+const DOMES=[110,190,270,370,450,530];
+function newGame(mode){ G={mode,wave:0,score:0,over:false,t:0,meteors:[],shots:[],booms:[],fx:[],domes:DOMES.map(x=>({x,alive:true})),towers:TOWERS.map(t=>({x:t.x,ammo:0,alive:true})),spawn:[],pause:0,next:5000,lost:0,popped:0};
+  startWave(); }
+function startWave(){ G.wave++; const w=G.wave; G.towers.forEach(t=>{ t.alive=true; t.ammo=G.mode==='hard'?7:10; }); const n=8+w*3; const sp=(G.mode==='hard'?60:42)+w*7; G.spawn=[];
+  for(let i=0;i<n;i++){ const kind=w>=3&&Math.random()<.18?'split':w>=5&&Math.random()<.12?'comet':'rock'; G.spawn.push({at:i*Math.max(.35,1.6-w*.1)+rand(0,.5),kind,sp:kind==='comet'?sp*1.9:sp*rand(.85,1.15)}); }
+  G.st=0; G.banner=2; }
+function targets(){ const L=[]; G.domes.forEach(d=>{ if(d.alive) L.push({x:d.x,y:GY-14,d}); }); G.towers.forEach(t=>{ if(t.alive) L.push({x:t.x,y:GY-24,t}); }); if(!L.length) L.push({x:W/2,y:GY}); return L; }
+function addMeteor(x,y,kind,sp){ const tg=targets(); const t=tg[Math.floor(Math.random()*tg.length)]; const tx=t.x+rand(-10,10), ty=t.y; const d=Math.hypot(tx-x,ty-y); G.meteors.push({x,y,sx:x,sy:y,vx:(tx-x)/d*sp,vy:(ty-y)/d*sp,kind,split:kind==='split'?rand(250,450):0,r:kind==='comet'?7:9}); }
+function fire(px,py){ if(!G||G.over||G.banner>1.2) return; py=Math.min(py,GY-60);
+  let best=null, bd=1e9; for(const t of G.towers){ if(!t.alive||t.ammo<=0) continue; const d=Math.abs(t.x-px); if(d<bd){ bd=d; best=t; } }
+  if(!best){ AK.sfx('hit'); return; } best.ammo--; const sy=GY-30; const d=Math.hypot(px-best.x,py-sy); G.shots.push({x:best.x,y:sy,sx:best.x,sy,tx:px,ty:py,vx:(px-best.x)/d*SHOT,vy:(py-sy)/d*SHOT,left:d/SHOT}); AK.tone(720,.04,'square',.03); }
+function boom(x,y,R,chain){ G.booms.push({x,y,t:0,R:R||52,chain}); AK.noise(.12,.04); }
+function hitGround(m){ G.booms.push({x:m.x,y:GY-6,t:0,R:30,bad:true}); for(const d of G.domes) if(d.alive&&Math.abs(d.x-m.x)<34){ d.alive=false; G.lost++; AK.sfx('lose'); G.shake=.4; } for(const t of G.towers) if(t.alive&&Math.abs(t.x-m.x)<30){ t.alive=false; t.ammo=0; AK.sfx('hit'); G.shake=.3; }
+  if(!G.domes.some(d=>d.alive)) end(); }
+function end(){ if(G.over) return; G.over=true; const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'The towns need a nap…',stats:[['Waves',G.wave],['Meteors popped',G.popped]]}),1200); }
+function update(dt){ if(!G) return; G.t+=dt; G.shake=Math.max(0,(G.shake||0)-dt); if(G.banner>0) G.banner-=dt;
+  for(const f of G.fx){ f.t+=dt; } G.fx=G.fx.filter(f=>f.t<1.2);
+  if(G.over){ for(const b of G.booms) b.t+=dt; G.booms=G.booms.filter(b=>b.t<.9); return; }
+  if(G.spawn.length&&G.banner<=1.2){ G.st+=dt; while(G.spawn.length&&G.spawn[0].at<=G.st){ const s=G.spawn.shift(); addMeteor(rand(20,W-20),-10,s.kind,s.sp); } G.spawn.sort((a,b)=>a.at-b.at); }
+  for(const s of G.shots){ s.x+=s.vx*dt; s.y+=s.vy*dt; s.left-=dt; if(s.left<=0){ s.done=true; boom(s.tx,s.ty); } } G.shots=G.shots.filter(s=>!s.done);
+  for(const b of G.booms){ b.t+=dt; } G.booms=G.booms.filter(b=>b.t<.9);
+  const rad=b=>b.t<.45?b.R*(b.t/.45):b.R*Math.max(0,1-(b.t-.45)/.45);
+  for(const m of G.meteors){ m.x+=m.vx*dt; m.y+=m.vy*dt;
+    if(m.kind==='split'&&m.y>m.split){ m.dead=true; for(let k=0;k<3;k++) addMeteor(m.x,m.y,'rock',Math.hypot(m.vx,m.vy)*1.05); continue; }
+    for(const b of G.booms){ if(b.bad) continue; if(Math.hypot(m.x-b.x,m.y-b.y)<rad(b)+m.r){ m.dead=true; const pts=m.kind==='comet'?75:m.kind==='split'?50:25; G.score+=pts; G.popped++; G.fx.push({x:m.x,y:m.y,t:0,txt:'+'+pts}); boom(m.x,m.y,30,true); break; } }
+    if(!m.dead&&m.y>=GY-8){ m.dead=true; hitGround(m); } }
+  G.meteors=G.meteors.filter(m=>!m.dead);
+  if(G.score>=G.next){ G.next+=5000; const d=G.domes.find(d=>!d.alive); if(d){ d.alive=true; G.fx.push({x:d.x,y:GY-50,t:0,txt:'Town rebuilt!'}); AK.sfx('win'); } }
+  if(!G.over&&!G.spawn.length&&!G.meteors.length&&!G.shots.length&&G.booms.length===0){ G.pause+=dt; if(G.pause>.6){ G.pause=0; const ammo=G.towers.reduce((a,t)=>a+t.ammo,0), domes=G.domes.filter(d=>d.alive).length; const bonus=ammo*5+domes*100; G.score+=bonus; G.waveBonus={ammo,domes,bonus,t:0}; AK.sfx('coin'); startWave(); } } }
+function draw(g){ const sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#020617'); sky.addColorStop(1,'#312e81'); g.fillStyle=sky; g.fillRect(0,0,W,H);
+  g.fillStyle='rgba(255,255,255,.8)'; for(let i=0;i<70;i++){ const x=(i*137)%W, y=(i*251)%(GY-100); g.fillRect(x,y,i%7?1.5:2.5,i%7?1.5:2.5); }
+  if(!G) return; g.save(); if(G.shake) g.translate(rand(-6,6)*G.shake,rand(-6,6)*G.shake);
+  g.fillStyle='#4c1d95'; g.beginPath(); g.moveTo(0,GY); for(let x=0;x<=W;x+=20) g.lineTo(x,GY-6-4*Math.sin(x/40)); g.lineTo(W,H); g.lineTo(0,H); g.fill(); g.fillStyle='#6d28d9'; g.fillRect(0,GY+4,W,6);
+  for(const d of G.domes){ if(d.alive){ g.fillStyle='#a5f3fc'; g.globalAlpha=.55; g.beginPath(); g.arc(d.x,GY,28,Math.PI,0); g.fill(); g.globalAlpha=1; g.fillStyle='#f472b6'; g.fillRect(d.x-14,GY-16,10,16); g.fillStyle='#facc15'; g.fillRect(d.x+2,GY-22,12,22); g.fillStyle='#fff'; g.fillRect(d.x-12,GY-12,3,3); g.fillRect(d.x+5,GY-17,3,3); g.strokeStyle='#e0f2fe'; g.lineWidth=2; g.beginPath(); g.arc(d.x,GY,28,Math.PI,0); g.stroke(); }
+    else { g.fillStyle='#57534e'; g.beginPath(); g.ellipse(d.x,GY,22,6,0,0,7); g.fill(); } }
+  for(const t of G.towers){ g.fillStyle=t.alive?'#0ea5e9':'#57534e'; g.beginPath(); g.moveTo(t.x-26,GY); g.lineTo(t.x-12,GY-34); g.lineTo(t.x+12,GY-34); g.lineTo(t.x+26,GY); g.fill(); if(t.alive){ T(String(t.ammo),t.x,GY+30,18,t.ammo?'#fde047':'#f87171','center',700); } }
+  for(const m of G.meteors){ const sp=Math.hypot(m.vx,m.vy); const tx=m.x-m.vx/sp*60, ty=m.y-m.vy/sp*60; const gr=g.createLinearGradient(tx,ty,m.x,m.y); gr.addColorStop(0,'rgba(251,146,60,0)'); gr.addColorStop(1,m.kind==='comet'?'rgba(125,211,252,.9)':'rgba(251,146,60,.9)'); g.strokeStyle=gr; g.lineWidth=m.r; g.lineCap='round'; g.beginPath(); g.moveTo(tx,ty); g.lineTo(m.x,m.y); g.stroke();
+    g.fillStyle=m.kind==='comet'?'#e0f2fe':m.kind==='split'?'#f472b6':'#a8a29e'; g.beginPath(); g.arc(m.x,m.y,m.r,0,7); g.fill(); }
+  for(const s of G.shots){ g.strokeStyle='rgba(253,224,71,.5)'; g.lineWidth=2; g.beginPath(); g.moveTo(s.sx,s.sy); g.lineTo(s.x,s.y); g.stroke(); g.fillStyle='#fde047'; g.beginPath(); g.arc(s.x,s.y,4,0,7); g.fill(); g.strokeStyle='rgba(253,224,71,.6)'; g.beginPath(); g.moveTo(s.tx-6,s.ty-6); g.lineTo(s.tx+6,s.ty+6); g.moveTo(s.tx+6,s.ty-6); g.lineTo(s.tx-6,s.ty+6); g.stroke(); }
+  for(const b of G.booms){ const r=b.t<.45?b.R*(b.t/.45):b.R*Math.max(0,1-(b.t-.45)/.45); const gr=g.createRadialGradient(b.x,b.y,0,b.x,b.y,Math.max(1,r)); gr.addColorStop(0,'#fff'); gr.addColorStop(.5,b.bad?'#f97316':'#fde047'); gr.addColorStop(1,b.bad?'rgba(239,68,68,.2)':'rgba(236,72,153,.25)'); g.fillStyle=gr; g.beginPath(); g.arc(b.x,b.y,Math.max(1,r),0,7); g.fill(); }
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.2); T(f.txt,f.x,f.y-f.t*40,18,'#fde047','center',700); g.globalAlpha=1; }
+  g.restore();
+  T('⭐ '+G.score.toLocaleString(),20,34,24,'#fde047','left',700); T('Wave '+G.wave,W-20,34,22,'#e0e7ff','right',700);
+  if(G.banner>0){ g.globalAlpha=Math.min(1,G.banner); T('Wave '+G.wave,W/2,H/2-40,48,'#fff','center',700); if(G.waveBonus&&G.wave>1) T('Bonus +'+G.waveBonus.bonus+' ('+G.waveBonus.domes+' towns, '+G.waveBonus.ammo+' bursts left)',W/2,H/2+10,18,'#fde047','center',700); if(G.wave===1) T('Tap the sky to pop meteors!',W/2,H/2+10,22,'#c7d2fe','center',700); g.globalAlpha=1; }
+}
+AK.init({ id:'meteorguard', goals:[[3000,'Score 3,000',50],[10000,'Score 10,000',200],[25000,'Score 25,000',600]],
+  title:'Meteor Guard', icon:'☄️', W, H, accent:'#f472b6', sub:'Tap to launch bursts. Keep the towns safe!',
+  modes:[{k:'classic',n:'Classic',d:'Waves get faster'},{k:'hard',n:'Hard',d:'Fast meteors, only 7 bursts per launcher'}],
+  how:'Meteors are falling toward the little domed towns! <b>Tap</b> anywhere in the sky and the closest launcher fires a burst there. Any meteor that touches a burst pops, and popped meteors burst too, so chain them! Lead your shots, because meteors keep moving while your burst flies. Pink meteors split in three, and blue comets are extra fast. Each launcher has 10 bursts per wave (7 on Hard). Leftover bursts and safe towns give a bonus, and every 5,000 points rebuilds a town.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(type==='down') fire(pt.x,pt.y); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__MG={ get G(){ return G; }, fire, update };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
