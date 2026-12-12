@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Dots and Boxes</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Dots and Boxes: take turns drawing a line between two dots. Close the 4th side of a box to claim it and go again. */
+(function(){
+const W=640, H=820, N=5;
+const {rr,text,clamp,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const PC=['#38bdf8','#f472b6'];
+let G=null;
+const SZ=520/N, OX=(W-N*SZ)/2, OY=200;
+function newGame(mode){ G={mode,turn:0,score:[0,0],H:[],V:[],box:[],last:null,over:false,t:0,fx:[],wait:0,moves:0};
+  for(let r=0;r<=N;r++){ G.H.push(new Array(N).fill(-1)); } for(let r=0;r<N;r++){ G.V.push(new Array(N+1).fill(-1)); G.box.push(new Array(N).fill(-1)); }
+  if(mode!=='2p'&&Math.random()<.5){ G.turn=1; G.wait=.8; } }
+const cpu=()=>G.mode!=='2p';
+function allMoves(S){ const L=[]; for(let r=0;r<=N;r++) for(let c=0;c<N;c++) if(S.H[r][c]<0) L.push(['h',r,c]); for(let r=0;r<N;r++) for(let c=0;c<=N;c++) if(S.V[r][c]<0) L.push(['v',r,c]); return L; }
+function sides(S,r,c){ return (S.H[r][c]>=0)+(S.H[r+1][c]>=0)+(S.V[r][c]>=0)+(S.V[r][c+1]>=0); }
+function boxesOf(m){ const [k,r,c]=m, B=[]; if(k==='h'){ if(r>0) B.push([r-1,c]); if(r<N) B.push([r,c]); } else { if(c>0) B.push([r,c-1]); if(c<N) B.push([r,c]); } return B; }
+/* apply a move to state S for player p; returns how many boxes it closed */
+function apply(S,m,p){ const [k,r,c]=m; (k==='h'?S.H:S.V)[r][c]=p; let got=0; for(const [br,bc] of boxesOf(m)) if(sides(S,br,bc)===4&&S.box[br][bc]<0){ S.box[br][bc]=p; got++; } return got; }
+function clone(S){ return {H:S.H.map(a=>a.slice()),V:S.V.map(a=>a.slice()),box:S.box.map(a=>a.slice())}; }
+function closes(S,m){ return boxesOf(m).filter(([r,c])=>sides(S,r,c)===3).length; }
+function makes3(S,m){ return boxesOf(m).some(([r,c])=>sides(S,r,c)===2); }
+/* if the other player grabs every box they can after move m, how many do they get? */
+function giveaway(S,m){ const s=clone(S); apply(s,m,1); let n=0, go=true; while(go){ go=false; for(const mv of allMoves(s)) if(closes(s,mv)){ n+=apply(s,mv,0); go=true; break; } } return n; }
+function cpuMove(){ const moves=allMoves(G); if(!moves.length) return null; const hard=G.mode==='hard';
+  const take=moves.filter(m=>closes(G,m)); if(take.length&&(hard||Math.random()<.75)) return take[0];
+  const safe=moves.filter(m=>!makes3(G,m)&&!closes(G,m)); if(safe.length&&(hard||Math.random()<.6)) return safe[Math.floor(Math.random()*safe.length)];
+  if(!hard) return moves[Math.floor(Math.random()*moves.length)];
+  let best=null, bv=1e9; for(const m of moves){ const v=giveaway(G,m); if(v<bv){ bv=v; best=m; } } return best; }
+function play(m){ if(G.over) return; const [k,r,c]=m; if((k==='h'?G.H:G.V)[r][c]>=0) return false; const p=G.turn; const got=apply(G,m,p); G.last=m; G.moves++;
+  if(got){ G.score[p]+=got; AK.sfx('coin'); for(let br=0;br<N;br++) for(let bc=0;bc<N;bc++) if(G.box[br][bc]===p&&!G.fx.some(f=>f.r===br&&f.c===bc)) G.fx.push({r:br,c:bc,t:0}); }
+  else { G.turn=1-p; AK.tone(p?330:440,.05,'triangle',.05); }
+  if(G.score[0]+G.score[1]===N*N) finish(); else if(cpu()&&G.turn===1) G.wait=got?.5:.55; return true; }
+function finish(){ G.over=true; const [a,b]=G.score; const win=a>b; let sc=a*100; if(G.mode==='2p') sc=Math.max(a,b)*100; else if(win) sc+=G.mode==='hard'?2500:1000;
+  AK.sfx(win||G.mode==='2p'?'win':'lose');
+  const title=G.mode==='2p'?(a===b?'Tie game!':(a>b?'Blue':'Pink')+' wins!'):(win?'You win!':'CPU wins!');
+  setTimeout(()=>AK.over({score:sc,txt:a+' – '+b,title,win:G.mode==='2p'?true:win,stats:[['Your boxes',a],[G.mode==='2p'?'Pink boxes':'CPU boxes',b],['Lines',G.moves]]}),900); }
+function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt;
+  if(!G.over&&cpu()&&G.turn===1){ G.wait-=dt; if(G.wait<=0){ const m=cpuMove(); if(m) play(m); } } }
+function lineAt(pt){ let best=null, bd=SZ*.36; const x=pt.x-OX, y=pt.y-OY;
+  for(let r=0;r<=N;r++) for(let c=0;c<N;c++){ if(G.H[r][c]>=0) continue; const d=Math.hypot(x-(c+.5)*SZ,(y-r*SZ)*1.2); if(d<bd&&Math.abs(x-(c+.5)*SZ)<SZ*.55){ bd=d; best=['h',r,c]; } }
+  for(let r=0;r<N;r++) for(let c=0;c<=N;c++){ if(G.V[r][c]>=0) continue; const d=Math.hypot((x-c*SZ)*1.2,y-(r+.5)*SZ); if(d<bd&&Math.abs(y-(r+.5)*SZ)<SZ*.55){ bd=d; best=['v',r,c]; } }
+  return best; }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0f172a'); bg.addColorStop(1,'#1e1b4b'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  const names=G.mode==='2p'?['Blue','Pink']:['You','CPU'];
+  for(let p=0;p<2;p++){ const x=p?W-170:20, on=G.turn===p&&!G.over; g.fillStyle=on?PC[p]:'#1e293b'; g.globalAlpha=on?1:.9; rr(x,30,150,110,20); g.fill(); g.globalAlpha=1;
+    T(names[p],x+75,62,22,on?'#0f172a':PC[p],'center',700); T(String(G.score[p]),x+75,106,44,on?'#0f172a':'#fff','center',700); }
+  T(G.over?'Game over':(cpu()&&G.turn===1?'CPU is thinking…':(G.mode==='2p'?names[G.turn]+"'s turn":'Your turn')),W/2,86,22,'#e2e8f0','center',700);
+  T(G.mode==='hard'?'Hard CPU':G.mode==='easy'?'Easy CPU':'2 players',W/2,116,15,'#94a3b8','center',600);
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){ const o=G.box[r][c]; if(o<0) continue; const f=G.fx.find(f=>f.r===r&&f.c===c); const k=f?Math.min(1,f.t*4):1; const s=SZ*k*.86;
+    g.fillStyle=PC[o]; g.globalAlpha=.85; rr(OX+c*SZ+SZ/2-s/2,OY+r*SZ+SZ/2-s/2,s,s,10); g.fill(); g.globalAlpha=1; T(names[o][0],OX+c*SZ+SZ/2,OY+r*SZ+SZ/2,SZ*.38*k,'#0f172a','center',700); }
+  if(G.hov&&!G.over&&!(cpu()&&G.turn===1)){ const [k,r,c]=G.hov; g.strokeStyle=PC[G.turn]; g.globalAlpha=.4; g.lineWidth=10; g.lineCap='round'; g.beginPath(); if(k==='h'){ g.moveTo(OX+c*SZ,OY+r*SZ); g.lineTo(OX+(c+1)*SZ,OY+r*SZ); } else { g.moveTo(OX+c*SZ,OY+r*SZ); g.lineTo(OX+c*SZ,OY+(r+1)*SZ); } g.stroke(); g.globalAlpha=1; }
+  g.lineCap='round';
+  const seg=(k,r,c,p)=>{ const last=G.last&&G.last[0]===k&&G.last[1]===r&&G.last[2]===c; g.strokeStyle=PC[p]; g.lineWidth=last?11:9; g.beginPath(); if(k==='h'){ g.moveTo(OX+c*SZ,OY+r*SZ); g.lineTo(OX+(c+1)*SZ,OY+r*SZ); } else { g.moveTo(OX+c*SZ,OY+r*SZ); g.lineTo(OX+c*SZ,OY+(r+1)*SZ); } g.stroke(); if(last){ g.strokeStyle='rgba(255,255,255,.6)'; g.lineWidth=3; g.stroke(); } };
+  for(let r=0;r<=N;r++) for(let c=0;c<N;c++) if(G.H[r][c]>=0) seg('h',r,c,G.H[r][c]);
+  for(let r=0;r<N;r++) for(let c=0;c<=N;c++) if(G.V[r][c]>=0) seg('v',r,c,G.V[r][c]);
+  for(let r=0;r<=N;r++) for(let c=0;c<=N;c++){ g.fillStyle='#f8fafc'; g.beginPath(); g.arc(OX+c*SZ,OY+r*SZ,8,0,7); g.fill(); }
+  if(G.moves<2&&!G.over) T('Tap between two dots to draw a line',W/2,OY+N*SZ+50,20,'#cbd5e1','center',600);
+  if(G.moves>=2&&!G.over) T('Close a box to claim it and go again!',W/2,OY+N*SZ+50,18,'#64748b','center',600);
+}
+AK.init({ id:'dotsboxes', goals:[[1000,'Beat the Easy CPU',100],[3000,'Beat the Hard CPU',400],[4500,'Beat Hard CPU by a lot',800]],
+  title:'Dots & Boxes', icon:'🔲', W, H, accent:'#38bdf8', sub:'Draw lines, close boxes, out-think your rival.',
+  modes:[{k:'easy',n:'vs Easy CPU',d:'A relaxed opponent'},{k:'hard',n:'vs Hard CPU',d:'Never gives away a box for free'},{k:'2p',n:'2 players',d:'Pass and play on one device'}],
+  how:'Players take turns drawing one line between two dots that sit next to each other. If your line closes the <b>4th side</b> of a box, the box is yours and you <b>go again</b>. Most boxes when the grid is full wins! Tip: try not to draw the 3rd side of a box. That hands it to your rival.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='move'){ G.hov=lineAt(pt); return; } if(type!=='down') return; if(cpu()&&G.turn===1) return; const m=lineAt(pt); if(m) play(m); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__DB={ get G(){ return G; }, play, allMoves, cpuMove, giveaway, OX, OY, SZ, N };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
