@@ -28,6 +28,7 @@ function jumpVel(c){ const vx=170+c*500, vy=-(430+c*330); return {vx,vy}; }
 function release(){ if(!G||G.state!=='charge') return; const {vx,vy}=jumpVel(G.charge); G.frog.vx=vx; G.frog.vy=vy; G.state='air'; G.jumpFrom=G.cur; AK.tone(300+G.charge*400,.12,'sine',.05,700+G.charge*300); }
 function press(){ if(!G||G.over||G.state!=='idle') return; G.state='charge'; G.charge=0; G.cdir=1; }
 function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<f.life); for(const r of G.ripples) r.t+=dt; G.ripples=G.ripples.filter(r=>r.t<1.2); if(G.over) return;
+  if(G.state==='sploosh'){ G.splT+=dt; if(G.splT>.9) respawn(); return; }
   const F=G.frog, cur=G.pads[G.cur];
   for(const p of G.pads) if(p.sink&&p.sinkT>0){ p.sinkT+=dt; }
   if(G.state==='idle'||G.state==='charge'){ F.x=padX(cur)+(F.off||0); F.y=WY; if(cur.sink&&cur.sinkT>0&&cur.sinkT>2.2){ splash('The pad sank!'); return; } }
@@ -52,8 +53,9 @@ function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=
 function splash(msg){ const F=G.frog; G.ripples.push({x:F.x,y:WY,t:0},{x:F.x,y:WY,t:-.2}); AK.noise(.3,.08,600); AK.tone(400,.4,'sine',.05,120); G.lives--; G.combo=0;
   G.fx.push({x:F.x,y:WY-80,t:0,life:1.2,txt:msg}); G.state='sploosh'; G.splT=0;
   if(G.lives<=0){ G.over=true; AK.sfx('lose'); const sc=Math.round(G.score); setTimeout(()=>AK.over({score:sc,txt:G.hops+' hops',title:G.hops>=40?'Pond champion!':'Ker-splash!',win:G.hops>=25,stats:[['Hops',G.hops],['Perfect hops',G.perfect],['Best streak',G.best],['Flies',G.flyN]]}),1000); return; }
-  setTimeout(()=>{ if(!G||G.over) return; // back on the last safe pad (or a fresh one if it sank)
-    let i=G.jumpFrom??G.cur; const p=G.pads[i]; for(let k=i;k<G.pads.length;k++){ const q=G.pads[k]; if(q.sunk||q.sink&&q.sinkT>0){ q.sunk=false; q.sinkT=0; q.sink=0; } } G.cur=i; G.frog.off=0; G.frog.x=padX(p); G.frog.y=WY; G.state='idle'; },900); }
+}
+function respawn(){ // back on the last safe pad (pads that sank come back up)
+    let i=G.jumpFrom??G.cur; const p=G.pads[i]; for(let k=i;k<G.pads.length;k++){ const q=G.pads[k]; if(q.sunk||q.sink&&q.sinkT>0){ q.sunk=false; q.sinkT=0; q.sink=0; } } G.cur=i; G.frog.off=0; G.frog.x=padX(p); G.frog.y=WY; G.state='idle'; }
 function drawFrog(g,x,y,sq,air){ g.save(); g.translate(x,y); const s=air?1:1-sq*.25; g.scale(1/s*.95+.05,s);
   g.fillStyle='#15803d'; g.beginPath(); g.ellipse(-14,-6,12,8,0,0,7); g.ellipse(14,-6,12,8,0,0,7); g.fill(); // legs
   g.fillStyle='#22c55e'; g.beginPath(); g.ellipse(0,-20,26,20,0,0,7); g.fill(); g.fillStyle='#bbf7d0'; g.beginPath(); g.ellipse(0,-14,16,10,0,0,7); g.fill();
