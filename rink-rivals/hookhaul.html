@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Hook & Haul</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Hook & Haul: the hook swings back and forth. Tap to drop it and reel in treasure. Heavy things reel in slowly,
+   so pick wisely and hit each level's cash target before the clock runs out. */
+(function(){
+const W=640, H=860, PX=320, PY=150, GROUND=190, {rr,text,clamp}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const KINDS={
+  gold_s:{e:'🟡',r:16,val:60,w:1.2}, gold_m:{e:'🟡',r:26,val:160,w:2.2}, gold_l:{e:'🟡',r:40,val:450,w:4.2},
+  rock_s:{e:'🪨',r:20,val:12,w:2.4}, rock_l:{e:'🪨',r:34,val:25,w:4.8}, gem:{e:'💎',r:14,val:500,w:.9},
+  bag:{e:'💰',r:20,val:-1,w:1.3}, bone:{e:'🦴',r:16,val:8,w:1}, tnt:{e:'🧨',r:18,val:0,w:1}, mole:{e:'🐹',r:16,val:2,w:1,moves:true}, molegem:{e:'🐹',r:16,val:600,w:1,moves:true,gem:true} };
+let G=null;
+function target(L){ return Math.round(400+L*350+L*L*60); }
+function newGame(mode){ G={mode,level:0,money:0,over:false,t:0,fx:[],dyn:0,strength:1}; nextLevel(); }
+function nextLevel(){ G.level++; G.goal=target(G.level); G.time=G.mode==='relax'?999:60; G.items=[]; G.hook={ang:0,dir:1,state:'swing',len:40,item:null,speed:0}; G.levelMoney=0; G.phase='play'; G.boom=[];
+  const place=(k)=>{ const K=KINDS[k]; for(let t=0;t<60;t++){ const x=40+Math.random()*(W-80), y=GROUND+60+Math.random()*(H-GROUND-110); if(G.items.every(o=>Math.hypot(o.x-x,o.y-y)>o.r+K.r+10)){ G.items.push({k,x,y,r:K.r,vx:K.moves?(Math.random()<.5?-60:60):0}); return; } } };
+  const L=G.level; const n={gold_s:4+L%3,gold_m:2+Math.floor(L/2),gold_l:1+Math.floor(L/3),rock_s:3+Math.floor(L/2),rock_l:2+Math.floor(L/2),gem:Math.floor(L/2),bag:2,bone:1,tnt:L>2?Math.min(3,Math.floor(L/3)):0,mole:L>1?2:0,molegem:L>3?1:0};
+  for(const k in n) for(let i=0;i<n[k];i++) place(k); }
+function drop(){ if(!G||G.phase!=='play'||G.hook.state!=='swing') return; G.hook.state='out'; AK.sfx('swish'); }
+function hookPos(){ const h=G.hook; return {x:PX+Math.sin(h.ang)*h.len, y:PY+Math.cos(h.ang)*h.len}; }
+function explode(x,y){ AK.sfx('boom'); G.boom.push({x,y,t:0}); G.items=G.items.filter(o=>{ const hit=Math.hypot(o.x-x,o.y-y)<110; if(hit&&o.k==='tnt'&&!o.gone){ o.gone=true; setTimeout(()=>G&&explode(o.x,o.y),120); } return !hit; }); }
+function value(o){ const K=KINDS[o.k]; if(o.k==='bag'){ return Math.random()<.3?0:Math.round(80+Math.random()*500); } if(K.gem||o.k==='gem') return Math.round(K.val*(1+G.level*.05)); return K.val; }
+function update(dt){ if(!G||G.over) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1.3); for(const b of G.boom) b.t+=dt; G.boom=G.boom.filter(b=>b.t<.6);
+  if(G.phase!=='play') return;
+  G.time-=dt; if(G.time<=0){ G.time=0; levelEnd(); return; }
+  for(const o of G.items){ if(!o.vx||o===G.hook.item) continue; o.x+=o.vx*dt; if(o.x<30||o.x>W-30) o.vx=-o.vx; }
+  const h=G.hook;
+  if(h.state==='swing'){ h.ang+=h.dir*dt*1.5; if(Math.abs(h.ang)>1.25){ h.ang=Math.sign(h.ang)*1.25; h.dir=-h.dir; } }
+  else if(h.state==='out'){ h.len+=520*dt; const p=hookPos();
+    for(const o of G.items){ if(Math.hypot(o.x-p.x,o.y-p.y)<o.r+8){ if(o.k==='tnt'){ G.items=G.items.filter(q=>q!==o); explode(o.x,o.y); h.state='back'; h.speed=600; break; } h.item=o; h.state='back'; const K=KINDS[o.k]; h.speed=Math.max(55,520/(K.w/G.strength)); AK.sfx('hit'); break; } }
+    if(h.state==='out'&&(p.x<0||p.x>W||p.y>H-10)){ h.state='back'; h.speed=600; } }
+  else if(h.state==='back'){ h.len-=h.speed*dt; if(h.item){ const p=hookPos(); h.item.x=p.x; h.item.y=p.y+h.item.r*.7; }
+    if(h.len<=40){ h.len=40; h.state='swing'; if(h.item){ const o=h.item; G.items=G.items.filter(q=>q!==o); const v=value(o); G.money+=v; G.levelMoney+=v; G.fx.push({txt:v?'+$'+v:'empty!',x:PX,y:PY-20,t:0,col:v>=300?'#fde047':v?'#86efac':'#cbd5e1'}); AK.sfx(v>=300?'combo':v?'coin':'click'); h.item=null; } } }
+  if(G.money>=G.goal&&G.mode!=='relax'&&!G.items.some(o=>KINDS[o.k].val>=60)) levelEnd(); }
+function levelEnd(){ if(G.phase!=='play') return; const ok=G.money>=G.goal; G.phase=ok?'shop':'lost'; G.phaseT=0;
+  if(ok){ AK.sfx('win'); G.offer=[{k:'str',n:'💪 Strength drink',d:'Reel faster next level',c:Math.round(100+G.level*40)},{k:'time',n:'⏱ +15 seconds',d:'More time next level',c:Math.round(80+G.level*30)},{k:'none',n:'Save my cash',d:'Skip the shop',c:0}]; }
+  else { AK.sfx('lose'); G.over=true; const sc=G.money; setTimeout(()=>AK.over({score:sc,txt:'$'+sc.toLocaleString(),title:'Missed the target',stats:[['Level',G.level],['Target','$'+G.goal.toLocaleString()]]}),900); } }
+function buy(o){ if(o.c>G.money) { AK.tone(160,.05,'square',.03); return; } G.money-=o.c; AK.sfx(o.c?'coin':'click'); const str=o.k==='str', tm=o.k==='time';
+  if(G.level>=(G.mode==='relax'?8:10)){ G.over=true; const sc=G.money; AK.over({score:sc,txt:'$'+sc.toLocaleString(),title:'Treasure tycoon!',win:true,stats:[['Levels',G.level]]}); return; }
+  nextLevel(); G.strength=str?1.6:1; if(tm) G.time+=15; }
+function draw(g){ const sky=g.createLinearGradient(0,0,0,GROUND); sky.addColorStop(0,'#fde68a'); sky.addColorStop(1,'#fdba74'); g.fillStyle=sky; g.fillRect(0,0,W,GROUND); if(!G) return;
+  const dirt=g.createLinearGradient(0,GROUND,0,H); dirt.addColorStop(0,'#92400e'); dirt.addColorStop(1,'#451a03'); g.fillStyle=dirt; g.fillRect(0,GROUND,W,H-GROUND);
+  g.fillStyle='rgba(0,0,0,.12)'; for(let i=0;i<40;i++){ const x=(i*137)%W, y=GROUND+20+((i*251)%(H-GROUND-30)); g.beginPath(); g.arc(x,y,3+(i%4),0,7); g.fill(); }
+  g.fillStyle='#65a30d'; g.fillRect(0,GROUND-6,W,10);
+  // reel stand
+  g.fillStyle='#78350f'; g.fillRect(PX-50,PY-30,100,26); g.fillStyle='#a16207'; g.beginPath(); g.arc(PX,PY-17,20,0,7); g.fill(); T('🧔',PX-70,PY-30,44,'#fff','center',700);
+  for(const o of G.items){ const K=KINDS[o.k]; g.save(); if(o.vx&&o!==G.hook.item&&o.vx<0){ g.translate(o.x,o.y); g.scale(-1,1); g.translate(-o.x,-o.y); } T(K.e,o.x,o.y,o.r*2,'#fff','center',700); if(K.gem){ T('💎',o.x+10,o.y+6,14,'#fff','center',700); } g.restore(); }
+  const p=hookPos(); g.strokeStyle='#1c1917'; g.lineWidth=3; g.beginPath(); g.moveTo(PX,PY); g.lineTo(p.x,p.y); g.stroke();
+  g.save(); g.translate(p.x,p.y); g.rotate(-G.hook.ang); g.strokeStyle='#d4d4d8'; g.lineWidth=5; g.beginPath(); g.arc(0,6,11,.1,Math.PI-.1); g.stroke(); g.restore();
+  for(const b of G.boom){ g.fillStyle=`rgba(251,146,60,${1-b.t/.6})`; g.beginPath(); g.arc(b.x,b.y,30+b.t*160,0,7); g.fill(); }
+  T('$'+G.money.toLocaleString(),20,30,28,'#14532d','left',700); T('Goal $'+G.goal.toLocaleString(),20,66,20,G.money>=G.goal?'#15803d':'#7c2d12','left',700);
+  T(G.mode==='relax'?'Level '+G.level:'⏱ '+Math.ceil(G.time),W-20,30,28,G.time<10?'#b91c1c':'#7c2d12','right',700); if(G.mode!=='relax') T('Level '+G.level,W-20,66,20,'#7c2d12','right',700);
+  if(G.strength>1) T('💪',W-20,100,24,'#fff','right',700);
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.3); T(f.txt,f.x+60,f.y-f.t*40,30,f.col,'center',700); g.globalAlpha=1; }
+  if(G.level===1&&G.t<4&&G.hook.state==='swing') T('Tap to drop the hook!',W/2,GROUND+30,24,'#fef3c7','center',700);
+  if(G.phase==='play'&&(G.mode==='relax'||G.money>=G.goal)){ rr(W/2-110,H-70,220,54,14); g.fillStyle='rgba(0,0,0,.4)'; g.fill(); T('Done with level',W/2,H-43,20,'#fff','center',700); }
+  if(G.phase==='shop'){ g.fillStyle='rgba(0,0,0,.6)'; g.fillRect(0,0,W,H); T('Target reached! 🎉',W/2,180,36,'#fde047','center',700); T('Bank: $'+G.money.toLocaleString(),W/2,230,24,'#fff','center',700); T('Buy something for the next level?',W/2,276,20,'#e5e7eb','center',600);
+    G.offer.forEach((o,i)=>{ const y=320+i*130; rr(80,y,W-160,110,18); g.fillStyle=o.c>G.money?'#44403c':'#166534'; g.fill(); T(o.n,110,y+36,26,'#fff','left',700); T(o.d,110,y+76,18,'#d1fae5','left',600); if(o.c) T('$'+o.c,W-110,y+55,26,'#fde047','right',700); }); } }
+AK.init({ id:'hookhaul', title:'Hook & Haul', icon:'🪝', W, H, accent:'#ca8a04', sub:'Drop the hook, reel in the riches',
+  modes:[{k:'classic',n:'Classic',d:'Hit the cash goal in 60s'},{k:'relax',n:'Relax',d:'No clock, 8 levels'}],
+  goals:[[2500,'Earn $2,500',50],[8000,'Earn $8,000',200],[16000,'Earn $16,000',600]],
+  how:'The hook swings back and forth. <b>Tap</b> (or press Space) to drop it, and it reels in whatever it grabs. <b>Gold</b> and <b>💎 gems</b> are worth the most. <b>Rocks</b> are heavy and cheap, and big things reel in slowly. <b>💰 Bags</b> are a surprise. <b>🧨 TNT</b> blows up everything nearby. Hit each level\'s cash <b>goal</b> before time runs out. Between levels you can buy a strength drink or extra time.',
+  boards:[{id:'best',name:'Most cash',mode:'max'}], fmt:v=>'$'+Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; if(c==='Space'||c==='ArrowDown') drop(); },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return;
+    if(G.phase==='shop'){ G.offer.forEach((o,i)=>{ const y=320+i*130; if(pt.x>80&&pt.x<W-80&&pt.y>y&&pt.y<y+110) buy(o); }); return; }
+    if((G.mode==='relax'||G.money>=G.goal)&&pt.y>H-74&&Math.abs(pt.x-W/2)<110){ if(G.money>=G.goal) levelEnd(); else { G.fx.push({txt:'Reach the goal first',x:W/2-60,y:H-100,t:0,col:'#fecaca'}); } return; }
+    drop(); } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__HH={ get G(){ return G; }, drop, buy, hookPos, levelEnd };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
