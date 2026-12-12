@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Sum Cross</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Sum Cross: a crossword made of numbers. Each white run must add up to its clue, using 1 to 9 with no repeats in a run. Every puzzle is generated fresh and has exactly one answer. */
+(function(){
+const W=640, H=860, BX=20, BY=96, BW=600;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const SIZES={easy:5,classic:6,hard:8};
+let G=null;
+const rnd=n=>Math.floor(Math.random()*n);
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=rnd(i+1); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+// ---------- generation ----------
+function makePattern(N){ const dens=N<=5?.12:N<=6?.18:.22;
+  for(let tries=0;tries<400;tries++){ const g=[]; for(let r=0;r<N;r++){ g.push([]); for(let c=0;c<N;c++) g[r].push(r===0||c===0?0:1); }
+    for(let r=1;r<N;r++) for(let c=1;c<N;c++) if(Math.random()<dens){ g[r][c]=0; g[N-r]&&(N-r>=1)&&(g[N-r][N-c]!==undefined)&&(N-c>=1)&&(g[N-r][N-c]=0); }
+    // no run of length 1: blacken lonely cells until stable
+    let ch=true; while(ch){ ch=false; for(let r=1;r<N;r++) for(let c=1;c<N;c++) if(g[r][c]){ const h=(g[r][c-1]?1:0)+(c+1<N&&g[r][c+1]?1:0), v=(g[r-1][c]?1:0)+(r+1<N&&g[r+1][c]?1:0); if(!h||!v){ g[r][c]=0; ch=true; } } }
+    let whites=0, start=null; for(let r=1;r<N;r++) for(let c=1;c<N;c++) if(g[r][c]){ whites++; start=start||[r,c]; }
+    if(whites<(N-1)*(N-1)*(N<=5?.7:.6)) continue;
+    const seen=new Set([start.join()]), q=[start]; while(q.length){ const [r,c]=q.pop(); for(const [dr,dc] of [[1,0],[-1,0],[0,1],[0,-1]]){ const a=r+dr,b=c+dc; if(a>0&&b>0&&a<N&&b<N&&g[a][b]&&!seen.has(a+','+b)){ seen.add(a+','+b); q.push([a,b]); } } }
+    if(seen.size!==whites) continue;
+    // runs longer than 9 can't happen (N<=8); done
+    return g; }
+  return null; }
+function buildRuns(g,N){ const runs=[], cellRuns={}; // cellRuns[r,c] = [hRunIdx, vRunIdx]
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){ if(g[r][c]) continue;
+    if(c+1<N&&g[r][c+1]){ const cells=[]; for(let k=c+1;k<N&&g[r][k];k++) cells.push([r,k]); runs.push({r,c,dir:'h',cells}); }
+    if(r+1<N&&g[r+1][c]){ const cells=[]; for(let k=r+1;k<N&&g[k][c];k++) cells.push([k,c]); runs.push({r,c,dir:'v',cells}); } }
+  runs.forEach((run,i)=>{ for(const [r,c] of run.cells){ const k=r+','+c; cellRuns[k]=cellRuns[k]||[-1,-1]; cellRuns[k][run.dir==='h'?0:1]=i; } });
+  return {runs,cellRuns}; }
+function fillDigits(g,N,runs,cellRuns){ const cells=[]; for(let r=1;r<N;r++) for(let c=1;c<N;c++) if(g[r][c]) cells.push([r,c]);
+  const val={}; let nodes=0;
+  function rec(i){ if(++nodes>20000) return false; if(i===cells.length) return true; const [r,c]=cells[i]; const [hr,vr]=cellRuns[r+','+c];
+    const used=new Set(); for(const ri of [hr,vr]) for(const [a,b] of runs[ri].cells){ const v=val[a+','+b]; if(v) used.add(v); }
+    for(const d of shuffle([1,2,3,4,5,6,7,8,9])){ if(used.has(d)) continue; val[r+','+c]=d; if(rec(i+1)) return true; } delete val[r+','+c]; return false; }
+  return rec(0)?val:null; }
+// solver: counts solutions up to 2, returns {count, sols}
+function solve(N,runs,cellRuns,givens){ const keys=Object.keys(cellRuns); const val={...givens}; const sols=[]; let nodes=0;
+  function okDigit(run,d){ let sum=0,left=0,used=0; for(const [a,b] of run.cells){ const v=val[a+','+b]; if(v){ sum+=v; used|=1<<v; } else left++; }
+    if(used&1<<d) return false; const rem=run.sum-sum-d, k=left-1; if(k===0) return rem===0;
+    // min/max of k distinct unused digits (excluding d)
+    let mn=0,mx=0,cnt=0; for(let x=1;x<=9&&cnt<k;x++) if(!(used&1<<x)&&x!==d){ mn+=x; cnt++; } if(cnt<k) return false; cnt=0; for(let x=9;x>=1&&cnt<k;x--) if(!(used&1<<x)&&x!==d){ mx+=x; cnt++; }
+    return rem>=mn&&rem<=mx; }
+  function rec(){ if(++nodes>400000) return; let best=null, bc=null;
+    for(const k of keys){ if(val[k]) continue; const [hr,vr]=cellRuns[k]; const cand=[]; for(let d=1;d<=9;d++) if(okDigit(runs[hr],d)&&okDigit(runs[vr],d)) cand.push(d);
+      if(!cand.length) return; if(!bc||cand.length<bc.length){ best=k; bc=cand; if(cand.length===1) break; } }
+    if(!best){ sols.push({...val}); return; }
+    for(const d of bc){ val[best]=d; rec(); delete val[best]; if(sols.length>=2) return; } }
+  rec(); return {count:sols.length, sols, capped:nodes>400000}; }
+function generate(mode){ const N=SIZES[mode];
+  for(let attempt=0;attempt<40;attempt++){ const g=makePattern(N); if(!g) continue; const {runs,cellRuns}=buildRuns(g,N); const sol=fillDigits(g,N,runs,cellRuns); if(!sol) continue;
+    for(const run of runs) run.sum=run.cells.reduce((s,[a,b])=>s+sol[a+','+b],0);
+    const givens={}; let ok=false;
+    for(let k=0;k<14;k++){ const res=solve(N,runs,cellRuns,givens); if(res.capped) break; if(res.count===1){ ok=true; break; }
+      // reveal a cell where the two answers disagree
+      const diff=Object.keys(res.sols[0]).filter(x=>res.sols[0][x]!==res.sols[1][x]); const pick=diff[rnd(diff.length)]; givens[pick]=sol[pick]; }
+    if(ok&&Object.keys(givens).length<=Math.max(2,N-3)) return {N,g,runs,cellRuns,sol,givens}; }
+  return null; }
+// ---------- game ----------
+function newGame(mode){ let P=null; const t0=performance.now(); while(!P) P=generate(mode); G={mode,...P,val:{...P.givens},sel:null,t:0,hints:0,mist:0,over:false,fx:[],won:false,genMs:performance.now()-t0};
+  const first=Object.keys(G.cellRuns).find(k=>!G.givens[k]); G.sel=first; }
+function cs(){ return BW/G.N; }
+function runState(run){ let sum=0,full=true; const seen=new Set(); let dup=false; for(const [a,b] of run.cells){ const v=G.val[a+','+b]; if(!v){ full=false; continue; } sum+=v; if(seen.has(v)) dup=true; seen.add(v); } return {sum,full,dup,bad:dup||(full&&sum!==run.sum)||sum>run.sum,good:full&&!dup&&sum===run.sum}; }
+function setVal(d){ if(!G||G.over||!G.sel||G.givens[G.sel]) return; G.val[G.sel]=d||undefined; if(!d) delete G.val[G.sel];
+  AK.tone(d?400+d*30:200,.05,'triangle',.05);
+  if(d){ const [hr,vr]=G.cellRuns[G.sel]; for(const ri of [hr,vr]){ const s=runState(G.runs[ri]); if(s.good){ AK.tone(880,.08,'sine',.04,1100); G.fx.push({run:ri,t:0}); } } }
+  checkWin(); }
+function checkWin(){ for(const k in G.cellRuns) if(!G.val[k]) return; for(const run of G.runs) if(!runState(run).good) return;
+  G.won=true; G.over=true; AK.sfx('win'); const base={easy:1000,classic:2200,hard:4000}[G.mode]; const tpen={easy:4,classic:5,hard:6}[G.mode];
+  const sc=Math.max(Math.round(base*.25),Math.round(base-G.t*tpen-G.hints*150)); const m=Math.floor(G.t/60), s=Math.floor(G.t%60);
+  setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',win:true,title:'Puzzle solved!',stats:[['Time',m+':'+String(s).padStart(2,'0')],['Hints',G.hints]]}),900); }
+function hint(){ if(!G||G.over) return; let k=G.sel&&!G.givens[G.sel]&&G.val[G.sel]!==G.sol[G.sel]?G.sel:null;
+  if(!k){ const wrong=Object.keys(G.cellRuns).filter(x=>G.val[x]&&G.val[x]!==G.sol[x]); const empty=Object.keys(G.cellRuns).filter(x=>!G.val[x]); const pool=wrong.length?wrong:empty; if(!pool.length) return; k=pool[rnd(pool.length)]; }
+  G.val[k]=G.sol[k]; G.givens[k]=G.sol[k]; G.hints++; G.sel=k; AK.sfx('coin'); checkWin(); }
+function moveSel(dr,dc){ if(!G.sel) return; let [r,c]=G.sel.split(',').map(Number); for(let i=0;i<G.N;i++){ r+=dr; c+=dc; if(r<1||c<1||r>=G.N||c>=G.N) return; const k=r+','+c; if(G.cellRuns[k]){ G.sel=k; return; } } }
+const PAD={y:BY+BW+30,h:62}; function padRects(){ const out=[]; const w=(W-40-9*8)/10; for(let i=0;i<10;i++) out.push({d:i<9?i+1:0,x:20+i*(w+8),y:PAD.y,w,h:PAD.h}); return out; }
+const HINT={x:W/2-110,y:PAD.y+PAD.h+24,w:220,h:54};
+function update(dt){ if(!G) return; if(!G.over) G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<.6); }
+function draw(g){ g.fillStyle='#1e1b4b'; g.fillRect(0,0,W,H); if(!G) return; const S=cs();
+  const m=Math.floor(G.t/60), s=Math.floor(G.t%60); T({easy:'Easy',classic:'Classic',hard:'Hard'}[G.mode]+' · '+(G.N-1)+'×'+(G.N-1),BX,60,24,'#e0e7ff','left',700); T('⏱ '+m+':'+String(s).padStart(2,'0'),W-BX,60,24,'#c7d2fe','right',700);
+  const [sr,sc]=G.sel?G.sel.split(',').map(Number):[-1,-1]; const selRuns=G.sel?G.cellRuns[G.sel]:[-1,-1];
+  const hiCells=new Set(); for(const ri of selRuns) if(ri>=0) for(const [a,b] of G.runs[ri].cells) hiCells.add(a+','+b);
+  for(let r=0;r<G.N;r++) for(let c=0;c<G.N;c++){ const x=BX+c*S, y=BY+r*S, k=r+','+c;
+    if(!G.g[r][c]){ g.fillStyle='#312e81'; g.fillRect(x,y,S,S); continue; }
+    g.fillStyle=k===G.sel?'#fde68a':hiCells.has(k)?'#e0e7ff':'#f8fafc'; g.fillRect(x,y,S,S);
+    const v=G.val[k]; if(v){ const fixed=G.givens[k]; T(String(v),x+S/2,y+S*.68,S*.5,fixed?'#1e1b4b':'#4f46e5','center',fixed?700:600); } }
+  // clues
+  G.runs.forEach((run,i)=>{ const x=BX+run.c*S, y=BY+run.r*S; const st=runState(run); const col=st.bad?'#f87171':st.good?'#86efac':'#e0e7ff';
+    const fl=G.fx.find(f=>f.run===i); if(fl){ g.fillStyle=`rgba(134,239,172,${.5*(1-fl.t/.6)})`; for(const [a,b] of run.cells) g.fillRect(BX+b*S,BY+a*S,S,S); }
+    g.strokeStyle='#4338ca'; g.lineWidth=1.5; g.beginPath(); g.moveTo(x,y); g.lineTo(x+S,y+S); g.stroke();
+    if(run.dir==='h') T(String(run.sum),x+S*.72,y+S*.42,S*.3,col,'center',700); else T(String(run.sum),x+S*.3,y+S*.86,S*.3,col,'center',700); });
+  g.strokeStyle='#1e1b4b'; g.lineWidth=2; for(let i=0;i<=G.N;i++){ g.beginPath(); g.moveTo(BX+i*S,BY); g.lineTo(BX+i*S,BY+BW); g.stroke(); g.beginPath(); g.moveTo(BX,BY+i*S); g.lineTo(BX+BW,BY+i*S); g.stroke(); }
+  // sum helper for the selected runs
+  if(G.sel){ const tx=selRuns.map((ri,j)=>{ const run=G.runs[ri]; const st=runState(run); return (j?'Down ':'Across ')+st.sum+' / '+run.sum; }).join('   ·   '); T(tx,W/2,BY+BW+20,16,'#a5b4fc','center',600); }
+  for(const p of padRects()){ rr(p.x,p.y,p.w,p.h,12); g.fillStyle=p.d?'#4f46e5':'#64748b'; g.fill(); T(p.d?String(p.d):'⌫',p.x+p.w/2,p.y+p.h*.68,p.d?28:24,'#fff','center',700); }
+  rr(HINT.x,HINT.y,HINT.w,HINT.h,16); g.fillStyle='#ca8a04'; g.fill(); T('💡 Hint (−150)',W/2,HINT.y+36,22,'#1c1917','center',700);
+  T('Each run adds up to its clue · no repeats in a run',W/2,H-30,16,'#a5b4fc','center',600);
+  if(G.won){ g.fillStyle='rgba(30,27,75,.6)'; g.fillRect(0,BY+BW/2-50,W,100); T('Solved!',W/2,BY+BW/2+16,48,'#86efac','center',700); } }
+AK.init({ id:'sumcross', title:'Sum Cross', icon:'➕', W, H, accent:'#6366f1', sub:'A crossword made of numbers',
+  modes:[{k:'classic',n:'Classic',d:'5×5 grid'},{k:'easy',n:'Easy',d:'4×4 grid'},{k:'hard',n:'Hard',d:'7×7 grid'}],
+  goals:[[700,'Solve a puzzle',50],[1600,'Score 1,600',200],[3000,'Score 3,000',600]],
+  how:'Fill every white square with a digit from <b>1 to 9</b>. The number in a dark square is a clue: the run of white squares to its <b>right</b> (top number) or <b>below</b> it (bottom number) must <b>add up</b> to that clue. A run can\'t repeat a digit. Tap a square, then tap a number (or type it). Clues turn <b>green</b> when their run is right and <b>red</b> when it can\'t work. Every puzzle has exactly one answer. Faster solves score more.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!G||!down) return; const d=/^(Digit|Numpad)([1-9])$/.exec(c); if(d) return setVal(+d[2]); if(c==='Backspace'||c==='Delete'||c==='Digit0') return setVal(0);
+    const mv={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[c]; if(mv) moveSel(...mv); if(c==='KeyH') hint(); },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return; const S=cs();
+    if(pt.x>=BX&&pt.x<BX+BW&&pt.y>=BY&&pt.y<BY+BW){ const k=Math.floor((pt.y-BY)/S)+','+Math.floor((pt.x-BX)/S); if(G.cellRuns[k]){ G.sel=k; AK.sfx('click'); } return; }
+    for(const p of padRects()) if(pt.x>=p.x&&pt.x<=p.x+p.w&&pt.y>=p.y&&pt.y<=p.y+p.h) return setVal(p.d);
+    if(pt.x>=HINT.x&&pt.x<=HINT.x+HINT.w&&pt.y>=HINT.y&&pt.y<=HINT.y+HINT.h) hint(); } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__SC={ get G(){ return G; }, generate, solve, setVal, newGame };
+})();
+</script>
+</body>
+</html>
