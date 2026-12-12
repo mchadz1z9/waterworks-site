@@ -5294,15 +5294,17 @@ function watchSteer(dt){
   const rem=Wt.evT!=null?Math.max(.2,(Wt.evT-Wt.t)/wSpeed):1, sp=t=>p=>clamp(Math.hypot(t.x-p.x,t.y-p.y)/rem*1.1,70,380);
   if(Wt.act&&!Wt.act.box) wMove(Wt.act,Wt.actT,dt,sp(Wt.actT)(Wt.act));
   if(Wt.vic&&!Wt.vic.box) wMove(Wt.vic,Wt.vicT,dt,sp(Wt.vicT)(Wt.vic));
-  if(Wt.carry&&Wt.act&&!Wt.passed&&state==='play'){
-    const a=Wt.act, o=puck.owner;
-    if(o===a) Wt.passed=true;
+  if(Wt.carry&&Wt.act&&state==='play'){
+    const a=Wt.act, o=puck.owner; Wt.passCd=Math.max(0,(Wt.passCd||0)-dt);
+    if(o===a){}
     else if(o&&o.side===a.side){
-      if(!o.isG&&o!==a){ const mid={x:(o.x+Wt.actT.x)/2,y:(o.y+Wt.actT.y)/2}; wMove(o,mid,dt,clamp(Math.hypot(mid.x-o.x,mid.y-o.y)/rem,60,260)); }
-      if(rem<.9||(rem<1.8&&Math.hypot(o.x-a.x,o.y-a.y)<170)){ o.shotCool=0; o.stun=0; doPass(o,a); Wt.passed=true; }
-    } else {
-      const st=wNear(a.side,{x:puck.x,y:puck.y}), ds=st?Math.hypot(st.x-puck.x,st.y-puck.y):1e9;
-      if(st){ wMove(st,{x:puck.x,y:puck.y},dt,390); if(ds<36){ givePuck(st); if(st!==a){ st.shotCool=0; doPass(st,a); } Wt.passed=true; } }
+      if(!o.isG){ const mid={x:(o.x+Wt.actT.x)/2,y:(o.y+Wt.actT.y)/2}; wMove(o,mid,dt,clamp(Math.hypot(mid.x-o.x,mid.y-o.y)/rem,60,260)); }
+      if(Wt.passCd<=0&&(rem<.9||(rem<1.8&&Math.hypot(o.x-a.x,o.y-a.y)<170))){ o.shotCool=0; o.stun=0; doPass(o,a); Wt.passCd=.7; }
+    } else if(!o&&puck.recv===a&&puck.recvT>0){ wMove(a,{x:puck.x+puck.vx*.15,y:puck.y+puck.vy*.15},dt,390); }
+    else {
+      const pp={x:puck.x+puck.vx*.12,y:puck.y+puck.vy*.12}, st=wNear(a.side,pp), ds=st?Math.hypot(st.x-puck.x,st.y-puck.y):1e9;
+      if(st){ wMove(st,pp,dt,400); st.pickCool=Math.min(st.pickCool,0); if(ds<38){ givePuck(st); if(st!==a){ st.shotCool=0; doPass(st,a); Wt.passCd=.7; } } }
+      if(st!==a&&Wt.hold>1.2){ const da=Math.hypot(a.x-puck.x,a.y-puck.y); wMove(a,pp,dt,400); if(da<38) givePuck(a); }
     }
   }
   if(Wt.shT==null||time-Wt.shT>.25){ Wt.shT=time; wSync(); }
@@ -5396,8 +5398,8 @@ function watchClock(dt){
     if(e.p<Wt.p||e.k==='period-start'){ Wt.i++; continue; }
     if(e.p>Wt.p){ if(nt>=wLen(Wt.p)){ Wt.t=wLen(Wt.p); clock=0; wEndPeriod(); return; } break; }
     if(e.t<=nt){
-      if(!wReady(e)){ Wt.hold=(Wt.hold||0)+dt; if(Wt.hold<2.2){ Wt.t=Math.max(Wt.t,e.t-.01); clock=wLen(Wt.p)-Wt.t; return; } }
-      if(Wt.hold>=2.2) Wt.capN=(Wt.capN||0)+1;
+      if(!wReady(e)){ Wt.hold=(Wt.hold||0)+dt; if(Wt.hold<3){ Wt.t=Math.max(Wt.t,e.t-.01); clock=wLen(Wt.p)-Wt.t; return; } }
+      if(Wt.hold>=3){ Wt.capN=(Wt.capN||0)+1; const c=(Wt.capK=Wt.capK||{}); const a=Wt.act, o=puck.owner; const why=e.k+':'+(!a?'noact':o===a?'far':o?(o.side===a.side?(o.isG?'gk':'mate'):'opp'):'loose'); c[why]=(c[why]||0)+1; }
       Wt.hold=0; Wt.t=e.t; Wt.i++; Wt.exT=time; wDo(e); if(Wt.staged!==Wt.i) Wt.evT=null; clock=wLen(Wt.p)-Wt.t; if(state!=='play'||!G||G.watch!==Wt||Wt.allow!=null) return; continue; }
     break;
   }
@@ -5467,10 +5469,10 @@ function wBar(){
   if(!Wt||state==='menu'||state==='hub'||state==='over'){ b.style.display='none'; return; }
   b.style.display='flex';
   const sp=[1,2,5,10,20].map(v=>`<button data-ws="${v}" style="border:0;border-radius:8px;padding:3px 8px;font:700 12px system-ui;cursor:pointer;background:${v===wSpeed?'#3b82f6':'#1e293b'};color:#fff">${v}×</button>`).join('');
-  b.innerHTML=`<span style="color:#f87171">📺 ${Wt.live?'LIVE':'REAL'} GAME</span><span>${esc(Wt.d.away.ab)} @ ${esc(Wt.d.home.ab)}</span><span style="opacity:.9">${Wt.wait?'⏳ Caught up, waiting for the next real play…':(Wt.note||'Every shot, hit, faceoff, penalty and goal happens where it really did.')}</span><span style="display:flex;gap:4px">${sp}<button data-wn="1" style="border:0;border-radius:8px;padding:3px 8px;font:700 12px system-ui;cursor:pointer;background:#1e293b;color:#fff">${wReal?'👤 Real names':'🎭 Made-up names'}</button></span>`;
+  b.innerHTML=`<span style="color:#f87171">📺 ${Wt.liveNow?'⚡ LIVE NOW':Wt.live?'LIVE':'REAL'} GAME</span><span>${esc(Wt.d.away.ab)} @ ${esc(Wt.d.home.ab)}</span><span style="opacity:.9">${Wt.wait?'⏳ Caught up, waiting for the next real play…':(Wt.note||'Every shot, hit, faceoff, penalty and goal happens where it really did.')}</span><span style="display:flex;gap:4px">${sp}<button data-wn="1" style="border:0;border-radius:8px;padding:3px 8px;font:700 12px system-ui;cursor:pointer;background:#1e293b;color:#fff">${wReal?'👤 Real names':'🎭 Made-up names'}</button></span>`;
 }
 setInterval(()=>{ try{ if(G&&G.watch) wBar(); else { const b=$('wBar'); if(b) b.style.display='none'; } }catch(e){} },700);
-async function startWatch(id){
+async function startWatch(id,goLive){
   wPickMsg('Loading the real game…');
   const d=await fetch(WSRV+'/nhl/replay?id='+encodeURIComponent(id)).then(r=>r.json()).catch(()=>null);
   if(!d||!d.plays||!d.home){ wPickMsg('Could not load that game. Try another one.'); return; }
@@ -5487,14 +5489,20 @@ async function startWatch(id){
   const okR=r=>r.filter(p=>p.pos==='G').length>=1&&r.filter(p=>p.pos==='D').length>=4&&r.filter(p=>p.pos!=='D'&&p.pos!=='G').length>=8;
   if(!okR(rH)||!okR(rA)){ rH=DEF[h].roster; rA=DEF[a].roster; for(const k in map) delete map[k]; }
   const o={kind:'watch',t:[h,a],kit:[0,1],rosters:[rH,rA],lineup:'full',humans:[],ai:[.75,.75],ups:null,sudden:false,home:null};
-  lastStart=()=>startWatch(id);
+  lastStart=()=>startWatch(id,goLive);
   OUTDOOR=false;
   beginGame(o); setView(view);
   const Wt={id,d,map,side:sideOf,sh:Object.keys(map).length?(d.sh||[]):[],i:0,t:0,p:1,act:null,vic:null,live:!/^(OFF|FINAL)$/.test(d.state),foWin:null,allow:null,goalT:0,faceAt:0,staged:-1,note:''};
   G.watch=Wt;
   for(const side of [0,1]){ const st=Wt.sh.filter(z=>z[1]===1&&map[z[0]]&&map[z[0]].pos==='G'&&sideOf[z[0]]===side).sort((x,y)=>x[2]-y[2])[0]; if(st){ const g=goalies[side]; g.pl=map[st[0]]; g.num=g.pl.num; const b=boxRec(g.pl); b.gk=true; b.side=side; } }
   wSync();
-  if(Wt.live) Wt.poll=setInterval(()=>wPoll(Wt),30000);
+  if(Wt.live&&goLive){
+    const P=d.plays; let k=-1; for(let j=P.length-1;j>=0;j--) if(P[j].k==='faceoff'||P[j].k==='period-start'){ k=j; break; }
+    if(k>0){ Wt.i=k; Wt.p=P[k].p; Wt.t=P[k].t; Wt.faceAt=Wt.t; period=Math.min(4,Wt.p); clock=wLen(Wt.p)-Wt.t;
+      for(let j=k;j>=0;j--) if(P[j].k==='goal'&&P[j].h!=null){ score[0]=P[j].h; score[1]=P[j].a; break; }
+      wSpeed=1; Wt.liveNow=true; }
+  }
+  if(Wt.live) Wt.poll=setInterval(()=>wPoll(Wt),8000);
   toast(`Watching the real ${d.away.ab} at ${d.home.ab} game with our own players. Speed and real or made-up names are at the bottom.`);
   wBar();
 }
@@ -5515,7 +5523,7 @@ async function wPickOpen(){
   p.addEventListener('click',ev=>{
     if(ev.target===p||ev.target.closest('[data-wx]')){ wPickClose(); return; }
     const d=ev.target.closest('[data-wd]'); if(d){ wDay=Math.min(0,wDay+(+d.dataset.wd)); wPickList(); return; }
-    const g=ev.target.closest('[data-wg]'); if(g&&!g.disabled) startWatch(g.dataset.wg);
+    const g=ev.target.closest('[data-wg]'); if(g&&!g.disabled) startWatch(g.dataset.wg,!!g.dataset.live);
   });
   wPickList();
 }
@@ -5531,7 +5539,7 @@ async function wPickList(){
   L.innerHTML=gs.map(g=>{
     const live=/LIVE|CRIT/.test(g.state), done=/OFF|FINAL/.test(g.state), ok=live||done;
     const st=live?'<span style="color:#f87171">● LIVE</span>':done?'Final':new Date(g.start).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-    return `<button data-wg="${g.id}" ${ok?'':'disabled'} style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;margin:4px 0;padding:10px 12px;border-radius:10px;border:1px solid #334155;background:${ok?'#1e293b':'#111827'};color:${ok?'#fff':'#64748b'};cursor:${ok?'pointer':'default'};font:600 14px system-ui"><span>${esc(g.away.ab)} ${g.away.score??''} @ ${esc(g.home.ab)} ${g.home.score??''}</span><span>${st} ${ok?'▶':''}</span></button>`;
+    return `<button data-wg="${g.id}" ${ok?'':'disabled'} style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;margin:4px 0;padding:10px 12px;border-radius:10px;border:1px solid #334155;background:${ok?'#1e293b':'#111827'};color:${ok?'#fff':'#64748b'};cursor:${ok?'pointer':'default'};font:600 14px system-ui"><span>${esc(g.away.ab)} ${g.away.score??''} @ ${esc(g.home.ab)} ${g.home.score??''}</span><span>${st} ${ok?'▶':''}</span></button>`+(live?`<button data-wg="${g.id}" data-live="1" style="display:block;width:100%;margin:-2px 0 8px;padding:7px;border-radius:10px;border:1px solid #f87171;background:#3b0d0d;color:#fecaca;cursor:pointer;font:700 13px system-ui">⚡ Jump to live (right now, real speed)</button>`:'');
   }).join('');
 }
 buildIce(); buildCrowd2d();

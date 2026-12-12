@@ -408,7 +408,7 @@ export default {
       const P=url.pathname, q=url.searchParams, UA={headers:{'user-agent':'ArcadeRivals/1.0'}};
       let key, src, ttl=60;
       if(P==='/nhl/day'){ const d=/^\d{4}-\d{2}-\d{2}$/.test(q.get('d')||'')?q.get('d'):new Date(Date.now()-5*3600e3).toISOString().slice(0,10); key='day/'+d; src='https://api-web.nhle.com/v1/score/'+d; }
-      else { const id=String(q.get('id')||'').replace(/\D/g,'').slice(0,12); if(id.length<10) return J({err:'bad'},400); key='rp/'+id; src='https://api-web.nhle.com/v1/gamecenter/'+id+'/play-by-play'; ttl=30; }
+      else { const id=String(q.get('id')||'').replace(/\D/g,'').slice(0,12); if(id.length<10) return J({err:'bad'},400); key='rp/'+id; src='https://api-web.nhle.com/v1/gamecenter/'+id+'/play-by-play'; ttl=8; }
       const c=caches.default, ck=new Request('https://nhl.cache/w4/'+key); let r=await c.match(ck);
       if(!r){ const up=await fetch(src,UA).catch(()=>null); if(!up||!up.ok) return J({err:'nhl'},502); const d=await up.json(); let out;
         if(P==='/nhl/day'){ out={date:d.currentDate,prev:d.prevDate,next:d.nextDate,games:(d.games||[]).map(g=>({id:g.id,state:g.gameState,start:g.startTimeUTC,away:{ab:g.awayTeam.abbrev,score:g.awayTeam.score},home:{ab:g.homeTeam.abbrev,score:g.homeTeam.score},per:(g.periodDescriptor||{}).number||0}))}; }
