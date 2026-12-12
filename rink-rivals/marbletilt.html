@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Marble Tilt</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Marble Tilt: tilt the wooden maze to roll the marble into the green goal. Avoid the holes, grab the gems. */
+(function(){
+const W=640, H=860, BR=13, WT=8, TOPY=118, AREA_H=680;
+const {rr,text,clamp}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+let G=null, joy=null;
+function sizes(L,mode){ const e=mode==='easy'; const c=Math.min(e?6:8,(e?4:5)+Math.floor((L-1)/2)), r=Math.min(e?7:9,(e?5:6)+Math.floor((L-1)/2)); return [c,r]; }
+function maze(cols,rows){ // recursive backtracker; walls stored per cell: [right, bottom]
+  const right=new Uint8Array(cols*rows).fill(1), bottom=new Uint8Array(cols*rows).fill(1), seen=new Uint8Array(cols*rows); const st=[0]; seen[0]=1;
+  while(st.length){ const c=st[st.length-1], x=c%cols, y=c/cols|0; const nb=[]; if(x>0&&!seen[c-1]) nb.push(c-1); if(x<cols-1&&!seen[c+1]) nb.push(c+1); if(y>0&&!seen[c-cols]) nb.push(c-cols); if(y<rows-1&&!seen[c+cols]) nb.push(c+cols);
+    if(!nb.length){ st.pop(); continue; } const n=nb[Math.floor(Math.random()*nb.length)]; if(n===c+1) right[c]=0; else if(n===c-1) right[n]=0; else if(n===c+cols) bottom[c]=0; else bottom[n]=0; seen[n]=1; st.push(n); }
+  // knock out a few extra walls so there are loops
+  for(let k=0;k<Math.floor(cols*rows/8);k++){ const c=Math.floor(Math.random()*cols*rows); if(Math.random()<.5&&c%cols<cols-1) right[c]=0; else if((c/cols|0)<rows-1) bottom[c]=0; }
+  return {right,bottom}; }
+function pathCells(cols,rows,M,a,b){ const prev=new Int32Array(cols*rows).fill(-1); prev[a]=a; const q=[a];
+  for(let h=0;h<q.length;h++){ const c=q[h]; if(c===b) break; const x=c%cols, y=c/cols|0; const nbs=[]; if(x<cols-1&&!M.right[c]) nbs.push(c+1); if(x>0&&!M.right[c-1]) nbs.push(c-1); if(y<rows-1&&!M.bottom[c]) nbs.push(c+cols); if(y>0&&!M.bottom[c-cols]) nbs.push(c-cols); for(const n of nbs) if(prev[n]<0){ prev[n]=c; q.push(n); } }
+  const out=new Set(); let c=b; while(c!==a){ out.add(c); c=prev[c]; } out.add(a); return out; }
+function newGame(mode){ G={mode,level:0,score:0,over:false,t:0,lives:mode==='easy'?5:3,lvN:mode==='easy'?6:8,gems:0,fx:[]}; nextLevel(); }
+function nextLevel(){ G.level++; const [cols,rows]=sizes(G.level,G.mode); const cs=Math.floor(Math.min((W-40)/cols,AREA_H/rows)); const ox=(W-cs*cols)/2, oy=TOPY+(AREA_H-cs*rows)/2;
+  const M=maze(cols,rows); const start=0, goal=cols*rows-1; const path=pathCells(cols,rows,M,start,goal);
+  const free=[]; for(let i=0;i<cols*rows;i++) if(!path.has(i)&&i!==start) free.push(i); free.sort(()=>Math.random()-.5);
+  const nPits=Math.min(free.length,Math.floor(cols*rows*(.12+G.level*.015))); const pits=[]; const ctr=i=>({x:ox+(i%cols+.5)*cs,y:oy+((i/cols|0)+.5)*cs});
+  for(let k=0;k<nPits;k++){ const c=ctr(free[k]); pits.push({x:c.x+(Math.random()-.5)*cs*.25,y:c.y+(Math.random()-.5)*cs*.25,r:cs*.24}); }
+  // a few holes on the main route too, pushed to one side so there is room to roll past
+  const pv=[...path].filter(i=>i!==start&&i!==goal).sort(()=>Math.random()-.5); const nOn=Math.min(pv.length,G.level>2?Math.floor(G.level/2):0);
+  for(let k=0;k<nOn;k++){ const c=ctr(pv[k]); const a=Math.floor(Math.random()*4)*Math.PI/2; pits.push({x:c.x+Math.cos(a)*cs*.27,y:c.y+Math.sin(a)*cs*.27,r:cs*.17}); }
+  const gems=[]; for(let k=nPits;k<Math.min(free.length,nPits+3);k++){ const c=ctr(free[k]); gems.push({x:c.x,y:c.y,got:false}); }
+  // build wall rectangles
+  const walls=[]; walls.push({x:ox-WT,y:oy-WT,w:cols*cs+2*WT,h:WT},{x:ox-WT,y:oy+rows*cs,w:cols*cs+2*WT,h:WT},{x:ox-WT,y:oy,w:WT,h:rows*cs},{x:ox+cols*cs,y:oy,w:WT,h:rows*cs});
+  for(let i=0;i<cols*rows;i++){ const x=i%cols, y=i/cols|0; if(M.right[i]&&x<cols-1) walls.push({x:ox+(x+1)*cs-WT/2,y:oy+y*cs-WT/2,w:WT,h:cs+WT}); if(M.bottom[i]&&y<rows-1) walls.push({x:ox+x*cs-WT/2,y:oy+(y+1)*cs-WT/2,w:cs+WT,h:WT}); }
+  const s=ctr(start), gg=ctr(goal);
+  Object.assign(G,{cols,rows,cs,ox,oy,walls,pits,gems,start:s,goal:{x:gg.x,y:gg.y,r:cs*.28},ball:{x:s.x,y:s.y,vx:0,vy:0},fall:0,done:false,doneT:0,lt:0,tilt:{x:0,y:0}}); }
+function collide(b){ for(const w of G.walls){ const cx=clamp(b.x,w.x,w.x+w.w), cy=clamp(b.y,w.y,w.y+w.h); const dx=b.x-cx, dy=b.y-cy, d2=dx*dx+dy*dy; if(d2<BR*BR){ const d=Math.sqrt(d2)||.001; let nx=dx/d, ny=dy/d; if(d2<1e-6){ nx=0; ny=-1; }
+      b.x=cx+nx*BR; b.y=cy+ny*BR; const vn=b.vx*nx+b.vy*ny; if(vn<0){ b.vx-=1.35*vn*nx; b.vy-=1.35*vn*ny; if(vn<-140) AK.tone(160+Math.random()*40,.03,'triangle',Math.min(.05,-vn/6000)); } } } }
+function update(dt){ if(!G||G.over) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1);
+  if(G.done){ G.doneT+=dt; return; } G.lt+=dt;
+  // tilt from keys or the on-screen stick
+  let tx=0, ty=0; const K=AK.keys; if(K.has('ArrowLeft')||K.has('KeyA')) tx-=1; if(K.has('ArrowRight')||K.has('KeyD')) tx+=1; if(K.has('ArrowUp')||K.has('KeyW')) ty-=1; if(K.has('ArrowDown')||K.has('KeyS')) ty+=1;
+  if(joy&&joy.on){ tx=clamp((joy.x-joy.sx)/70,-1,1); ty=clamp((joy.y-joy.sy)/70,-1,1); }
+  G.tilt.x+=(tx-G.tilt.x)*Math.min(1,dt*10); G.tilt.y+=(ty-G.tilt.y)*Math.min(1,dt*10);
+  const b=G.ball;
+  if(G.fall>0){ G.fall+=dt; if(G.fall>.7){ G.fall=0; G.lives--; if(G.lives<=0){ end(); return; } b.x=G.start.x; b.y=G.start.y; b.vx=b.vy=0; } return; }
+  const sub=4; for(let s=0;s<sub;s++){ const h=dt/sub; b.vx+=G.tilt.x*820*h; b.vy+=G.tilt.y*820*h; b.vx*=Math.pow(.6,h); b.vy*=Math.pow(.6,h); const sp=Math.hypot(b.vx,b.vy); if(sp>520){ b.vx*=520/sp; b.vy*=520/sp; } b.x+=b.vx*h; b.y+=b.vy*h; collide(b); }
+  for(const gm of G.gems) if(!gm.got&&Math.hypot(gm.x-b.x,gm.y-b.y)<BR+12){ gm.got=true; G.gems++; G.score+=100*G.level; AK.sfx('coin'); G.fx.push({txt:'+'+100*G.level,x:gm.x,y:gm.y,t:0}); }
+  for(const p of G.pits) if(Math.hypot(p.x-b.x,p.y-b.y)<p.r*.85){ G.fall=.001; G.fallAt={x:p.x,y:p.y}; AK.sfx('lose'); return; }
+  if(Math.hypot(G.goal.x-b.x,G.goal.y-b.y)<G.goal.r*.8){ G.done=true; G.doneT=0; const tb=Math.max(0,Math.round((10+G.cols*G.rows*.6-G.lt)*20)); const pts=300*G.level+tb; G.lastPts=pts; G.score+=pts; AK.sfx('win'); } }
+function next(){ if(G.level>=G.lvN){ G.over=true; const sc=G.score; AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Maze master!',win:true,stats:[['Gems',G.gems],['Lives left',G.lives]]}); return; } nextLevel(); }
+function end(){ G.over=true; const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Out of marbles!',stats:[['Level',G.level],['Gems',G.gems]]}),300); }
+function draw(g){ g.fillStyle='#1c1917'; g.fillRect(0,0,W,H); if(!G) return;
+  T('Maze '+G.level+' / '+G.lvN,24,36,26,'#fafaf9','left',700); T(G.score.toLocaleString()+' pts',W-24,36,26,'#fbbf24','right',700); T('⚪'.repeat(Math.max(0,G.lives)),24,80,20,'#fff','left',700); T('💎 '+G.gems,W-24,80,20,'#67e8f9','right',700);
+  const {cols,rows,cs,ox,oy}=G; const sh=4;
+  rr(ox-WT-8,oy-WT-8,cols*cs+2*WT+16,rows*cs+2*WT+16,14); g.fillStyle='#7c2d12'; g.fill();
+  g.fillStyle='#d6a76c'; g.fillRect(ox,oy,cols*cs,rows*cs); g.strokeStyle='rgba(120,53,15,.12)'; g.lineWidth=2; for(let y=oy+10;y<oy+rows*cs;y+=14){ g.beginPath(); g.moveTo(ox,y); g.bezierCurveTo(ox+cols*cs*.3,y+4,ox+cols*cs*.6,y-4,ox+cols*cs,y); g.stroke(); }
+  g.fillStyle='rgba(22,163,74,.9)'; g.beginPath(); g.arc(G.goal.x,G.goal.y,G.goal.r,0,7); g.fill(); g.strokeStyle='#14532d'; g.lineWidth=4; g.stroke(); T('🏁',G.goal.x,G.goal.y+2,G.goal.r*1.1,'#fff','center',700);
+  for(const p of G.pits){ const gr=g.createRadialGradient(p.x,p.y,1,p.x,p.y,p.r); gr.addColorStop(0,'#000'); gr.addColorStop(.75,'#1c1917'); gr.addColorStop(1,'#57534e'); g.fillStyle=gr; g.beginPath(); g.arc(p.x,p.y,p.r,0,7); g.fill(); }
+  for(const gm of G.gems) if(!gm.got) T('💎',gm.x,gm.y+Math.sin(G.t*4+gm.x)*3,22,'#fff','center',700);
+  g.fillStyle='rgba(0,0,0,.25)'; for(const w of G.walls) g.fillRect(w.x+sh,w.y+sh,w.w,w.h); g.fillStyle='#92400e'; for(const w of G.walls) g.fillRect(w.x,w.y,w.w,w.h); g.fillStyle='#b45309'; for(const w of G.walls) g.fillRect(w.x,w.y,w.w,Math.min(3,w.h));
+  const b=G.ball; let bx=b.x, by=b.y, s=1; if(G.fall>0){ const k=Math.min(1,G.fall/.5); bx=b.x+(G.fallAt.x-b.x)*k; by=b.y+(G.fallAt.y-b.y)*k; s=1-k*.8; }
+  g.fillStyle='rgba(0,0,0,.3)'; g.beginPath(); g.arc(bx+3,by+4,BR*s,0,7); g.fill(); const gr=g.createRadialGradient(bx-4*s,by-5*s,1,bx,by,BR*s); gr.addColorStop(0,'#fff'); gr.addColorStop(.4,'#cbd5e1'); gr.addColorStop(1,'#475569'); g.fillStyle=gr; g.beginPath(); g.arc(bx,by,BR*s,0,7); g.fill();
+  for(const f of G.fx){ g.globalAlpha=1-f.t; T(f.txt,f.x,f.y-f.t*40,22,'#a5f3fc','center',700); g.globalAlpha=1; }
+  if(joy&&joy.on){ g.strokeStyle='rgba(255,255,255,.35)'; g.lineWidth=3; g.beginPath(); g.arc(joy.sx,joy.sy,70,0,7); g.stroke(); g.fillStyle='rgba(255,255,255,.4)'; g.beginPath(); g.arc(joy.sx+clamp(joy.x-joy.sx,-70,70),joy.sy+clamp(joy.y-joy.sy,-70,70),26,0,7); g.fill(); }
+  else if(!G.done&&G.lt<4&&G.level===1) T('Hold & drag anywhere to tilt (or arrow keys)',W/2,H-30,19,'#d6d3d1','center',700);
+  if(G.done){ g.globalAlpha=Math.min(1,G.doneT*3); rr(W/2-180,H/2-70,360,140,20); g.fillStyle='rgba(20,83,45,.95)'; g.fill(); T('Goal! +'+G.lastPts,W/2,H/2-26,32,'#fff','center',700); T(G.level>=G.lvN?'Tap to finish':'Tap for the next maze',W/2,H/2+22,20,'#bbf7d0','center',700); g.globalAlpha=1; } }
+AK.init({ id:'marbletilt', title:'Marble Tilt', icon:'⚪', W, H, accent:'#b45309', sub:'Tilt the maze, roll to the goal',
+  modes:[{k:'classic',n:'Classic',d:'8 mazes, 3 marbles'},{k:'easy',n:'Easy',d:'6 smaller mazes, 5 marbles'}],
+  goals:[[3000,'Score 3,000',50],[8000,'Score 8,000',200],[14000,'Score 14,000',600]],
+  how:'<b>Hold and drag</b> anywhere to tilt the board (or use the <b>arrow keys</b>). The marble rolls downhill. Get it into the <b>🏁 green goal</b>. Don\'t let it drop into the <b>holes</b>! Grab <b>💎 gems</b> for bonus points, and finish fast for a time bonus.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>{ newGame(m); joy=null; }, onQuit:()=>{ G=null; joy=null; },
+  onKey:(c,down)=>{ if(down&&G&&G.done&&G.doneT>.3&&(c==='Enter'||c==='Space')) next(); },
+  onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='down'){ if(G.done){ if(G.doneT>.3) next(); return; } joy={on:true,sx:pt.x,sy:pt.y,x:pt.x,y:pt.y}; } else if(type==='move'&&joy){ joy.x=pt.x; joy.y=pt.y; } else if(type==='up'&&joy){ joy.on=false; } } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__MT={ get G(){ return G; }, next, pathCells };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
