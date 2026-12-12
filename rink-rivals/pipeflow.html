@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Pipe Flow</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Pipe Flow: every tile is a piece of pipe. Tap tiles to turn them so water from the pump reaches every pipe on the board.
+   Each board is one connected network with no loops, built from a solved layout and then scrambled. */
+(function(){
+const W=600, H=820, TOP=150;
+const {rr,text,clamp,lerp}=AK;
+const N_=1,E_=2,S_=4,W_=8, DIR=[[0,-1,N_,S_],[1,0,E_,W_],[0,1,S_,N_],[-1,0,W_,E_]];
+let G=null;
+const rot=m=>((m<<1)|(m>>3))&15;
+function newGame(mode){ G={mode,lvl:0,score:0,over:false,t:0,fx:[],taps:0,total:0}; nextLevel(); }
+function nextLevel(){ G.lvl++; const n=Math.min(9,4+Math.ceil(G.lvl/2)); G.n=n; G.cs=Math.min((W-40)/n,600/n); G.ox=(W-n*G.cs)/2; G.oy=TOP+(620-n*G.cs)/2;
+  const m=Array.from({length:n},()=>Array(n).fill(0)), seen=Array.from({length:n},()=>Array(n).fill(false));
+  const sx=Math.floor(n/2), sy=Math.floor(n/2), st=[[sx,sy]]; seen[sy][sx]=true;
+  while(st.length){ const [x,y]=st[st.length-1]; const opts=DIR.filter(([dx,dy])=>{ const X=x+dx,Y=y+dy; return X>=0&&Y>=0&&X<n&&Y<n&&!seen[Y][X]; });
+    if(!opts.length){ st.pop(); continue; } // prefer branching: sometimes continue from a random earlier cell
+    const [dx,dy,a,b]=opts[Math.floor(Math.random()*opts.length)], X=x+dx, Y=y+dy; m[y][x]|=a; m[Y][X]|=b; seen[Y][X]=true; st.push([X,Y]);
+    if(Math.random()<.3&&st.length>2){ const i=Math.floor(Math.random()*st.length); st.push(st.splice(i,1)[0]); } }
+  G.tiles=[]; let need=0; for(let y=0;y<n;y++) for(let x=0;x<n;x++){ let mm=m[y][x], turns=Math.floor(Math.random()*4); const sol=mm; for(let k=0;k<turns;k++) mm=rot(mm);
+    let min=0, c=mm; while(c!==sol&&min<4){ c=rot(c); min++; } need+=min===4?0:min; G.tiles.push({x,y,m:mm,sol,ang:0,src:x===sx&&y===sy}); }
+  G.src=[sx,sy]; G.need=need; G.levelTaps=0; G.done=false; G.time=G.mode==='relax'?0:Math.round(n*n*1.6+10); flow(); AK.sfx('power'); }
+function tile(x,y){ return G.tiles[y*G.n+x]; }
+function flow(){ for(const t of G.tiles) t.wet=false; const q=[G.src]; tile(...G.src).wet=true; let c=1;
+  while(q.length){ const [x,y]=q.shift(), t=tile(x,y); for(const [dx,dy,a,b] of DIR){ if(!(t.m&a)) continue; const X=x+dx,Y=y+dy; if(X<0||Y<0||X>=G.n||Y>=G.n) continue; const u=tile(X,Y); if(u.wet||!(u.m&b)) continue; u.wet=true; c++; q.push([X,Y]); } }
+  G.wet=c; return c===G.tiles.length; }
+function tap(x,y){ if(!G||G.over||G.done) return; const t=tile(x,y); if(!t) return; t.m=rot(t.m); t.ang-=Math.PI/2; G.taps++; G.levelTaps++; AK.sfx('click');
+  if(flow()){ G.done=true; const n=G.n, extra=Math.max(0,G.levelTaps-G.need), pts=Math.max(n*n*10,n*n*40-extra*15)+Math.round(G.time*10); G.score+=pts; G.total++;
+    AK.sfx('win'); AK.toast(`💧 Board ${G.lvl} flowing! +${pts}`,1500); setTimeout(()=>{ if(!G||G.over) return; if(G.mode==='relax'&&G.lvl>=8){ end(true); } else nextLevel(); },1400); } }
+function end(win){ if(G.over) return; G.over=true; AK.sfx(win?'win':'lose'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',win,title:win?'Every board flowing!':'The water ran out!',stats:[['Boards',G.total],['Taps',G.taps]]}),500); }
+function update(dt){ G.t+=dt; for(const t of G.tiles) t.ang=lerp(t.ang,0,Math.min(1,dt*16)); for(const f of G.fx){ f.t-=dt; } G.fx=G.fx.filter(f=>f.t>0);
+  if(!G.over&&!G.done&&G.mode!=='relax'){ G.time-=dt; if(G.time<=0){ G.time=0; end(false); } } }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0c4a6e'); bg.addColorStop(1,'#082f49'); g.fillStyle=bg; g.fillRect(0,0,W,H);
+  if(!G){ text('🚰',W/2,H/2,100,'#fff','center'); return; }
+  rr(16,16,W-32,100,18); g.fillStyle='rgba(0,0,0,.28)'; g.fill(); text(`Board ${G.lvl}`,36,50,26,'#fff'); text(`${G.n}×${G.n}`,36,86,16,'#bae6fd');
+  text(`⭐ ${G.score.toLocaleString()}`,W/2,50,24,'#fde047','center'); if(G.mode!=='relax') text(`⏱ ${Math.ceil(G.time)}`,W-36,50,24,G.time<10?'#fca5a5':'#fff','right');
+  const pct=G.wet/G.tiles.length; rr(W/2-120,76,240,14,7); g.fillStyle='rgba(255,255,255,.12)'; g.fill(); rr(W/2-120,76,240*pct,14,7); g.fillStyle='#38bdf8'; g.fill(); text(`${Math.round(pct*100)}% flowing`,W-36,84,14,'#bae6fd','right');
+  const cs=G.cs, n=G.n; rr(G.ox-8,G.oy-8,n*cs+16,n*cs+16,14); g.fillStyle='#1e293b'; g.fill();
+  for(const t of G.tiles){ const cx=G.ox+t.x*cs+cs/2, cy=G.oy+t.y*cs+cs/2; rr(cx-cs/2+2,cy-cs/2+2,cs-4,cs-4,8); g.fillStyle=G.done?'#164e63':'#334155'; g.fill();
+    g.save(); g.translate(cx,cy); g.rotate(t.ang); g.lineCap='round';
+    for(const pass of [0,1]){ g.strokeStyle=pass?(t.wet?'#38bdf8':'#64748b'):'#0f172a'; g.lineWidth=pass?cs*.2:cs*.3;
+      for(const [dx,dy,a] of DIR) if(t.m&a){ g.beginPath(); g.moveTo(0,0); g.lineTo(dx*cs/2,dy*cs/2); g.stroke(); } }
+    if(t.wet&&!G.done){ g.fillStyle='rgba(255,255,255,.6)'; const ph=(G.t*2)%1; for(const [dx,dy,a] of DIR) if(t.m&a){ g.beginPath(); g.arc(dx*cs/2*ph,dy*cs/2*ph,cs*.04,0,7); g.fill(); } }
+    const deg=[1,2,4,8].filter(b=>t.m&b).length; if(deg===1&&!t.src){ g.beginPath(); g.arc(0,0,cs*.17,0,7); g.fillStyle=t.wet?'#22c55e':'#94a3b8'; g.fill(); }
+    g.restore(); if(t.src){ g.beginPath(); g.arc(cx,cy,cs*.26,0,7); g.fillStyle='#0ea5e9'; g.fill(); g.strokeStyle='#e0f2fe'; g.lineWidth=3; g.stroke(); text('💧',cx,cy+1,cs*.3,'#fff','center',700,false); } }
+  text(G.mode==='relax'?'Tap a pipe to turn it · no timer':'Tap a pipe to turn it · green ends are taps to fill',W/2,H-24,15,'rgba(255,255,255,.55)','center'); }
+AK.init({ id:'pipeflow', daily:'classic', goals:[[3000,'Score 3,000',60],[10000,'Score 10,000',200],[25000,'Score 25,000',600]],
+  title:'Pipe Flow', icon:'🚰', W, H, accent:'#0ea5e9', sub:'Turn the pipes so water reaches every one!',
+  modes:[{k:'classic',n:'Classic',d:'Race the clock · boards keep growing'},{k:'relax',n:'Relax',d:'No timer · 8 boards'}],
+  how:'Water starts at the <b>💧 pump</b>. <b>Tap</b> any pipe to turn it a quarter turn. Connect every pipe on the board so water flows all the way to every <b>end tap</b>, and the board is done! Fewer taps and time left over score more. Every board can be solved.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(type!=='down'||!G) return; const x=Math.floor((pt.x-G.ox)/G.cs), y=Math.floor((pt.y-G.oy)/G.cs); if(x>=0&&y>=0&&x<G.n&&y<G.n) tap(x,y); } });
+AK.loop(dt=>{ if(G) update(Math.min(dt,1/30)); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__PF={ get G(){ return G; }, tap, rot };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
