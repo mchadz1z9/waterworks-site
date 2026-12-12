@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Campsite</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Campsite: pitch one tent next to every tree. Tents can't touch each other (not even corners), and the numbers say how many tents go in each row and column. Every puzzle has one answer. */
+(function(){
+const W=640, H=860, BX=84, BY=150, BW=520;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const SIZES={easy:6,classic:8,hard:10};
+let G=null;
+const rnd=n=>Math.floor(Math.random()*n);
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=rnd(i+1); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+const N4=[[0,-1],[1,0],[0,1],[-1,0]];
+// ---------- generator + solver ----------
+function makeLayout(n){ const tents=[], trees=new Set(), tset=new Set(); const want=Math.round(n*n/(n<=6?5.2:4.9));
+  const cells=shuffle([...Array(n*n).keys()]);
+  for(const c of cells){ if(tents.length>=want) break; const x=c%n, y=c/n|0; if(trees.has(c)) continue; let ok=true; for(let dy=-1;dy<=1&&ok;dy++) for(let dx=-1;dx<=1;dx++){ const a=x+dx,b=y+dy; if(a>=0&&b>=0&&a<n&&b<n&&tset.has(b*n+a)){ ok=false; break; } } if(!ok) continue;
+    const nb=shuffle(N4.map(([dx,dy])=>[x+dx,y+dy]).filter(([a,b])=>a>=0&&b>=0&&a<n&&b<n&&!trees.has(b*n+a)&&!tset.has(b*n+a))); if(!nb.length) continue;
+    // a tree cell must not be next to... anything is fine; it just can't be a tent spot
+    const [a,b]=nb[0]; let blocks=false; // don't put a tree where a tent already sits
+    if(tset.has(b*n+a)) blocks=true; if(blocks) continue; tents.push(c); tset.add(c); trees.add(b*n+a); }
+  return {tents:tset,trees}; }
+function solve(n,trees,rowC,colC,givens,cap){ const T=[...trees].sort((a,b)=>a-b); const used=new Uint8Array(n*n); const rowP=new Array(n).fill(0), colP=new Array(n).fill(0); const sols=new Set(); let nodes=0;
+  const opts=T.map(t=>{ const x=t%n,y=t/n|0; return N4.map(([dx,dy])=>[x+dx,y+dy]).filter(([a,b])=>a>=0&&b>=0&&a<n&&b<n&&!trees.has(b*n+a)).map(([a,b])=>b*n+a); });
+  // how many remaining trees could still reach each column (for pruning)
+  const colReach=[...Array(T.length+1)].map(()=>new Array(n).fill(0)); for(let k=T.length-1;k>=0;k--){ colReach[k]=colReach[k+1].slice(); const s=new Set(opts[k].map(c=>c%n)); for(const c of s) colReach[k][c]++; }
+  const rowReach=[...Array(T.length+1)].map(()=>new Array(n).fill(0)); for(let k=T.length-1;k>=0;k--){ rowReach[k]=rowReach[k+1].slice(); const s=new Set(opts[k].map(c=>c/n|0)); for(const r of s) rowReach[k][r]++; }
+  function free(c){ if(used[c]) return false; const x=c%n,y=c/n|0; for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const a=x+dx,b=y+dy; if((dx||dy)&&a>=0&&b>=0&&a<n&&b<n&&used[b*n+a]) return false; } return true; }
+  function rec(k){ if(++nodes>cap) return; if(sols.size>=2) return;
+    for(let i=0;i<n;i++){ if(rowP[i]+rowReach[k][i]<rowC[i]||colP[i]+colReach[k][i]<colC[i]) return; }
+    if(k===T.length){ for(let i=0;i<n;i++) if(rowP[i]!==rowC[i]||colP[i]!==colC[i]) return; for(const g of givens) if(!used[g]) return; const key=[]; for(let i=0;i<n*n;i++) if(used[i]) key.push(i); sols.add(key.join(',')); return; }
+    for(const c of opts[k]){ const x=c%n,y=c/n|0; if(rowP[y]>=rowC[y]||colP[x]>=colC[x]||!free(c)) continue; used[c]=1; rowP[y]++; colP[x]++; rec(k+1); used[c]=0; rowP[y]--; colP[x]--; if(sols.size>=2||nodes>cap) return; } }
+  rec(0); return {count:sols.size,sols:[...sols],capped:nodes>cap}; }
+function generate(mode){ const n=SIZES[mode];
+  for(let att=0;att<60;att++){ const {tents,trees}=makeLayout(n); if(tents.size<n*n/(n<=6?6.5:6)) continue;
+    const rowC=new Array(n).fill(0), colC=new Array(n).fill(0); for(const t of tents){ rowC[t/n|0]++; colC[t%n]++; }
+    const givens=[]; for(let k=0;k<4;k++){ const r=solve(n,trees,rowC,colC,givens,150000); if(r.capped) break; if(r.count===1) return {n,trees,tents,rowC,colC,givens};
+      const a=r.sols[0].split(',').map(Number), b=new Set(r.sols[1].split(',').map(Number)); const diff=a.filter(c=>!b.has(c)); if(!diff.length) break; givens.push(diff[rnd(diff.length)]); } }
+  return null; }
+// ---------- game ----------
+function newGame(mode){ let P=null; while(!P) P=generate(mode); G={mode,...P,st:new Uint8Array(P.n*P.n),t:0,hints:0,over:false,won:false,fx:[]}; for(const g of P.givens) G.st[g]=1; }
+// st: 0 empty, 1 tent, 2 grass
+function cs(){ return BW/G.n; }
+function counts(){ const n=G.n, r=new Array(n).fill(0), c=new Array(n).fill(0), gr=new Array(n).fill(0), gc=new Array(n).fill(0); for(let i=0;i<n*n;i++){ if(G.st[i]===1){ r[i/n|0]++; c[i%n]++; } if(G.st[i]===1||G.st[i]===2||G.trees.has(i)){ gr[i/n|0]++; gc[i%n]++; } } return {r,c,gr,gc}; }
+function touching(i){ const n=G.n, x=i%n, y=i/n|0; for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const a=x+dx,b=y+dy; if((dx||dy)&&a>=0&&b>=0&&a<n&&b<n&&G.st[b*n+a]===1) return true; } return false; }
+function nearTree(i){ const n=G.n, x=i%n, y=i/n|0; return N4.some(([dx,dy])=>{ const a=x+dx,b=y+dy; return a>=0&&b>=0&&a<n&&b<n&&G.trees.has(b*n+a); }); }
+function tap(i){ if(G.over||G.trees.has(i)||G.givens.includes(i)) return; G.st[i]=(G.st[i]+1)%3; AK.tone(G.st[i]===1?560:G.st[i]===2?360:260,.05,'triangle',.05); check(); }
+function fillLine(kind,idx){ const n=G.n; const {r,c}=counts(); const cur=kind==='r'?r[idx]:c[idx], need=kind==='r'?G.rowC[idx]:G.colC[idx]; if(cur!==need){ AK.tone(160,.05,'square',.03); return; }
+  for(let k=0;k<n;k++){ const i=kind==='r'?idx*n+k:k*n+idx; if(!G.trees.has(i)&&G.st[i]===0) G.st[i]=2; } AK.sfx('click'); }
+function check(){ for(let i=0;i<G.n*G.n;i++){ if((G.st[i]===1)!==G.tents.has(i)) return; } G.won=true; G.over=true; AK.sfx('win');
+  const base={easy:800,classic:1600,hard:2800}[G.mode], tp={easy:3,classic:4,hard:5}[G.mode]; const sc=Math.max(Math.round(base*.25),Math.round(base-G.t*tp-G.hints*150)); const m=Math.floor(G.t/60), s=Math.floor(G.t%60);
+  const g0=G; setTimeout(()=>{ if(G!==g0) return; AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Camp is set up!',win:true,stats:[['Time',m+':'+String(s).padStart(2,'0')],['Tents',G.tents.size],['Hints',G.hints]]}); },1100); }
+function hint(){ if(G.over) return; const n=G.n; const wrong=[]; for(let i=0;i<n*n;i++){ if(G.trees.has(i)) continue; if(G.st[i]===1&&!G.tents.has(i)) wrong.push([i,0]); else if(G.st[i]===2&&G.tents.has(i)) wrong.push([i,1]); }
+  let pick=wrong.length?wrong[rnd(wrong.length)]:null; if(!pick){ const miss=[...G.tents].filter(i=>G.st[i]!==1); if(!miss.length) return; pick=[miss[rnd(miss.length)],1]; }
+  G.st[pick[0]]=pick[1]; if(pick[1]===1) G.givens.push(pick[0]); G.hints++; G.fx.push({i:pick[0],t:0}); AK.sfx('coin'); check(); }
+const HB={x:W/2-120,y:BY+BW+70,w:240,h:56};
+function update(dt){ if(!G) return; if(!G.over) G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1); }
+function drawTree(g,x,y,s){ g.fillStyle='#78350f'; g.fillRect(x-s*.06,y+s*.1,s*.12,s*.26); g.fillStyle='#15803d'; g.beginPath(); g.arc(x,y-s*.02,s*.3,0,7); g.fill(); g.fillStyle='#22c55e'; g.beginPath(); g.arc(x-s*.09,y-s*.1,s*.15,0,7); g.fill(); }
+function drawTent(g,x,y,s,col){ g.fillStyle=col; g.beginPath(); g.moveTo(x,y-s*.3); g.lineTo(x+s*.34,y+s*.26); g.lineTo(x-s*.34,y+s*.26); g.closePath(); g.fill(); g.fillStyle='rgba(0,0,0,.35)'; g.beginPath(); g.moveTo(x,y-s*.05); g.lineTo(x+s*.1,y+s*.26); g.lineTo(x-s*.1,y+s*.26); g.fill(); }
+function draw(g){ g.fillStyle='#14532d'; g.fillRect(0,0,W,H); if(!G) return; const n=G.n, S=cs(); const {r,c,gr,gc}=counts();
+  const m=Math.floor(G.t/60), s=Math.floor(G.t%60); T({easy:'Easy',classic:'Classic',hard:'Hard'}[G.mode]+' · '+n+'×'+n,24,58,24,'#dcfce7','left',700); T('⏱ '+m+':'+String(s).padStart(2,'0'),W-24,58,24,'#bbf7d0','right',700);
+  T('🌲 '+G.trees.size+' trees · ⛺ '+G.st.reduce((a,v)=>a+(v===1),0)+' tents',W/2,100,18,'#bbf7d0','center',600);
+  for(let y=0;y<n;y++) for(let x=0;x<n;x++){ const i=y*n+x, px=BX+x*S, py=BY+y*S; g.fillStyle=(x+y)%2?'#4ade80':'#46d17a'; g.fillRect(px,py,S,S);
+    if(G.trees.has(i)) drawTree(g,px+S/2,py+S/2,S);
+    else if(G.st[i]===1){ const bad=touching(i)||!nearTree(i); drawTent(g,px+S/2,py+S/2,S,bad?'#ef4444':G.givens.includes(i)?'#c2410c':'#f97316'); }
+    else if(G.st[i]===2){ g.strokeStyle='#166534'; g.lineWidth=2; for(const [a,b] of [[-.12,0],[.1,.08],[0,-.1]]){ g.beginPath(); g.moveTo(px+S/2+a*S,py+S/2+b*S+S*.06); g.lineTo(px+S/2+a*S-S*.04,py+S/2+b*S-S*.06); g.moveTo(px+S/2+a*S,py+S/2+b*S+S*.06); g.lineTo(px+S/2+a*S+S*.04,py+S/2+b*S-S*.07); g.stroke(); } }
+    const f=G.fx.find(q=>q.i===i); if(f){ g.strokeStyle=`rgba(250,204,21,${1-f.t})`; g.lineWidth=4; g.strokeRect(px+2,py+2,S-4,S-4); } }
+  g.strokeStyle='rgba(20,83,45,.5)'; g.lineWidth=1; for(let k=0;k<=n;k++){ g.beginPath(); g.moveTo(BX+k*S,BY); g.lineTo(BX+k*S,BY+BW); g.stroke(); g.beginPath(); g.moveTo(BX,BY+k*S); g.lineTo(BX+BW,BY+k*S); g.stroke(); }
+  for(let k=0;k<n;k++){ const rc=r[k]>G.rowC[k]?'#fca5a5':r[k]===G.rowC[k]?(gr[k]===n?'#86efac':'#d9f99d'):'#fff'; T(String(G.rowC[k]),BX-28,BY+k*S+S/2+9,Math.min(26,S*.5),rc,'center',700);
+    const cc=c[k]>G.colC[k]?'#fca5a5':c[k]===G.colC[k]?(gc[k]===n?'#86efac':'#d9f99d'):'#fff'; T(String(G.colC[k]),BX+k*S+S/2,BY-16,Math.min(26,S*.5),cc,'center',700); }
+  T('Tap: tent → grass → empty · tap a number to fill its line with grass',W/2,BY+BW+40,15,'#bbf7d0','center',600);
+  rr(HB.x,HB.y,HB.w,HB.h,16); g.fillStyle='#ca8a04'; g.fill(); T('💡 Hint (−150)',W/2,HB.y+37,22,'#1c1917','center',700);
+  T('Every tree gets one tent beside it · tents never touch',W/2,H-30,16,'#bbf7d0','center',600);
+  if(G.won){ g.fillStyle='rgba(20,83,45,.7)'; g.fillRect(0,BY+BW/2-46,W,92); T('Camp is set up! ⛺',W/2,BY+BW/2+14,40,'#fef9c3','center',700); } }
+AK.init({ id:'campsite', title:'Campsite', icon:'⛺', W, H, accent:'#22c55e', sub:'Pitch a tent beside every tree',
+  modes:[{k:'classic',n:'Classic',d:'8×8 field'},{k:'easy',n:'Easy',d:'6×6 field'},{k:'hard',n:'Hard',d:'10×10 field'}],
+  goals:[[600,'Solve a puzzle',50],[1300,'Score 1,300',200],[2200,'Score 2,200',600]],
+  how:'Put <b>one tent next to each tree</b> (above, below, left or right of it). <b>Tents can\'t touch</b> each other, not even at the corners. The numbers on the edges tell you how many tents are in that <b>row</b> or <b>column</b>. Tap a square to place a <b>tent</b>, tap again to mark <b>grass</b> (no tent), and again to clear it. Tap a number to fill the rest of that line with grass once its tents are all placed. Every puzzle has exactly one answer.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(down&&G&&c==='KeyH') hint(); },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return; const S=cs(), n=G.n;
+    if(pt.x>=BX&&pt.x<BX+BW&&pt.y>=BY&&pt.y<BY+BW) return tap(Math.floor((pt.y-BY)/S)*n+Math.floor((pt.x-BX)/S));
+    if(pt.x<BX&&pt.x>BX-56&&pt.y>=BY&&pt.y<BY+BW) return fillLine('r',Math.floor((pt.y-BY)/S));
+    if(pt.y<BY&&pt.y>BY-44&&pt.x>=BX&&pt.x<BX+BW) return fillLine('c',Math.floor((pt.x-BX)/S));
+    if(pt.x>=HB.x&&pt.x<=HB.x+HB.w&&pt.y>=HB.y&&pt.y<=HB.y+HB.h) hint(); } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__CS={ get G(){ return G; }, generate, solve, tap, hint };
+})();
+</script>
+</body>
+</html>
