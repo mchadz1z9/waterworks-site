@@ -38,7 +38,27 @@
 #rrVc .vids video.me{position:absolute;right:8px;bottom:8px;width:32%;height:auto;aspect-ratio:4/3;border:2px solid #fff;border-radius:8px;transform:scaleX(-1)}
 #rrVc .vids.voice{aspect-ratio:auto;padding:20px 10px;text-align:center;background:radial-gradient(circle at 50% 30%,#1e3a8a,#0b1222)}#rrVc .vids.voice video{position:absolute;width:1px;height:1px;opacity:0;border:0}#rrVc .vids.voice .av{font-size:54px;animation:rrVoP 1.4s ease-in-out infinite alternate}#rrVc .vids.voice b{display:block;font-size:17px;margin-top:4px}@keyframes rrVoP{from{transform:scale(1)}to{transform:scale(1.12)}}
 #rrVc .code{font:900 30px ui-monospace,monospace;letter-spacing:.25em;color:#fde68a;text-align:center;margin:6px 0}
-#rrVc .m{color:#94a3b8;font-size:13px}#rrVc .err{color:#fca5a5;font-size:13px;margin-top:6px}`; document.head.appendChild(st); }
+#rrVc .m{color:#94a3b8;font-size:13px}#rrVc .err{color:#fca5a5;font-size:13px;margin-top:6px}
+#rrVc,#rrRing{background:linear-gradient(180deg,#0d1430,#0a0f22);border:1px solid rgba(129,140,248,.35);border-radius:20px;box-shadow:0 22px 60px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.03) inset}
+#rrVc{transition:width .25s ease}#rrVc.big{width:min(760px,96vw)}#rrVc.big .vids:not(.voice){aspect-ratio:auto;height:min(540px,calc(100vh - 250px))}
+#rrVc .hd{background:linear-gradient(120deg,var(--v1,#4f46e5),var(--v2,#7c3aed) 60%,var(--v3,#db2777));padding:10px 12px}
+#rrVc .hd .tm{font:800 13px ui-monospace,monospace;background:rgba(0,0,0,.28);border-radius:999px;padding:2px 9px}
+#rrVc .hd .x{background:rgba(255,255,255,.18);border-radius:999px;width:30px;height:30px;padding:0}
+#rrVc .vids{border-radius:14px;overflow:hidden;box-shadow:0 0 0 2px rgba(255,255,255,.06);transition:box-shadow .15s}
+#rrVc .vids.talk{box-shadow:0 0 0 3px #22c55e,0 0 24px rgba(34,197,94,.55)}
+#rrVc .vids video.me{border-radius:12px;border:2px solid rgba(255,255,255,.85);box-shadow:0 6px 18px rgba(0,0,0,.5)}
+#rrVc .ctl{display:flex;justify-content:center;gap:12px;margin-top:12px}
+#rrVc .ctl button{width:52px;height:52px;border-radius:50%;border:0;font-size:21px;cursor:pointer;background:#1e293b;color:#fff;box-shadow:0 6px 16px rgba(0,0,0,.4);transition:transform .12s,filter .12s}
+#rrVc .ctl button:hover{transform:translateY(-2px);filter:brightness(1.15)}
+#rrVc .ctl button.off{background:#f1f5f9;color:#0f172a}
+#rrVc .ctl button.red{background:linear-gradient(135deg,#ef4444,#b91c1c);width:60px}
+#rrVc .ctl small{display:block}
+#rrVc .lbl{display:flex;justify-content:center;gap:12px;margin-top:4px}#rrVc .lbl span{width:52px;text-align:center;font-size:10px;color:#94a3b8}#rrVc .lbl span.r{width:60px}
+#rrVc .vids.voice .av{width:96px;height:96px;margin:6px auto;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,var(--v1,#6366f1),var(--v3,#db2777));font:900 42px system-ui;color:#fff}
+#rrRing{padding:18px 16px;border-color:#22c55e}
+#rrRing .rav{width:70px;height:70px;margin:0 auto 6px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:900 30px system-ui;color:#fff;animation:rrRingS .9s ease-in-out infinite alternate}
+@keyframes rrRingS{from{transform:rotate(-6deg) scale(1)}to{transform:rotate(6deg) scale(1.06)}}
+#rrRing button.b{border-radius:999px;padding:12px}`; document.head.appendChild(st); }
   function open(){ css(); if(!box){ box=document.createElement('div'); box.id='rrVc'; document.body.appendChild(box); drag(box); box.addEventListener('click',onClick); box.addEventListener('keydown',e=>{ e.stopPropagation(); if(e.key==='Enter'&&e.target.id==='vcIn') joinRoom(e.target.value); }); } render(); }
   function render(){ if(!box) return; const live=state==='live'; let bd='';
     if(state==='idle') bd=`<div class="m">To call a player: Account → 🟢 Online → tap their name → 📹 Video call. Or use a room code:</div>
@@ -46,12 +66,26 @@
     else if(state==='wait') bd=`<div class="m">Your room code — tell your friend:</div><div class="code">${code}</div><div class="m">Waiting for them to join…</div><div class="row"><button class="b red" data-v="end">Cancel</button></div>`;
     else if(state==='calling') bd=`<div class="m" style="text-align:center;font-size:16px;margin:8px 0">📞 Calling <b>${esc(who)}</b>…</div>${voice?'':`<div class="vids"><video class="me" id="vcMe" autoplay playsinline muted style="position:static;width:100%;transform:scaleX(-1)"></video></div>`}<div class="row"><button class="b red" data-v="end">Hang up</button></div>`;
     else if(state==='connecting') bd=`<div class="m">Connecting to room <b>${code}</b>…</div><div class="row"><button class="b red" data-v="end">Cancel</button></div>`;
-    else if(live) bd=`<div class="vids${voice?' voice':''}">${voice?`<div class="av">🎧</div><b>${esc(who||'Voice call')}</b><span class="m">voice call · connected</span>`:''}<video id="vcThem" autoplay playsinline></video><video class="me" id="vcMe" autoplay playsinline muted></video></div><div class="row"><button class="b" data-v="mic">${micOn?'🎙️ Mute':'🔇 Unmute'}</button>${voice?'':`<button class="b" data-v="cam">${camOn?'📷 Camera off':'📷 Camera on'}</button>`}<button class="b red" data-v="end">Hang up</button></div><div class="m" style="margin-top:6px">${who?'With '+esc(who):'Room '+code} · the call ends if you leave this page</div>`;
-    box.innerHTML=`<div class="hd"><b>${voice?'📞':'📹'} ${live&&who?esc(who):voice?'Voice call':'Video call'}</b><button class="x" data-v="close" title="Close">✕</button></div><div class="bd">${bd}${msg?`<div class="err">${esc(msg)}</div>`:''}</div>`;
-    const me=$('#vcMe',box); if(me&&local&&me.srcObject!==local) me.srcObject=local; const th=$('#vcThem',box); if(th&&remote&&th.srcObject!==remote){ th.srcObject=remote; th.play&&th.play().catch(()=>{}); } }
+    else if(live) bd=`<div class="vids${voice?' voice':''}">${voice?`<div class="av">${esc(((who||'?').trim()[0]||'?').toUpperCase())}</div><b>${esc(who||'Voice call')}</b><span class="m">voice call · connected</span>`:''}<video id="vcThem" autoplay playsinline></video><video class="me" id="vcMe" autoplay playsinline muted></video></div><div class="ctl"><button data-v="mic" class="${micOn?'':'off'}" title="${micOn?'Mute':'Unmute'}">${micOn?'🎙️':'🔇'}</button>${voice?'':`<button data-v="cam" class="${camOn?'':'off'}" title="${camOn?'Camera off':'Camera on'}">${camOn?'📷':'🚫'}</button><button data-v="big" title="Bigger / smaller">${box.classList.contains('big')?'🗗':'⛶'}</button>`}<button class="red" data-v="end" title="Hang up">📞</button></div><div class="lbl"><span>${micOn?'Mute':'Unmute'}</span>${voice?'':`<span>Camera</span><span>${box.classList.contains('big')?'Smaller':'Bigger'}</span>`}<span class="r">Hang up</span></div><div class="m" style="margin-top:8px;text-align:center">${who?'With '+esc(who):'Room '+code} · the call ends if you leave this page</div>`;
+    if(live&&!liveAt) liveAt=Date.now(); if(!live){ liveAt=0; talkStop(); } if(!live) box.classList.remove('big');
+    box.innerHTML=`<div class="hd"><b>${voice?'📞':'📹'} ${live&&who?esc(who):voice?'Voice call':'Video call'}</b>${live?`<span class="tm">${fmtT()}</span>`:''}<button class="x" data-v="close" title="Close">✕</button></div><div class="bd">${bd}${msg?`<div class="err">${esc(msg)}</div>`:''}</div>`;
+    const me=$('#vcMe',box); if(me&&local&&me.srcObject!==local) me.srcObject=local; const th=$('#vcThem',box); if(th&&remote&&th.srcObject!==remote){ th.srcObject=remote; th.play&&th.play().catch(()=>{}); } if(live&&remote) talkStart(remote); }
+  /* call timer + "they're talking" glow + ringtone */
+  let liveAt=0, talkAC=null, talkSrc=null, talkS=null, ringAC=null, ringT=null;
+  const fmtT=()=>{ const s=liveAt?Math.floor((Date.now()-liveAt)/1000):0; return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; };
+  setInterval(()=>{ const t=box&&box.querySelector('.hd .tm'); if(t) t.textContent=fmtT(); },1000);
+  function talkStart(st){ if(talkS===st) return; talkStop(); talkS=st; try{ if(!st.getAudioTracks().length) return; talkAC=talkAC||new (window.AudioContext||window.webkitAudioContext)(); if(talkAC.state==='suspended') talkAC.resume().catch(()=>{});
+      const an=talkAC.createAnalyser(); an.fftSize=512; talkSrc=talkAC.createMediaStreamSource(st); talkSrc.connect(an); const buf=new Uint8Array(an.fftSize);
+      const loop=()=>{ if(talkS!==st) return; an.getByteTimeDomainData(buf); let m=0; for(let i=0;i<buf.length;i+=4){ const v=Math.abs(buf[i]-128); if(v>m) m=v; } const v=box&&box.querySelector('.vids'); if(v) v.classList.toggle('talk',m>14); setTimeout(loop,120); }; loop(); }catch(e){} }
+  function talkStop(){ talkS=null; try{ talkSrc&&talkSrc.disconnect(); }catch(e){} talkSrc=null; }
+  function ringStart(){ ringStop(); try{ ringAC=ringAC||new (window.AudioContext||window.webkitAudioContext)(); if(ringAC.state==='suspended') ringAC.resume().catch(()=>{});
+      const beep=()=>{ const t=ringAC.currentTime; for(const [f,d] of [[660,0],[880,.16],[660,.42],[880,.58]]){ const o=ringAC.createOscillator(), g=ringAC.createGain(); o.type='triangle'; o.frequency.value=f; g.gain.setValueAtTime(.0001,t+d); g.gain.exponentialRampToValueAtTime(.08,t+d+.02); g.gain.exponentialRampToValueAtTime(.0001,t+d+.15); o.connect(g); g.connect(ringAC.destination); o.start(t+d); o.stop(t+d+.16); } };
+      beep(); ringT=setInterval(beep,2200); }catch(e){} }
+  function ringStop(){ clearInterval(ringT); ringT=null; }
+  const hueOf=s=>{ let h=0; for(const c of String(s)) h=(h*31+c.charCodeAt(0))>>>0; return h%360; };
   function fail(t){ msg=t; open(); }
   function onClick(e){ const b=e.target.closest('[data-v]'); if(!b) return; const v=b.dataset.v; msg='';
-    if(v==='close'){ if(state!=='idle') end(); box.remove(); box=null; return; } if(v==='start') startRoom(); if(v==='join') joinRoom($('#vcIn',box).value); if(v==='end') end();
+    if(v==='big'){ box.classList.toggle('big'); render(); return; } if(v==='close'){ if(state!=='idle') end(); box.remove(); box=null; return; } if(v==='start') startRoom(); if(v==='join') joinRoom($('#vcIn',box).value); if(v==='end') end();
     if(v==='mic'&&local){ micOn=!micOn; local.getAudioTracks().forEach(t=>t.enabled=micOn); render(); } if(v==='cam'&&local){ camOn=!camOn; local.getVideoTracks().forEach(t=>t.enabled=camOn); render(); } }
   const why=e=>{ const n=e&&(e.type||e.name||''); return n==='NotAllowedError'||n==='SecurityError'?(voice?'Microphone blocked — allow the microphone for this site, then try again.':'Camera blocked — allow camera and microphone for this site, then try again.'):n==='NotFoundError'?(voice?'No microphone found on this device.':'No camera found on this device.'):n==='peer-unavailable'?(who?`${who} isn't online right now.`:'No room with that code — check it with your friend.'):n==='unavailable-id'?'That code is busy — try again.':n==='network'||n==='server-error'||n==='socket-error'?'Could not reach the call server — check your internet.':e&&e.message==='peerjs'?'Could not load the video-call library.':'Something went wrong — try again.'; };
   /* your own line: while you're signed in, people can ring you */
@@ -84,8 +118,8 @@
   async function anyPeer(){ if(mePeer&&mePeer.open) return mePeer; if(mePeer&&!mePeer.destroyed) return new Promise(r=>{ mePeer.once('open',()=>r(mePeer)); setTimeout(()=>r(mePeer),4000); });
     await loadPeer(); mePeer=NP(); mePeer.on('error',e=>{ if(call&&state!=='live'){ const m=why(e); end(); fail(m); } }); hook(mePeer); return new Promise(r=>mePeer.once('open',()=>r(mePeer))); }
   function incoming(c){ css(); const from=String((c.metadata&&c.metadata.from)||'Someone').slice(0,20), vo=!!(c.metadata&&c.metadata.voice); if(ring) ring.remove(); ring=document.createElement('div'); ring.id='rrRing';
-    ring.innerHTML=`<div style="font-size:30px">${vo?'📞':'📹'}</div><b style="font-size:17px">${esc(from)}</b> wants to ${vo?'voice':'video'} call you<div class="row"><button class="b go" data-r="yes">Accept</button><button class="b red" data-r="no">Decline</button></div>`;
-    document.body.appendChild(ring); let done=false; const close=()=>{ if(ring){ ring.remove(); ring=null; } ringPeer=null; ringClose=null; };
+    ring.innerHTML=`<div class="rav" style="background:linear-gradient(135deg,hsl(${hueOf(from)},70%,52%),hsl(${(hueOf(from)+50)%360},70%,40%))">${esc((from.trim()[0]||'?').toUpperCase())}</div><b style="font-size:18px">${esc(from)}</b><div class="m" style="color:#94a3b8;margin-top:2px">${vo?'📞 Incoming voice call':'📹 Incoming video call'}</div><div class="row"><button class="b go" data-r="yes">Accept</button><button class="b red" data-r="no">Decline</button></div>`;
+    document.body.appendChild(ring); ringStart(); let done=false; const close=()=>{ ringStop(); if(ring){ ring.remove(); ring=null; } ringPeer=null; ringClose=null; };
     ringPeer=c.peer; ringClose=()=>{ if(!done){ done=true; clearTimeout(t); close(); try{ c.close(); }catch(e){} } };
     const t=setTimeout(()=>{ if(!done){ done=true; close(); try{ c.close(); }catch(e){} } },30000); c.on('close',()=>{ if(!done){ done=true; clearTimeout(t); close(); } });
     try{ (window.RRCOIN&&RRCOIN.toast)&&RRCOIN.toast(`${vo?'📞':'📹'} ${from} is calling you`,'#4ade80'); }catch(e){}

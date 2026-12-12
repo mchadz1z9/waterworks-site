@@ -85,6 +85,34 @@
 .vsw{width:64px;height:44px;border-radius:12px;border:2px solid rgba(255,255,255,.18);cursor:pointer;position:relative;overflow:hidden;transition:transform .15s,border-color .15s;padding:0} .vsw:hover{transform:translateY(-2px) scale(1.05)} .vsw.on{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.25),0 6px 18px rgba(0,0,0,.5)} .vsw span{position:absolute;left:0;right:0;bottom:0;font:800 10px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.45);padding:1px 0;letter-spacing:.03em}
 #rrcF{background:linear-gradient(135deg,var(--v1,#6366f1),var(--v3,#db2777));box-shadow:0 8px 22px rgba(99,102,241,.45)}
 .rrc header{flex-wrap:nowrap} .rrc header b{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} #chatDock .rrc header{font-size:17px;gap:6px;padding:10px 10px} #chatDock .rrc header .nm{font-size:0;padding:3px 7px} #chatDock .rrc header .nm::before{content:'✎';font-size:13px}`;
+  const RRC_V3=`
+.rrc form{position:relative;align-items:center}
+.rrc form .emo{flex:0 0 auto;width:38px;height:38px;border-radius:50%;padding:0;font-size:19px;background:#141c33;border:1px solid #2a3558;box-shadow:none;cursor:pointer}
+.rrc form .emo:hover{background:#1e2a4a}
+.rrc .emp{position:absolute;left:8px;right:8px;bottom:58px;z-index:5;display:none;grid-template-columns:repeat(8,1fr);gap:2px;padding:8px;background:#121a33;border:1px solid #2a3558;border-radius:16px;box-shadow:0 14px 34px rgba(0,0,0,.55);max-height:190px;overflow-y:auto}
+.rrc .emp.on{display:grid;animation:rrcIn .15s ease-out}
+.rrc .emp button{background:none;border:0;font-size:21px;line-height:1;padding:5px 0;border-radius:9px;cursor:pointer}
+.rrc .emp button:hover{background:rgba(255,255,255,.1);transform:scale(1.15)}
+.rrc .emp h6{grid-column:1/-1;margin:4px 2px 2px;font:800 11px system-ui,sans-serif;color:#94a3b8;letter-spacing:.05em;text-transform:uppercase}
+.rrc .m.pub{position:relative}
+.rrc .m.pub .rp{display:none;position:absolute;top:2px;right:4px;background:#1e293b;border:1px solid #334155;color:#c7d2fe;border-radius:8px;font:800 12px system-ui,sans-serif;cursor:pointer;padding:2px 7px}
+.rrc .m.pub:hover .rp{display:block}
+.rrc .m.pub.me:hover .rp{display:none}
+.rrc .m.pub .x{left:auto;right:44px;top:2px}
+.rrc .m.pub.big .tx{font-size:34px;line-height:1.15}
+.rrc .m.pub.big .bd{background:none!important;border-color:transparent!important}
+.rrc .m.pub.ment .bd{border-color:#fbbf24;box-shadow:0 0 0 2px rgba(251,191,36,.25),0 0 18px rgba(251,191,36,.18)}
+.rrc .tx .at{color:#fde68a;font-weight:800;background:rgba(251,191,36,.12);border-radius:6px;padding:0 3px}
+.rrc .m.pub.grp{margin-top:-6px}
+.rrc .m.pub.grp .av{visibility:hidden;height:0}
+.rrc .m.pub.grp .n,.rrc .m.pub.grp .g,.rrc .m.pub.grp .tg{display:none}
+.rrc .m.pub.grp .bd{border-radius:15px}
+.rrc .m.pub.grp .t{opacity:0} .rrc .m.pub.grp:hover .t{opacity:1}
+.rrc .tpi{height:16px;padding:0 14px;font:600 12px system-ui,sans-serif;color:#94a3b8}
+.rrc form button.snd{width:42px;height:38px;padding:0;font-size:18px;display:flex;align-items:center;justify-content:center}
+`;
+  const EMO={'Faces':'😀 😂 🤣 😊 😍 😎 🤩 🥳 😅 😇 🤔 😴 😮 😢 😭 😤 😡 🥶 🤯 🤠 🥺 😬 🙃 😜','Hands':'👍 👎 👏 🙌 👋 🤝 🙏 💪 ✌️ 🤞 👊 🫶','Games':'🎮 🕹️ 🏆 🥇 🎯 🏁 ⚽ 🏀 🏈 🎳 🏒 🎲 🃏 👾 🚀 🏎️','Fun':'🔥 💯 ⭐ ✨ 💥 ❤️ 💙 💜 💚 🎉 🎁 💰 🪙 📈 📉 👑 💎 🍕 🍩 🐶 🐱 🦄 🐉 👻'};
+  const EMOJI_ONLY=/^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\u200d|\ufe0f|\s)+$/u;
   /* vibe: a colour theme you pick once and see everywhere (chat, home page, calls) */
   const VIBES={broadway:['Broadway','#f43f5e','#f59e0b','#3b82f6'],tokyo:['Neon Tokyo','#ff2d95','#00e5ff','#9d4dff'],aurora:['Aurora','#06b6d4','#8b5cf6','#f472b6'],galaxy:['Galaxy','#6366f1','#0ea5e9','#e879f9'],gold:['Gold','#f59e0b','#eab308','#fb7185'],neon:['Neon','#4f46e5','#7c3aed','#db2777'],sunset:['Sunset','#f97316','#ef4444','#db2777'],ocean:['Ocean','#0ea5e9','#2563eb','#14b8a6'],mint:['Mint','#10b981','#16a34a','#eab308'],grape:['Grape','#7c3aed','#c026d3','#f472b6'],fire:['Fire','#dc2626','#ea580c','#facc15'],ice:['Ice','#38bdf8','#818cf8','#e0f2fe'],midnight:['Midnight','#334155','#475569','#94a3b8']};
   function setVibe(k){ if(!VIBES[k]) k='broadway'; const v=VIBES[k], r=document.documentElement.style; r.setProperty('--v1',v[1]); r.setProperty('--v2',v[2]); r.setProperty('--v3',v[3]); ls.set('rrVibe',k); document.documentElement.dataset.vibe=k; for(const b of document.querySelectorAll('[data-vibe-k]')) b.classList.toggle('on',b.dataset.vibeK===k); }
@@ -200,7 +228,7 @@ const PHOTOS={alps:{f:'swissalps',pos:'center 40%',by:'Swiss Alps photo: Ximonic
   window.RRBG={ set:setBg, list:BGS, get cur(){ return ls.get('rrBg')||'arcade'; },
     picker(el){ if(!el) return; el.innerHTML=Object.keys(BGS).map(k=>`<button type="button" class="vsw${k===(ls.get('rrBg')||'arcade')?' on':''}" data-bg-k="${k}" title="${BGS[k][0]}" style="background:${BGS[k][1]||'repeating-linear-gradient(45deg,#0b1122 0 8px,#1e293b 8px 16px)'}"><span>${BGS[k][0]}</span></button>`).join(''); el.addEventListener('click',e=>{ const b=e.target.closest('[data-bg-k]'); if(b){ ls.set('rrBg3','1'); setBg(b.dataset.bgK); } }); } };
   GN.chat='💬 Chat'; GN.blockverse='🟩 Blockverse'; GN.call='📹 Call';
-  const st=document.createElement('style'); st.textContent=css+RRC_EXTRA+RRC_LOOK; document.head.appendChild(st);
+  const st=document.createElement('style'); st.textContent=css+RRC_EXTRA+RRC_LOOK+RRC_V3; document.head.appendChild(st);
 
   let ws=null, open=false, unread=0, online=0, retry=0, pingT=null, root, log, inp, cnt, fab, panel, msgs=new Map();
   const dock=()=>{ const d=document.getElementById('chatDock'); return d&&getComputedStyle(d).display!=='none'?d:null; };
@@ -212,7 +240,10 @@ const PHOTOS={alps:{f:'swissalps',pos:'center 40%',by:'Swiss Alps photo: Ximonic
     root.innerHTML=`<header><span>💬</span><b>Arcade Rivals Chat</b><small class="cnt" title="See who's online and what they're playing">connecting…</small><button class="bell" title="Message notifications on/off">🔔</button><button class="nm" title="Change your name">✎ Name</button><button class="bug" title="Something glitchy? Tell the owner">🐞</button><a class="adm" href="#" title="Admin tools" style="display:none">⚙</a>${GAME==='chat'?'':'<a class="pg" href="chat" title="Open the full chat page">⤢</a>'}${dock()?'':'<button class="cl" title="Close">✕</button>'}</header>
       <div class="log"><div class="empty">Say hi to everyone on Arcade Rivals 👋</div></div><div class="who"></div><div class="dmv" style="display:none"></div>
       <div class="rules">Be kind · no swearing · never share personal info · no spam · ⚑ reports a message</div>
-      <form autocomplete="off"><input maxlength="200" placeholder="${name?'Message everyone…':'Pick a name to chat…'}" aria-label="Chat message"><button>Send</button></form>`;
+      <form autocomplete="off"><div class="emp">${Object.entries(EMO).map(([k,v])=>`<h6>${k}</h6>`+v.split(' ').map(e=>`<button type="button" data-e="${e}">${e}</button>`).join('')).join('')}</div><button type="button" class="emo" title="Emoji">😊</button><input maxlength="200" placeholder="${name?'Message everyone…':'Pick a name to chat…'}" aria-label="Chat message"><button class="snd" title="Send">➤</button></form>`;
+    { const fm=root.querySelector('form'), emp=fm.querySelector('.emp'); fm.querySelector('.emo').addEventListener('click',e=>{ e.stopPropagation(); emp.classList.toggle('on'); });
+      emp.addEventListener('click',e=>{ const b=e.target.closest('[data-e]'); if(!b) return; e.stopPropagation(); const i=fm.querySelector('input'), a=i.selectionStart??i.value.length; i.value=(i.value.slice(0,a)+b.dataset.e+i.value.slice(i.selectionEnd??a)).slice(0,200); i.focus(); const c=a+b.dataset.e.length; try{ i.setSelectionRange(c,c); }catch(_){} });
+      document.addEventListener('click',e=>{ if(!e.target.closest('.emp')) emp.classList.remove('on'); }); }
     { const pinEl=document.createElement('div'); pinEl.className='rrPin'; pinEl.style.cssText='display:none;background:linear-gradient(90deg,#7c3aed,#2563eb);color:#fff;font:600 13px system-ui;padding:6px 10px;border-radius:8px;margin:4px 6px'; const lg=root.querySelector('.log'); lg.parentNode.insertBefore(pinEl,lg); const showPin=t=>{ pinEl.textContent=t?'📌 '+t:''; pinEl.style.display=t?'block':'none'; }; try{ showPin(localStorage.getItem('rrPin')||''); }catch(e){} addEventListener('rr-pin',e=>showPin(e.detail||'')); }
     log=root.querySelector('.log'); inp=root.querySelector('input'); cnt=root.querySelector('.cnt'); dmv=root.querySelector('.dmv');
     { const a=root.querySelector('.adm'); let u=''; try{ u=localStorage.getItem('rrAdmUrl')||''; }catch(e){} if(a&&myRole&&u){ a.href=u; a.style.display=''; a.textContent=myRole==='full'?'⚙ Admin':'⚙ Mod'; } }
@@ -222,7 +253,7 @@ const PHOTOS={alps:{f:'swissalps',pos:'center 40%',by:'Swiss Alps photo: Ximonic
     const bl=root.querySelector('.bell'); const bellUI=()=>{ bl.textContent=notifOn?'🔔':'🔕'; bl.title=notifOn?'Notifications on (click to turn off)':'Notifications off (click to turn on)'; }; bellUI(); bl.addEventListener('click',()=>{ notifOn=!notifOn; ls.set('rrChatNotify',notifOn?'1':'0'); bellUI(); if(notifOn&&window.Notification&&Notification.permission==='default') try{ Notification.requestPermission(); }catch(e){} sys(notifOn?'Notifications on: you will see a pop-up when someone messages.':'Notifications off.'); });
     root.querySelector('.nm').addEventListener('click',()=>askName()); cnt.addEventListener('click',()=>showWho());
     const cl=root.querySelector('.cl'); if(cl) cl.addEventListener('click',()=>toggle(false));
-    log.addEventListener('click',e=>{ const b=e.target.closest('.x'); if(!b) return; const id=+b.dataset.id; if(confirm('Report this message as mean or unsafe?')) tx({t:'report',id}); });
+    log.addEventListener('click',e=>{ const r=e.target.closest('.rp'); if(r){ const nm=r.dataset.n; if(!inp.value.includes('@'+nm)) inp.value=('@'+nm+' '+inp.value.replace(/^\s+/,'')).slice(0,200); inp.focus(); return; } const b=e.target.closest('.x'); if(!b) return; const id=+b.dataset.id; if(confirm('Report this message as mean or unsafe?')) tx({t:'report',id}); });
     if(dock()){ dock().appendChild(root); open=true; }
     else { panel=document.createElement('div'); panel.id='rrcP'; panel.appendChild(root); document.body.appendChild(panel);
       fab=document.createElement('button'); fab.id='rrcF'; fab.innerHTML='💬 Chat <i></i>'; fab.title='Chat with everyone on Arcade Rivals'; fab.addEventListener('click',()=>toggle(!open)); fab.addEventListener('keydown',e=>e.stopPropagation());
@@ -232,8 +263,12 @@ const PHOTOS={alps:{f:'swissalps',pos:'center 40%',by:'Swiss Alps photo: Ximonic
   function askName(){ const n=prompt('Your chat name (shown to everyone; don\'t use your real full name):',name||''); if(n==null) return; const v=n.replace(/[<>]/g,'').trim().slice(0,20); if(!v) return; name=v; ls.set('rrOnlineName',v); inp.placeholder='Message everyone…'; tx({t:'name',name:v}); inp.focus(); }
   const tagHTML=t=>t?`<span class="tg">${esc(t)}</span>`:'';
   function line(m){ const el=document.createElement('div'); el.className='m pub'+(m.name===name?' me':''); el.dataset.id=m.id; const d=new Date(m.ts), hh=d.getHours(), mm=String(d.getMinutes()).padStart(2,'0');
-    el.innerHTML=`${m.av&&window.RRAV?`<i class="av" style="background:none;padding:0;overflow:hidden">${RRAV.mini(m.av)}</i>`:`<i class="av" style="background:linear-gradient(135deg,hsl(${hue(m.name)},70%,52%),hsl(${(hue(m.name)+40)%360},70%,38%))">${esc((String(m.name).trim()[0]||'?').toUpperCase())}</i>`}<div class="bd"><span class="t">${hh}:${mm}</span><span class="n" style="color:hsl(${hue(m.name)},85%,72%)">${esc(m.name)}</span>${tagHTML(m.tag)}<span class="g">${esc(GN[m.game]||m.game)}</span><div class="tx">${linkify(m.text)}</div></div>${m.name===name?'':`<button class="x" data-id="${m.id}" title="Report">⚑</button>`}`; return el; }
-  function add(m,quiet){ if(msgs.has(m.id)) return; const e=log.querySelector('.empty'); if(e) e.remove(); const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<60, el=line(m); msgs.set(m.id,el); log.appendChild(el);
+    el.innerHTML=`${m.av&&window.RRAV?`<i class="av" style="background:none;padding:0;overflow:hidden">${RRAV.mini(m.av)}</i>`:`<i class="av" style="background:linear-gradient(135deg,hsl(${hue(m.name)},70%,52%),hsl(${(hue(m.name)+40)%360},70%,38%))">${esc((String(m.name).trim()[0]||'?').toUpperCase())}</i>`}<div class="bd"><span class="t">${hh}:${mm}</span><span class="n" style="color:hsl(${hue(m.name)},85%,72%)">${esc(m.name)}</span>${tagHTML(m.tag)}<span class="g">${esc(GN[m.game]||m.game)}</span><div class="tx">${atfy(linkify(m.text))}</div></div>${m.name===name?'':`<button class="rp" data-n="${esc(m.name)}" title="Reply">↩</button><button class="x" data-id="${m.id}" title="Report">⚑</button>`}`;
+    const raw=String(m.text||'').trim(); if(raw.length<=16&&EMOJI_ONLY.test(raw)&&/\p{Extended_Pictographic}/u.test(raw)) el.classList.add('big');
+    if(name&&m.name!==name&&mentions(raw)) el.classList.add('ment'); return el; }
+  function mentions(t){ if(!name) return false; const n=name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); return new RegExp('@'+n+'(?![a-z0-9_])','i').test(t); }
+  function atfy(h){ return h.replace(/(^|[\s(])@([A-Za-z0-9_][A-Za-z0-9_ .-]{0,19}?)(?=$|[\s,!?:;)]|&)/g,(x,p,n)=>`${p}<span class="at">@${n}</span>`); }
+  function add(m,quiet){ if(msgs.has(m.id)) return; const e=log.querySelector('.empty'); if(e) e.remove(); const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<60, el=line(m); { const pv=log.lastElementChild; if(pv&&pv.classList.contains('pub')&&pv.dataset.nm===m.name&&m.ts-(+pv.dataset.ts||0)<120000) el.classList.add('grp'); el.dataset.nm=m.name; el.dataset.ts=m.ts; } msgs.set(m.id,el); log.appendChild(el);
     while(log.children.length>150) log.removeChild(log.firstChild); if(atBottom||m.name===name) log.scrollTop=log.scrollHeight; else if(!quiet) newPill(true); if(!quiet&&m.name!==name){ if(!open){ unread++; badge(); } notify(m); } }
   let notifOn=ls.get('rrChatNotify')!=='0', pop=null, popT=null, titleT=null, baseTitle=document.title, missed=0, nAC=null;
   function ping(){ try{ nAC=nAC||new (window.AudioContext||window.webkitAudioContext)(); if(nAC.state!=='running') return; const t=nAC.currentTime; for(const [f,d] of [[880,0],[1320,.09]]){ const o=nAC.createOscillator(), g=nAC.createGain(); o.type='sine'; o.frequency.value=f; g.gain.setValueAtTime(.05,t+d); g.gain.exponentialRampToValueAtTime(.0001,t+d+.18); o.connect(g); g.connect(nAC.destination); o.start(t+d); o.stop(t+d+.2); } }catch(e){} }
