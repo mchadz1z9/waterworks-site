@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Crazy Eights</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Crazy Eights: match the suit or the number. Eights are wild. Empty your hand first to score the cards left in your rivals' hands. */
+(function(){
+const W=640, H=860, CW=78, CH=112, DECK={x:W/2-CW-18,y:330}, PILE={x:W/2+18,y:330};
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const SUITS=['♠','♥','♦','♣'], RED=[false,true,true,false], RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+const NAMES=['You','Robin','Sky','Jules'];
+let G=null;
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function val(c){ return c.r===7?50:c.r>=10?10:c.r+1; }
+function newGame(mode){ const n=mode==='duel'?2:mode==='hard'?4:3; G={mode,n,score:new Array(n).fill(0),target:mode==='duel'?100:150,hand:0,over:false,t:0,fx:[],seen:[...Array(n)].map(()=>new Set())}; deal(); }
+function deal(){ const deck=[]; for(let s=0;s<4;s++) for(let r=0;r<13;r++) deck.push({s,r}); shuffle(deck);
+  G.hands=[...Array(G.n)].map(()=>deck.splice(0,G.n===2?7:5)); for(const h of G.hands) sortHand(h);
+  let top=deck.pop(); while(top.r===7){ deck.unshift(top); top=deck.pop(); }
+  G.deck=deck; G.pile=[top]; G.suit=top.s; G.turn=(G.hand)%G.n; G.hand++; G.state='play'; G.cpuT=0; G.drawn=0; G.passes=0; G.picking=false; G.msg=''; G.msgT=9; G.lack=[...Array(G.n)].map(()=>new Set()); G.fly=null; G.dir=1; }
+function sortHand(h){ h.sort((a,b)=>(a.r===7)-(b.r===7)||a.s-b.s||a.r-b.r); }
+function top(){ return G.pile[G.pile.length-1]; }
+function legal(c){ return c.r===7||c.s===G.suit||c.r===top().r; }
+function canPlay(p){ return G.hands[p].some(legal); }
+function say(m){ G.msg=m; G.msgT=0; }
+function play(p,i,suit){ const c=G.hands[p].splice(i,1)[0]; G.pile.push(c); G.suit=c.r===7?suit:c.s; G.drawn=0; G.passes=0;
+  G.fly={c,p,t:0}; AK.tone(p?330:520,.06,'triangle',.05); AK.noise(.04,.03,2600);
+  if(c.r===7){ say((p?NAMES[p]:'You')+' played an 8: '+SUITS[G.suit]); AK.tone(700,.15,'sine',.05,1000); }
+  if(!G.hands[p].length){ endHand(p); return; } if(G.hands[p].length===1) say((p?NAMES[p]+' has':'You have')+' one card left!');
+  next(); }
+function next(){ G.turn=(G.turn+1)%G.n; G.cpuT=0; G.drawn=0; }
+function refill(){ if(G.deck.length) return true; if(G.pile.length<2) return false; const t=G.pile.pop(); G.deck=shuffle(G.pile); G.pile=[t]; say('Shuffling the pile'); return true; }
+function drawCard(p){ if(!refill()){ pass(p); return null; } const c=G.deck.pop(); G.hands[p].push(c); if(p===0) sortHand(G.hands[0]); G.drawn++; G.lack[p].add(G.suit); AK.sfx('swish'); return c; }
+function pass(p){ G.passes++; say((p?NAMES[p]+' passes':'You pass')); if(G.passes>=G.n){ endHand(-1); return; } next(); }
+function endHand(w){ const pts=G.hands.map(h=>h.reduce((a,c)=>a+val(c),0));
+  if(w<0){ // blocked: lowest hand wins
+    let mn=1e9; pts.forEach((v,i)=>{ if(v<mn){ mn=v; w=i; } }); }
+  const gain=pts.reduce((a,v,i)=>i===w?a:a+v,0)-(G.passes>=G.n?pts[w]*(G.n-1):0);
+  G.score[w]+=Math.max(0,gain); G.state='handover'; G.hw=w; G.hpts=Math.max(0,gain); G.hoT=0; AK.sfx(w===0?'win':'lose');
+  if(G.score.some(s=>s>=G.target)){ const best=Math.max(...G.score); const win=G.score[0]===best; const sc=(win?(G.mode==='hard'?1500:G.mode==='duel'?900:1200):0)+G.score[0]*4;
+    setTimeout(()=>{ if(!G) return; G.over=true; AK.over({score:sc,txt:G.score.map((s,i)=>NAMES[i]+' '+s).join(' · '),title:win?'You win the match!':NAMES[G.score.indexOf(best)]+' wins the match',win,stats:[['Hands played',G.hand],['Your points',G.score[0]]]}); },1700); } }
+function bestSuit(h){ const cnt=[0,0,0,0]; for(const c of h) if(c.r!==7) cnt[c.s]+=1+(c.r>=9?.2:0); let b=0; for(let s=1;s<4;s++) if(cnt[s]>cnt[b]) b=s; return b; }
+function cpu(p){ const h=G.hands[p]; const opts=[]; h.forEach((c,i)=>{ if(legal(c)) opts.push(i); });
+  if(!opts.length){ if(G.drawn<3&&drawCard(p)) { if(p&&G.msgT>1) say(NAMES[p]+' draws'); return; } if(G.drawn>=3) pass(p); return; }
+  const smart=G.mode==='hard'||G.mode==='duel'; const nx=(p+1)%G.n; const danger=G.hands[nx].length<=2;
+  let best=opts[0], bv=-1e9;
+  for(const i of opts){ const c=h[i]; let v=Math.random()*(smart?1:6);
+    if(c.r===7) v-=smart?(danger?-5:25):15; // save eights for later
+    else { v+=val(c)*.6; const after=c.s; v+=h.filter(q=>q!==c&&q.s===after).length*2; if(smart&&G.lack[nx].has(after)) v+=8; if(smart&&danger&&c.r===top().r&&c.s!==G.suit) v+=4; }
+    if(v>bv){ bv=v; best=i; } }
+  const c=h[best]; let suit=c.s; if(c.r===7){ const rest=h.filter((q,k)=>k!==best); suit=bestSuit(rest.length?rest:[c]); if(smart&&danger){ for(const s of G.lack[nx]) if(rest.some(q=>q.s===s)){ suit=s; break; } } }
+  play(p,best,suit); }
+function update(dt){ if(!G) return; G.t+=dt; G.msgT+=dt; if(G.fly){ G.fly.t+=dt*4; if(G.fly.t>=1) G.fly=null; } if(G.over) return;
+  if(G.state==='handover'){ G.hoT+=dt; return; }
+  if(G.turn!==0&&!G.picking){ G.cpuT+=dt; if(G.cpuT>(G.drawn?.45:.8)){ G.cpuT=0; cpu(G.turn); } } }
+function handRects(){ const h=G.hands[0], n=h.length; const gap=Math.min(CW+6,(W-40-CW)/Math.max(1,n-1)); const tot=(n-1)*gap+CW; const x0=(W-tot)/2; return h.map((c,i)=>({i,x:x0+i*gap,y:H-CH-96,w:i===n-1?CW:gap,full:CW})); }
+function drawFace(g,x,y,c,w=CW,h=CH,glow,dim){ g.globalAlpha=dim?.6:1; rr(x,y,w,h,10); g.fillStyle='#fff'; g.fill(); g.strokeStyle=glow?'#facc15':'#94a3b8'; g.lineWidth=glow?4:1.5; g.stroke();
+  const col=RED[c.s]?'#dc2626':'#0f172a'; T(RANKS[c.r],x+8,y+26,22,col,'left',700); T(SUITS[c.s],x+8,y+46,18,col,'left',700);
+  if(c.r===7){ g.fillStyle='rgba(250,204,21,.25)'; rr(x+6,y+52,w-12,h-58,8); g.fill(); T('8',x+w/2,y+h*.78,40,col,'center',700); }
+  else T(SUITS[c.s],x+w/2,y+h*.78,40,col,'center',700); g.globalAlpha=1; }
+function drawBack(g,x,y,w,h){ rr(x,y,w,h,8); g.fillStyle='#be123c'; g.fill(); g.strokeStyle='#fff'; g.lineWidth=3; g.stroke(); g.strokeStyle='rgba(255,255,255,.35)'; g.lineWidth=1.5; rr(x+6,y+6,w-12,h-12,5); g.stroke(); }
+function seatPos(p){ if(G.n===2) return {x:W/2,y:110}; if(G.n===3) return [null,{x:150,y:120},{x:W-150,y:120}][p]; return [null,{x:90,y:300},{x:W/2,y:110},{x:W-90,y:300}][p]; }
+function draw(g){ const bg=g.createRadialGradient(W/2,H/2,40,W/2,H/2,H*.8); bg.addColorStop(0,'#0f766e'); bg.addColorStop(1,'#042f2e'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  // opponents
+  for(let p=1;p<G.n;p++){ const s=seatPos(p), n=G.hands[p].length; const sp=Math.min(14,110/Math.max(1,n)); for(let k=0;k<n;k++) drawBack(g,s.x-(n-1)*sp/2+k*sp-22,s.y-30,44,62);
+    const on=G.turn===p&&G.state==='play'; rr(s.x-62,s.y+38,124,30,15); g.fillStyle=on?'#facc15':'rgba(0,0,0,.35)'; g.fill(); T(NAMES[p]+' · '+n,s.x,s.y+59,17,on?'#1c1917':'#ccfbf1','center',700);
+    T(G.score[p]+' pts',s.x,s.y+88,15,'#99f6e4','center',600); }
+  // deck + pile
+  for(let k=0;k<Math.min(4,Math.ceil(G.deck.length/8));k++) drawBack(g,DECK.x-k*2,DECK.y-k*2,CW,CH); if(!G.deck.length){ rr(DECK.x,DECK.y,CW,CH,10); g.strokeStyle='rgba(255,255,255,.3)'; g.lineWidth=2; g.stroke(); }
+  T(G.deck.length+' left',DECK.x+CW/2,DECK.y+CH+24,15,'#99f6e4','center',600);
+  const pl=G.pile; for(let k=Math.max(0,pl.length-3);k<pl.length;k++){ const c=pl[k]; const isTop=k===pl.length-1; let x=PILE.x+(k-pl.length+1)*3, y=PILE.y+(k-pl.length+1)*2;
+    if(isTop&&G.fly){ const s=seatPos(G.fly.p)||{x:W/2,y:H-150}; const u=1-Math.pow(1-G.fly.t,3); x=s.x-CW/2+(x-s.x+CW/2)*u; y=s.y-CH/2+(y-s.y+CH/2)*u; } drawFace(g,x,y,c); }
+  // current suit badge
+  rr(PILE.x+CW+14,PILE.y+28,58,58,14); g.fillStyle='#fff'; g.fill(); T(SUITS[G.suit],PILE.x+CW+43,PILE.y+70,36,RED[G.suit]?'#dc2626':'#0f172a','center',700); T('suit',PILE.x+CW+43,PILE.y+104,14,'#99f6e4','center',600);
+  // my hand
+  const my=G.turn===0&&G.state==='play'&&!G.picking; const R=handRects(); R.forEach(r=>{ const c=G.hands[0][r.i]; const ok=my&&legal(c); drawFace(g,r.x,r.y-(ok?14:0),c,CW,CH,ok,my&&!ok); });
+  T('You · '+G.score[0]+' pts',24,H-22,18,'#ccfbf1','left',700); T('First to '+G.target,W-24,H-22,16,'#99f6e4','right',600);
+  const msg=G.msgT<1.8&&G.msg?G.msg:my?(canPlay(0)?'Your turn: tap a glowing card':G.drawn<3&&(G.deck.length||G.pile.length>1)?'No match: tap the deck to draw':'No match: tap the deck to pass'):G.state==='play'?NAMES[G.turn]+' is thinking…':'';
+  T(msg,W/2,PILE.y+CH+64,20,'#fef9c3','center',700);
+  if(my&&!canPlay(0)){ g.strokeStyle=`rgba(250,204,21,${.5+.5*Math.sin(G.t*6)})`; g.lineWidth=4; rr(DECK.x-6,DECK.y-6,CW+12,CH+12,12); g.stroke(); }
+  if(G.picking){ g.fillStyle='rgba(4,47,46,.85)'; g.fillRect(0,0,W,H); T('Pick a new suit',W/2,330,32,'#fff','center',700);
+    for(let s=0;s<4;s++){ const x=W/2-2*110+s*110+5; rr(x,380,100,120,16); g.fillStyle='#fff'; g.fill(); T(SUITS[s],x+50,460,60,RED[s]?'#dc2626':'#0f172a','center',700); } }
+  if(G.state==='handover'){ rr(W/2-230,250,460,240,22); g.fillStyle='rgba(4,47,46,.95)'; g.fill(); g.strokeStyle='#5eead4'; g.lineWidth=2; g.stroke();
+    T(G.hw===0?'You win the hand!':NAMES[G.hw]+' wins the hand',W/2,302,30,G.hw===0?'#86efac':'#fecaca','center',700); T('+'+G.hpts+' points',W/2,346,24,'#fef9c3','center',700);
+    T(G.score.map((s,i)=>NAMES[i]+' '+s).join('  ·  '),W/2,396,18,'#fff','center',700); if(!G.score.some(s=>s>=G.target)) T('Tap to deal the next hand',W/2,450,18,'#99f6e4','center',600); } }
+AK.init({ id:'eights', title:'Crazy Eights', icon:'🃏', W, H, accent:'#14b8a6', sub:'Match the suit or number, eights are wild',
+  modes:[{k:'classic',n:'3 players',d:'You vs 2 CPUs, first to 150'},{k:'duel',n:'Head to head',d:'1 on 1 vs a sharp CPU, first to 100'},{k:'hard',n:'Full table',d:'You vs 3 sharp CPUs, first to 150'}],
+  goals:[[1000,'Win a match',100],[1500,'Score 1,500',300],[2000,'Win at a full table',800]],
+  how:'Play a card that matches the top card\'s <b>suit</b> or <b>number</b>. <b>Eights are wild</b>: play one any time and pick the new suit. If you can\'t play, tap the <b>deck</b> to draw (up to 3 cards, then pass). Empty your hand first to win the hand and score the cards left in your rivals\' hands: <b>8s = 50</b>, picture cards = 10, others count their number. First to the target wins.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return;
+    if(G.state==='handover'){ if(G.hoT>.6&&!G.score.some(s=>s>=G.target)) deal(); return; }
+    if(G.picking){ for(let s=0;s<4;s++){ const x=W/2-2*110+s*110+5; if(pt.x>=x&&pt.x<=x+100&&pt.y>=380&&pt.y<=500){ G.picking=false; play(0,G.pickIdx,s); return; } } return; }
+    if(G.turn!==0||G.state!=='play') return;
+    if(pt.x>=DECK.x-10&&pt.x<=DECK.x+CW+10&&pt.y>=DECK.y-10&&pt.y<=DECK.y+CH+10){ if(canPlay(0)){ say('You have a card you can play!'); AK.tone(160,.05,'square',.03); return; } if(G.drawn<3&&drawCard(0)) return; if(G.drawn>=3) pass(0); return; }
+    for(const r of handRects().reverse()) if(pt.x>=r.x&&pt.x<=r.x+r.full&&pt.y>=r.y-16&&pt.y<=r.y+CH){ const c=G.hands[0][r.i]; if(!legal(c)){ AK.tone(160,.05,'square',.03); return; }
+      if(c.r===7){ G.picking=true; G.pickIdx=r.i; AK.sfx('click'); return; } play(0,r.i,c.s); return; } } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__E8={ get G(){ return G; }, cpu, play, draw:drawCard, legal, canPlay, deal, handRects, pass };
+})();
+</script>
+</body>
+</html>
