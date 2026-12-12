@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Mini Putt</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Mini Putt: drag back from anywhere to aim, let go to putt. Nine holes with walls, water, sand, bumpers and moving gates.
+   Points per hole are based on strokes vs par, with a big bonus for a hole in one. */
+(function(){
+const W=600, H=820, R=9, CUP=13, FX0=40, FX1=560, FY0=120, FY1=790;
+const {rr,text,clamp}=AK;
+const HOLES=[
+ {name:'Warm Up',par:2,tee:[300,740],cup:[300,200],walls:[],water:[],sand:[],bump:[],move:[]},
+ {name:'The Wall',par:3,tee:[300,740],cup:[300,200],walls:[[150,440,300,24]],water:[],sand:[],bump:[],move:[]},
+ {name:'Zig Zag',par:3,tee:[110,740],cup:[480,200],walls:[[40,520,380,24],[180,320,380,24]],water:[],sand:[],bump:[],move:[]},
+ {name:'Duck Pond',par:3,tee:[300,740],cup:[300,200],walls:[],water:[[130,360,340,150]],sand:[[40,560,90,80],[470,560,90,80]],bump:[],move:[]},
+ {name:'Pinball',par:2,tee:[300,740],cup:[300,190],walls:[],water:[],sand:[],bump:[[220,420,26],[380,420,26],[300,320,28],[300,540,26],[160,280,20],[440,280,20]],move:[]},
+ {name:'The Gate',par:2,tee:[300,740],cup:[300,200],walls:[[40,450,220,24],[340,450,220,24]],water:[],sand:[],bump:[],move:[[260,450,80,24,90,0,1.6]]},
+ {name:'Sand Castle',par:3,tee:[300,740],cup:[300,230],walls:[[180,330,90,20],[330,330,90,20]],water:[[40,140,110,300],[450,140,110,300]],sand:[[170,150,260,170]],bump:[],move:[]},
+ {name:'Switchback',par:4,tee:[100,740],cup:[100,180],walls:[[40,610,400,24],[160,430,400,24],[40,260,400,24]],water:[],sand:[[470,640,90,80]],bump:[[500,520,18]],move:[]},
+ {name:'Grand Finale',par:3,tee:[300,760],cup:[300,170],walls:[],water:[[40,560,190,60],[370,560,190,60]],sand:[],bump:[[150,290,24],[450,290,24]],move:[[220,410,160,22,140,0,1.2],[270,250,60,20,0,40,2.2]]}
+];
+let G=null, aim=null;
+function newGame(mode){ const order=HOLES.map((h,i)=>i); let list=order; if(mode==='quick'){ list=[0,1,2,3,4,5,6,7,8].sort(()=>Math.random()-.5).slice(0,3).sort((a,b)=>a-b); }
+  G={mode,list,hi:0,score:0,strokes:0,total:0,cards:[],fx:[],t:0,over:false,aces:0}; startHole(); }
+function hole(){ return HOLES[G.list[G.hi]]; }
+function startHole(){ const h=hole(); G.b={x:h.tee[0],y:h.tee[1],vx:0,vy:0,sink:0,in:false}; G.last={x:h.tee[0],y:h.tee[1]}; G.strokes=0; G.ht=0; G.msg={t:2,txt:`Hole ${G.hi+1} · ${h.name} · Par ${h.par}`}; G.akey={a:-Math.PI/2,p:.5}; }
+function movers(h){ return h.move.map(m=>{ const k=Math.sin(G.ht*m[6]); return [m[0]+m[4]*k,m[1]+m[5]*k,m[2],m[3]]; }); }
+function stopped(){ const b=G.b; return !b.in&&Math.hypot(b.vx,b.vy)<4; }
+function putt(dx,dy){ if(!G||G.over||!stopped()) return; const len=Math.hypot(dx,dy); if(len<6) return; const p=Math.min(len,190)/190, sp=60+p*1000;
+  G.last={x:G.b.x,y:G.b.y}; G.b.vx=dx/len*sp; G.b.vy=dy/len*sp; G.strokes++; AK.sfx('swish'); }
+function inRect(x,y,r){ return x>r[0]&&x<r[0]+r[2]&&y>r[1]&&y<r[1]+r[3]; }
+function collideRect(b,r,bounce){ const cx=clamp(b.x,r[0],r[0]+r[2]), cy=clamp(b.y,r[1],r[1]+r[3]); let dx=b.x-cx, dy=b.y-cy, d=Math.hypot(dx,dy);
+  if(d>=R) return false; if(d<.001){ // centre inside: push out along the shortest side
+    const o=[[b.x-r[0],-1,0],[r[0]+r[2]-b.x,1,0],[b.y-r[1],0,-1],[r[1]+r[3]-b.y,0,1]].sort((a,c)=>a[0]-c[0])[0]; dx=o[1]; dy=o[2]; d=1; b.x+=dx*(o[0]+R); b.y+=dy*(o[0]+R); }
+  else { const nx=dx/d, ny=dy/d; b.x=cx+nx*R; b.y=cy+ny*R; dx=nx; dy=ny; }
+  const vn=b.vx*dx+b.vy*dy; if(vn<0){ b.vx-=(1+bounce)*vn*dx; b.vy-=(1+bounce)*vn*dy; if(-vn>120) AK.tone(180+Math.random()*60,.05,'square',.05); } return true; }
+function update(dt){ G.t+=dt; if(G.msg) { G.msg.t-=dt; if(G.msg.t<=0) G.msg=null; } for(const f of G.fx){ f.t-=dt; f.y-=30*dt; } G.fx=G.fx.filter(f=>f.t>0);
+  if(G.over) return; G.ht+=dt; const h=hole(), b=G.b;
+  if(b.in){ b.sink+=dt; if(b.sink>1.1) finishHole(); return; }
+  const steps=6, sd=dt/steps, mv=movers(h);
+  for(let s=0;s<steps;s++){
+    b.x+=b.vx*sd; b.y+=b.vy*sd;
+    const sp=Math.hypot(b.vx,b.vy); let fr=95, drag=.55; if(h.sand.some(r=>inRect(b.x,b.y,r))){ fr=420; drag=1.6; }
+    if(sp>0){ const ns=Math.max(0,sp-fr*sd)*Math.exp(-drag*sd); b.vx*=ns/sp; b.vy*=ns/sp; }
+    collideRect(b,[0,0,W,FY0],.7); collideRect(b,[0,FY1,W,H-FY1],.7); collideRect(b,[0,0,FX0,H],.7); collideRect(b,[FX1,0,W-FX1,H],.7);
+    for(const r of h.walls) collideRect(b,r,.7); for(const r of mv) collideRect(b,r,.8);
+    for(const c of h.bump){ const dx=b.x-c[0], dy=b.y-c[1], d=Math.hypot(dx,dy); if(d<c[2]+R){ const nx=dx/(d||1), ny=dy/(d||1); b.x=c[0]+nx*(c[2]+R); b.y=c[1]+ny*(c[2]+R); const vn=b.vx*nx+b.vy*ny; if(vn<0){ b.vx-=2.15*vn*nx; b.vy-=2.15*vn*ny; AK.sfx('pop'); } } }
+    const cx=b.x-h.cup[0], cy=b.y-h.cup[1], cd=Math.hypot(cx,cy), spd=Math.hypot(b.vx,b.vy);
+    if(cd<CUP){ if(spd<520){ b.in=true; b.vx=b.vy=0; b.x=h.cup[0]; b.y=h.cup[1]; AK.sfx(G.strokes===1?'win':'coin'); return; } else { b.vx-=cx*6*sd*60; b.vy-=cy*6*sd*60; } }
+    else if(cd<CUP+14&&spd<260){ b.vx-=cx/cd*120*sd; b.vy-=cy/cd*120*sd; } // gentle lip pull
+    if(h.water.some(r=>inRect(b.x,b.y,r))){ AK.sfx('lose'); G.fx.push({x:b.x,y:b.y,txt:'💦 Splash! +1',t:1.2}); b.x=G.last.x; b.y=G.last.y; b.vx=b.vy=0; G.strokes++; break; }
+  }
+  if(Math.hypot(b.vx,b.vy)<4){ b.vx=b.vy=0; for(const r of mv) collideRect(b,r,.8); }
+  if(!b.in&&stopped()&&G.strokes>=h.par+5){ G.strokes=h.par+5; G.fx.push({x:b.x,y:b.y,txt:'Max strokes',t:1.2}); b.in=true; b.sink=.3; }
+}
+function finishHole(){ const h=hole(), s=G.strokes, d=s-h.par; let pts=Math.max(50,300-d*150); if(s===1){ pts+=500; G.aces++; }
+  const word=s===1?'HOLE IN ONE!':d<=-2?'Eagle!':d===-1?'Birdie!':d===0?'Par':d===1?'Bogey':'+'+d;
+  G.score+=pts; G.total+=s; G.cards.push({par:h.par,s}); AK.toast(`${s===1?'⛳🎉 ':''}${word} +${pts}`,1500);
+  G.hi++; if(G.hi>=G.list.length){ G.over=true; const par=G.cards.reduce((a,c)=>a+c.par,0), diff=G.total-par;
+    setTimeout(()=>AK.over({score:G.score,txt:G.score.toLocaleString()+' pts',title:diff<0?'Under par!':diff===0?'Right on par!':'Course complete!',win:diff<=0,stats:[['Strokes',G.total],['Par',par],['vs Par',(diff>0?'+':'')+diff],['Holes in one',G.aces]]}),500); }
+  else startHole(); }
+function draw(g){ g.fillStyle='#14532d'; g.fillRect(0,0,W,H);
+  if(!G){ text('⛳',W/2,H/2,100,'#fff','center'); return; }
+  const h=hole()||HOLES[G.list[G.list.length-1]];
+  // fairway with stripes
+  rr(FX0,FY0,FX1-FX0,FY1-FY0,8); g.fillStyle='#22c55e'; g.fill(); g.save(); g.clip(); g.fillStyle='rgba(255,255,255,.05)'; for(let y=FY0;y<FY1;y+=40) g.fillRect(FX0,y,FX1-FX0,20); g.restore();
+  g.strokeStyle='#78350f'; g.lineWidth=8; rr(FX0-4,FY0-4,FX1-FX0+8,FY1-FY0+8,10); g.stroke();
+  for(const r of h.sand){ rr(r[0],r[1],r[2],r[3],18); g.fillStyle='#fde68a'; g.fill(); }
+  for(const r of h.water){ rr(r[0],r[1],r[2],r[3],16); g.fillStyle='#38bdf8'; g.fill(); g.strokeStyle='rgba(255,255,255,.4)'; g.lineWidth=2; for(let i=0;i<3;i++){ const wy=r[1]+r[3]*(.3+i*.2); g.beginPath(); for(let x=r[0]+12;x<r[0]+r[2]-12;x+=4) g.lineTo(x,wy+Math.sin(x/12+G.t*2+i)*3); g.stroke(); } }
+  const wall=r=>{ rr(r[0],r[1],r[2],r[3],6); g.fillStyle='#92400e'; g.fill(); g.strokeStyle='#b45309'; g.lineWidth=3; g.stroke(); };
+  h.walls.forEach(wall); if(!G.over) for(const r of movers(h)){ rr(r[0],r[1],r[2],r[3],6); g.fillStyle='#7c3aed'; g.fill(); g.strokeStyle='#c4b5fd'; g.lineWidth=3; g.stroke(); }
+  for(const c of h.bump){ g.beginPath(); g.arc(c[0],c[1],c[2],0,7); g.fillStyle='#f43f5e'; g.fill(); g.lineWidth=4; g.strokeStyle='#fecdd3'; g.stroke(); }
+  // cup and flag
+  g.beginPath(); g.arc(h.cup[0],h.cup[1],CUP,0,7); g.fillStyle='#052e16'; g.fill(); g.strokeStyle='#fff'; g.lineWidth=2; g.stroke();
+  g.fillStyle='#e2e8f0'; g.fillRect(h.cup[0]-1.5,h.cup[1]-62,3,62); g.beginPath(); g.moveTo(h.cup[0]+1,h.cup[1]-62); g.lineTo(h.cup[0]+34,h.cup[1]-52+Math.sin(G.t*4)*2); g.lineTo(h.cup[0]+1,h.cup[1]-42); g.fillStyle='#ef4444'; g.fill();
+  // ball
+  const b=G.b; if(b&&!(b.in&&b.sink>.4)){ const sc=b.in?Math.max(.2,1-b.sink*1.5):1; g.beginPath(); g.ellipse(b.x+3,b.y+4,R*sc,R*.7*sc,0,0,7); g.fillStyle='rgba(0,0,0,.25)'; g.fill(); g.beginPath(); g.arc(b.x,b.y,R*sc,0,7); g.fillStyle='#fff'; g.fill(); g.strokeStyle='#cbd5e1'; g.lineWidth=1.5; g.stroke(); }
+  // aim line
+  if(b&&!G.over&&stopped()){ let dx=0,dy=0; if(aim){ dx=aim.sx-aim.x; dy=aim.sy-aim.y; } else if(G.akey.show){ dx=Math.cos(G.akey.a)*G.akey.p*190; dy=Math.sin(G.akey.a)*G.akey.p*190; }
+    const len=Math.hypot(dx,dy); if(len>6){ const p=Math.min(len,190)/190, ux=dx/len, uy=dy/len; g.setLineDash([8,8]); g.strokeStyle='rgba(255,255,255,.85)'; g.lineWidth=3; g.beginPath(); g.moveTo(b.x,b.y); g.lineTo(b.x+ux*(40+p*160),b.y+uy*(40+p*160)); g.stroke(); g.setLineDash([]);
+      rr(b.x-40,b.y+20,80,10,5); g.fillStyle='rgba(0,0,0,.4)'; g.fill(); rr(b.x-40,b.y+20,80*p,10,5); g.fillStyle=p>.8?'#ef4444':p>.5?'#f59e0b':'#22c55e'; g.fill(); } }
+  // HUD
+  rr(14,14,W-28,88,16); g.fillStyle='rgba(0,0,0,.35)'; g.fill();
+  text(`Hole ${Math.min(G.hi+1,G.list.length)}/${G.list.length}`,32,46,22,'#fff'); text(h.name,32,78,16,'#bbf7d0');
+  text(`Par ${h.par} · Strokes ${G.strokes}`,W/2,46,20,'#fff','center'); text(`⭐ ${G.score.toLocaleString()}`,W-32,46,22,'#fde047','right');
+  const par=G.cards.reduce((a,c)=>a+c.par,0), diff=G.total-par; text(G.cards.length?`Course ${diff>0?'+':''}${diff}`:'Drag back to aim',W/2,78,16,'#d9f99d','center');
+  if(G.msg){ g.globalAlpha=Math.min(1,G.msg.t); rr(W/2-210,H/2-36,420,72,18); g.fillStyle='rgba(0,0,0,.6)'; g.fill(); text(G.msg.txt,W/2,H/2+2,22,'#fff','center'); g.globalAlpha=1; }
+  for(const f of G.fx) text(f.txt,f.x,f.y,20,'#fff','center');
+}
+AK.init({ id:'putt', goals:[[2000,'Score 2,000',60],[3000,'Score 3,000',200],[4000,'Score 4,000',500]],
+  title:'Mini Putt', icon:'⛳', W, H, accent:'#22c55e', sub:'Nine wild holes of mini golf!',
+  modes:[{k:'nine',n:'9 Holes',d:'The full course'},{k:'quick',n:'Quick 3',d:'Three random holes'}],
+  how:'<b>Drag back</b> from anywhere and let go to putt: the further you pull, the harder you hit. Keyboard: <b>←/→</b> aim, <b>↑/↓</b> power, <b>Space</b> putt. Watch out for <b>water</b> (+1 stroke), <b>sand</b> slows you down, red <b>bumpers</b> bounce hard, and purple gates move! Fewer strokes = more points, and a hole in one is worth +500.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; aim=null; },
+  onKey:(c,down)=>{ if(!G||!down) return; const k=G.akey; k.show=true; if(c==='ArrowLeft') k.a-=.06; else if(c==='ArrowRight') k.a+=.06; else if(c==='ArrowUp') k.p=Math.min(1,k.p+.05); else if(c==='ArrowDown') k.p=Math.max(.05,k.p-.05); else if(c==='Space'||c==='Enter'){ putt(Math.cos(k.a)*k.p*190,Math.sin(k.a)*k.p*190); } },
+  onPointer:(type,pt)=>{ if(!G) return; if(type==='down'){ if(stopped()) aim={sx:pt.x,sy:pt.y,x:pt.x,y:pt.y}; G.akey.show=false; }
+    else if(type==='move'&&aim){ aim.x=pt.x; aim.y=pt.y; } else if(type==='up'&&aim){ putt(aim.sx-aim.x,aim.sy-aim.y); aim=null; } } });
+AK.loop(dt=>{ if(G) update(Math.min(dt,1/30)); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__MG={ get G(){ return G; }, putt, stopped, HOLES };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
