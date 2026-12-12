@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Fruit Frenzy</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Fruit Frenzy: fruit gets tossed up from the bottom. Swipe through it to slice it, and slice several in one swipe for a combo.
+   Don't swipe the bombs! Classic: 3 lives, a dropped fruit costs one. Rush: 60 seconds, bombs cost points and time. */
+(function(){
+const W=900, H=600, GRAV=820;
+const {rr,text,rand,clamp}=AK;
+const FRUITS=[['🍉',46,'#ef4444'],['🍊',36,'#f97316'],['🍎',36,'#dc2626'],['🍋',34,'#facc15'],['🍐',36,'#a3e635'],['🍑',36,'#fb923c'],['🍍',42,'#eab308'],['🥥',38,'#f5f5f4'],['🍇',36,'#a855f7'],['🥝',32,'#84cc16'],['🍓',30,'#e11d48']];
+let G=null, swipe=null;
+function newGame(mode){ G={mode,items:[],halves:[],splats:[],fx:[],score:0,lives:3,t:0,next:.6,over:false,time:mode==='rush'?60:0,combo:[],best:0,sliced:0,frenzy:0,wave:0}; }
+function toss(){ G.wave++; const lvl=Math.min(1,G.t/120), n=1+Math.floor(Math.random()*(2+lvl*3))+(G.frenzy>0?3:0)+(G.mode==='rush'?1:0);
+  const bombP=G.frenzy>0?0:clamp(.08+lvl*.14,0,.24);
+  for(let i=0;i<n;i++){ const x=rand(140,W-140), tx=rand(220,W-220), vy=-rand(700,880), tt=-vy/GRAV*2, vx=(tx-x)/tt;
+    const bomb=Math.random()<bombP&&i<2, star=!bomb&&Math.random()<.035;
+    const f=FRUITS[Math.floor(Math.random()*FRUITS.length)];
+    G.items.push({x,y:H+50,vx,vy,rot:rand(0,6),vr:rand(-3,3),bomb,star,e:bomb?'💣':star?'⭐':f[0],r:bomb?34:star?32:f[1],col:bomb?'#64748b':star?'#fde047':f[2],delay:i*.12}); }
+  AK.tone(300,.06,'sine',.06); }
+function slice(it){ it.dead=true; const a=Math.atan2(swipe?swipe.dy:1,swipe?swipe.dx:0);
+  if(it.bomb){ AK.sfx('boom'); G.fx.push({x:it.x,y:it.y,txt:'💥',t:1,big:1}); G.flash=.5;
+    if(G.mode==='rush'){ G.score=Math.max(0,G.score-10); G.time=Math.max(0,G.time-5); G.fx.push({x:it.x,y:it.y-40,txt:'-10 · -5s',t:1}); } else { G.lives=0; end('You sliced a bomb!'); } return; }
+  for(const s of[-1,1]) G.halves.push({x:it.x,y:it.y,vx:it.vx*.4+Math.cos(a+Math.PI/2)*s*140,vy:it.vy*.3-80+Math.sin(a+Math.PI/2)*s*140,rot:a,vr:s*4,e:it.e,r:it.r,side:s,t:2});
+  G.splats.push({x:it.x,y:it.y,r:it.r*1.3,col:it.col,t:4,seed:Math.random()*9});
+  if(it.star){ G.score+=10; G.frenzy=4; AK.sfx('power'); AK.toast('⭐ FRENZY! Fruit everywhere!',1400); G.next=Math.min(G.next,.3); } else G.score+=1;
+  G.sliced++; G.combo.push(it); AK.tone(500+Math.random()*300,.07,'triangle',.08); }
+function end(why){ if(G.over) return; G.over=true; AK.sfx('lose'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc+' pts',title:why,stats:[['Sliced',G.sliced],['Best combo',G.best]]}),900); }
+function segHit(x1,y1,x2,y2,cx,cy,r){ const dx=x2-x1, dy=y2-y1, l2=dx*dx+dy*dy||1, t=clamp(((cx-x1)*dx+(cy-y1)*dy)/l2,0,1), px=x1+dx*t-cx, py=y1+dy*t-cy; return px*px+py*py<r*r; }
+function moveSwipe(pt){ if(!swipe||!G||G.over) return; const p=swipe.pts[swipe.pts.length-1]; swipe.dx=pt.x-p.x; swipe.dy=pt.y-p.y; const sp=Math.hypot(swipe.dx,swipe.dy);
+  swipe.pts.push({x:pt.x,y:pt.y,t:G.t}); if(sp<2) return;
+  for(const it of G.items) if(!it.dead&&it.delay<=0&&segHit(p.x,p.y,pt.x,pt.y,it.x,it.y,it.r*.9)) slice(it); }
+function endSwipe(){ if(!swipe) return; swipe.done=true; checkCombo(); }
+function checkCombo(){ const n=G.combo.length; if(n>=3){ const bonus=n*(n-1); G.score+=bonus; const c=G.combo[n-1]; G.fx.push({x:c.x,y:c.y-50,txt:`${n} FRUIT COMBO +${bonus}`,t:1.3}); AK.sfx('combo'); } G.best=Math.max(G.best,n); G.combo=[]; }
+function update(dt){ G.t+=dt; G.flash=Math.max(0,(G.flash||0)-dt); G.frenzy=Math.max(0,G.frenzy-dt);
+  for(const f of G.fx){ f.t-=dt; f.y-=40*dt; } G.fx=G.fx.filter(f=>f.t>0); for(const s of G.splats) s.t-=dt; G.splats=G.splats.filter(s=>s.t>0);
+  for(const h of G.halves){ h.vy+=GRAV*dt; h.x+=h.vx*dt; h.y+=h.vy*dt; h.rot+=h.vr*dt; h.t-=dt; } G.halves=G.halves.filter(h=>h.t>0&&h.y<H+80);
+  if(swipe){ swipe.pts=swipe.pts.filter(p=>G.t-p.t<.18); if(swipe.done&&!swipe.pts.length) swipe=null; }
+  if(G.over) return;
+  if(G.mode==='rush'){ G.time-=dt; if(G.time<=0){ G.time=0; checkCombo(); end('Time\'s up!'); return; } }
+  G.next-=dt; if(G.next<=0){ toss(); G.next=(G.frenzy>0?.45:Math.max(.75,1.7-G.t/80)+Math.random()*.5)*(G.mode==='rush'?.7:1); }
+  for(const it of G.items){ if(it.delay>0){ it.delay-=dt; continue; } it.vy+=GRAV*dt; it.x+=it.vx*dt; it.y+=it.vy*dt; it.rot+=it.vr*dt;
+    if(it.vy>0&&it.y>H+60&&!it.dead){ it.dead=true; if(!it.bomb&&G.mode!=='rush'){ G.lives--; AK.sfx('hit'); G.fx.push({x:clamp(it.x,40,W-40),y:H-40,txt:'❌',t:1}); if(G.lives<=0) end('Too many dropped!'); } } }
+  G.items=G.items.filter(i=>!i.dead);
+  if(G.combo.length&&swipe&&G.t-(swipe.pts[swipe.pts.length-1]||{t:G.t}).t>.25) checkCombo(); }
+function emo(g,e,x,y,r,rot){ g.save(); g.translate(x,y); g.rotate(rot); text(e,0,r*.08,r*1.9,'#fff','center',700,false); g.restore(); }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#78350f'); bg.addColorStop(1,'#451a03'); g.fillStyle=bg; g.fillRect(0,0,W,H);
+  g.strokeStyle='rgba(0,0,0,.2)'; g.lineWidth=3; for(let x=0;x<W;x+=90){ g.beginPath(); g.moveTo(x,0); g.lineTo(x+20,H); g.stroke(); }
+  if(!G){ text('🍉',W/2,H/2,110,'#fff','center'); return; }
+  for(const s of G.splats){ g.globalAlpha=Math.min(.55,s.t/4); g.fillStyle=s.col; g.beginPath(); for(let i=0;i<12;i++){ const a=i/12*Math.PI*2, rr2=s.r*(.7+.4*Math.abs(Math.sin(s.seed+i*1.7))); g.lineTo(s.x+Math.cos(a)*rr2,s.y+Math.sin(a)*rr2); } g.fill(); } g.globalAlpha=1;
+  for(const it of G.items){ if(it.delay>0) continue; if(it.bomb){ g.save(); g.shadowColor='#ef4444'; g.shadowBlur=18+8*Math.sin(G.t*12); emo(g,it.e,it.x,it.y,it.r,it.rot); g.restore(); text('✨',it.x+it.r*.6,it.y-it.r*.8,16+6*Math.sin(G.t*20),'#fff','center',700,false); }
+    else if(it.star){ g.save(); g.shadowColor='#fde047'; g.shadowBlur=26; emo(g,it.e,it.x,it.y,it.r,it.rot); g.restore(); } else emo(g,it.e,it.x,it.y,it.r,it.rot); }
+  for(const h of G.halves){ g.save(); g.translate(h.x,h.y); g.rotate(h.rot); g.beginPath(); g.rect(-h.r*1.2,h.side<0?-h.r*1.2:0,h.r*2.4,h.r*1.2); g.clip(); g.globalAlpha=Math.min(1,h.t); text(h.e,0,h.r*.08,h.r*1.9,'#fff','center',700,false); g.restore(); }
+  if(swipe&&swipe.pts.length>1){ g.lineCap='round'; g.lineJoin='round'; for(let pass=0;pass<2;pass++){ g.strokeStyle=pass?'#fff':'rgba(125,211,252,.6)'; g.lineWidth=pass?4:12; g.beginPath(); swipe.pts.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y)); g.stroke(); } }
+  for(const f of G.fx) text(f.txt,f.x,f.y,f.big?70:26,'#fde047','center');
+  if(G.flash>0){ g.fillStyle=`rgba(255,255,255,${G.flash})`; g.fillRect(0,0,W,H); }
+  text(`🍉 ${G.score}`,24,44,34,'#fde047'); if(G.best>=3) text(`Best combo ${G.best}`,24,78,16,'#fed7aa');
+  if(G.mode==='rush') text(`⏱ ${Math.ceil(G.time)}`,W-24,44,32,G.time<10?'#fca5a5':'#fff','right'); else text('❤️'.repeat(Math.max(0,G.lives))+'🖤'.repeat(3-Math.max(0,G.lives)),W-24,44,28,'#fff','right');
+  if(G.frenzy>0) text('⭐ FRENZY ⭐',W/2,44,26,'#fde047','center');
+  if(G.t<3) text('Swipe through the fruit! Avoid 💣',W/2,H-30,22,'rgba(255,255,255,.85)','center'); }
+AK.init({ id:'fruitfrenzy', goals:[[100,'Score 100',40],[300,'Score 300',150],[600,'Score 600',500]],
+  title:'Fruit Frenzy', icon:'🍉', W, H, accent:'#f97316', sub:'Swipe to slice. Don\'t touch the bombs!',
+  modes:[{k:'classic',n:'Classic',d:'3 lives · a bomb ends the game'},{k:'rush',n:'Rush',d:'60 seconds · bombs cost time'}],
+  how:'Fruit flies up from the bottom: <b>swipe</b> through it (drag with your finger or mouse) to slice it. Slice <b>3 or more</b> in one swipe for a combo bonus. A <b>⭐</b> starts a Frenzy with fruit everywhere! In Classic, letting fruit fall costs a life and slicing a <b>💣</b> ends the game. In Rush you have 60 seconds and bombs cost 10 points and 5 seconds.',
+  boards:[{id:'best',name:'High score',mode:'max'}],
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; swipe=null; },
+  onPointer:(type,pt)=>{ if(!G) return; if(type==='down'){ if(swipe&&!swipe.done) endSwipe(); swipe={pts:[{x:pt.x,y:pt.y,t:G.t}],dx:0,dy:0}; } else if(type==='move'&&swipe&&!swipe.done) moveSwipe(pt); else if(type==='up') endSwipe(); } });
+AK.loop(dt=>{ if(G) update(Math.min(dt,1/30)); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__FF={ get G(){ return G; }, slice:it=>{ swipe={pts:[],dx:1,dy:0}; slice(it); checkCombo(); swipe=null; } };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
