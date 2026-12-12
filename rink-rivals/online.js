@@ -132,6 +132,9 @@
   const qs=new URLSearchParams(location.search), API=(qs.get('server')||((()=>{try{if(localStorage.getItem('rrSrv')==='relay')return location.origin.replace(/^http/,'ws')+'/rr'}catch(e){}return 'wss://rink-rivals-rooms.mitchellchad2026.workers.dev'})())).replace(/^ws/,'http')+'/lb/';
   const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let game=null, defs=[], panel=null, tab=0, toastEl=null;
+  /* weekly tournament: one featured game per week (weeks start Monday), its own leaderboard board */
+  const WK_GAMES=[['bowling3d','🎳 Bowling 3D','best','max'],['skyhop3d','☁️ Sky Hopper 3D','best','max'],['minigolf3d','⛳ Mini Golf 3D','best','min'],['penguinslide3d','🐧 Penguin Slide 3D','endless','max'],['blockbuilder3d','🏗️ Block Builder 3D','classic','max'],['skymarble','🔮 Sky Marble 3D','smBest','max'],['skyflyer3d','✈️ Sky Flyer 3D','pop','max']];
+  function weekly(off){ const W=Math.floor((Date.now()/864e5+3)/7)+(off||0), g=WK_GAMES[((W%WK_GAMES.length)+WK_GAMES.length)%WK_GAMES.length]; return {W,game:g[0],name:g[1],base:g[2],mode:g[3],id:'wk'+W,ends:((W+1)*7-3)*864e5}; }
   const pid=(()=>{ try{ let p=localStorage.getItem('rrPid'); if(!p){ p=(Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2)).slice(0,20); localStorage.setItem('rrPid',p); } return p; }catch(e){ return 'anon'+Math.floor(Math.random()*1e9); } })();
   const name=()=>{ try{ return localStorage.getItem('rrOnlineName')||''; }catch(e){ return ''; } };
   const css=`#rrlP{position:fixed;inset:0;z-index:9550;display:flex;align-items:center;justify-content:center;background:rgba(5,8,18,.72);font-family:'Big Shoulders Display','Arial Narrow',sans-serif}
@@ -154,8 +157,9 @@
     catch(e){ const B=panel&&panel.querySelector('#rrlB'); if(B) B.textContent='Could not reach the leaderboard server.'; } }
   function show(){ addCss(); if(panel) return; panel=document.createElement('div'); panel.id='rrlP'; document.body.appendChild(panel); panel.addEventListener('keydown',e=>e.stopPropagation()); panel.addEventListener('click',e=>{ if(e.target===panel) hide(); }); render(); }
   function hide(){ if(panel){ panel.remove(); panel=null; } }
-  async function post(id,score,txt){ try{ dispatchEvent(new CustomEvent('rr-result',{detail:{id,score,txt}})); }catch(e){} if(/[?&]test\b/.test(location.search)||location.protocol==='file:') return; const d=defs.find(x=>x.id===id); if(!d||!game||!isFinite(score)) return;
+  async function post(id,score,txt){ try{ dispatchEvent(new CustomEvent('rr-result',{detail:{id,score,txt}})); }catch(e){} { const wk=weekly(); if(game===wk.game&&id===wk.base&&isFinite(score)) setTimeout(()=>post(wk.id,score,txt),400); } if(/[?&]test\b/.test(location.search)||location.protocol==='file:') return; const d=defs.find(x=>x.id===id); if(!d||!game||!isFinite(score)) return;
     try{ const r=await fetch(API+game,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({b:id,pid,name:name()||'Player',score,txt:txt||String(score),mode:d.mode})}); const j=await r.json(); if(!j.ok) return;
       if(d.mode==='sum') note(`🏆 ${d.name}: ${j.score} · #${j.rank} in the world`); else if(j.improved) note(`🏆 New personal record! ${txt||score} · #${j.rank} on ${d.name}`); else if(j.rank<=10) note(`🏆 You're #${j.rank} on ${d.name}`); }catch(e){} }
-  window.RRL={ boards(g,list){ game=g; for(const x of list) if(!defs.some(d=>d.id===x.id)) defs.push(x); }, post, show, get game(){ return game; }, get defs(){ return defs.slice(); } };
+  window.RRL={ boards(g,list){ game=g; for(const x of list) if(!defs.some(d=>d.id===x.id)) defs.push(x); const wk=weekly(); if(g===wk.game&&!defs.some(d=>d.id===wk.id)) defs.push({id:wk.id,name:'🏆 Weekly tournament',mode:wk.mode}); }, post, show, weekly,
+    async top(gm,b,mode,n){ const r=await fetch(`${API}${gm}?b=${encodeURIComponent(b)}&dir=${mode==='min'?'asc':'desc'}&n=${n||10}&pid=${pid}`); return r.json(); }, get game(){ return game; }, get defs(){ return defs.slice(); } };
 })();

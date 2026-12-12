@@ -432,3 +432,47 @@ body.rrHasBanner #rrTourBtn{top:48px}
       const close=()=>el.remove(); el.querySelector('.rra-x').onclick=close; el.querySelector('.rra-go').onclick=close; el.addEventListener('keydown',e=>{ if(e.key==='Escape') close(); });
       document.body.appendChild(el); };
     show(); },2500); })();
+
+/* ===== 3D badges (achievements) + friend challenge links ===== */
+(function(){ if(window.RRACH) return;
+  const LSg=(k,d)=>{ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } }, LSs=(k,v)=>{ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} };
+  const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const A=[
+    ['neon_clean','🌃','Neon Perfect','Finish the Neon Cup in Sky Marble 3D without falling',d=>d.game==='skymarble'&&d.cup==='Neon Cup'&&d.falls===0],
+    ['all_cups','🏆','Cup Collector','Finish all six Sky Marble 3D cups',d=>{ if(d.game!=='skymarble'||!d.cup||d.cup==='Daily Course') return false; const c=LSg('rrAchCups',[]); if(!c.includes(d.cup)){ c.push(d.cup); LSs('rrAchCups',c); } return c.length>=6; }],
+    ['daily_marble','📅','Daily Roller','Finish a Sky Marble 3D Daily Course',d=>d.game==='skymarble'&&d.cup==='Daily Course'],
+    ['space_hop','🛰','Space Hopper','Reach the Space Station zone (420 m) in Sky Hopper 3D',d=>d.game==='skyhop3d'&&d.height>=420],
+    ['hop_200','☁️','Cloud Climber','Climb 200 m in Sky Hopper 3D',d=>d.game==='skyhop3d'&&d.height>=200],
+    ['ace','⛳','Hole in One!','Get a hole in one in Mini Golf 3D',d=>d.game==='minigolf3d'&&d.aces>0],
+    ['under_par','🏌️','Under Par','Finish a Mini Golf 3D round under par',d=>d.game==='minigolf3d'&&d.score<d.par],
+    ['turkey','🦃','Turkey!','Bowl three strikes in a row in Bowling 3D',d=>d.game==='bowling3d'&&d.turkey],
+    ['beat_pro','🎳','Pro Beater','Beat the Pro in Bowling 3D',d=>d.game==='bowling3d'&&d.mode==='pro'&&d.win],
+    ['bowl_200','💯','200 Club','Score 200 or more in Bowling 3D',d=>d.game==='bowling3d'&&d.score>=200],
+    ['tower_20','🏗️','Skyscraper','Stack 20 floors in Block Builder 3D',d=>d.game==='blockbuilder3d'&&d.floors>=20],
+    ['windy_10','🌬️','Wind Tamer','Stack 10 floors in Windy mode',d=>d.game==='blockbuilder3d'&&d.mode==='windy'&&d.floors>=10],
+    ['slide_1000','🐧','Long Slide','Slide 1,000 m in Penguin Slide 3D',d=>d.game==='penguinslide3d'&&d.dist>=1000],
+    ['fish_50','🐟','Fish Feast','Grab 50 fish in one Penguin Slide 3D run',d=>d.game==='penguinslide3d'&&d.fish>=50],
+    ['rings_60','💫','Ring Ace','Finish Ring Run in under 60 seconds',d=>d.game==='skyflyer3d'&&d.mode==='rings'&&d.score<60],
+    ['pop_40','🎈','Balloon Buster','Score 40 in Balloon Pop',d=>d.game==='skyflyer3d'&&d.mode==='pop'&&d.score>=40],
+    ['explorer','🧊','3D Explorer','Play 6 different 3D games',d=>{ const g=LSg('rrAch3dPlayed',[]); if(!g.includes(d.game)){ g.push(d.game); LSs('rrAch3dPlayed',g); } return g.length>=6; }]
+  ];
+  const got=()=>LSg('rrAch3d',{});
+  function toast(html){ const d=document.createElement('div'); d.innerHTML=html; d.style.cssText='position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:9700;background:linear-gradient(135deg,#4c1d95,#be185d);color:#fff;border:2px solid #fde68a;border-radius:16px;padding:10px 16px;font:800 14px system-ui;max-width:92vw;text-align:center;box-shadow:0 10px 30px #0009;pointer-events:none'; document.body.appendChild(d); setTimeout(()=>d.remove(),4200); }
+  addEventListener('rr-3d',e=>{ const d=e.detail||{}; const g=got(); let n=0; for(const [id,ico,nm,desc,test] of A){ let ok=false; try{ ok=test(d); }catch(x){} if(ok&&!g[id]){ g[id]=Date.now(); n++; setTimeout(()=>{ toast(`🏅 Badge unlocked: ${ico} <b>${esc(nm)}</b><br><span style="font-weight:600;font-size:12px">${esc(desc)} · +50 coins</span>`); try{ window.RRCOIN&&RRCOIN.add(50,'Badge: '+nm); }catch(x){} },600+n*1800); } } if(n) LSs('rrAch3d',g); });
+  function render(el){ const g=got(), n=Object.keys(g).length; el.innerHTML=`<h2 style="font:900 26px system-ui;color:#fde68a;margin:0 0 4px">🏅 3D Badges <span style="font-size:15px;color:#e2e8f0">${n} / ${A.length}</span></h2><p style="color:#cbd5e1;font:600 13px system-ui;margin:0 0 10px">Earn badges in the 3D games. Each one is worth 50 coins.</p><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px">${A.map(([id,ico,nm,desc])=>{ const on=!!g[id]; return `<div style="background:${on?'linear-gradient(135deg,#4c1d95,#be185d)':'#1e293b'};border:1px solid ${on?'#fde68a':'#334155'};border-radius:14px;padding:10px;color:#fff;opacity:${on?1:.6};font:600 12px system-ui"><div style="font-size:26px">${on?ico:'🔒'}</div><b style="font-size:14px">${esc(nm)}</b><div>${esc(desc)}</div>${on?`<div style="color:#fde68a;margin-top:4px">Unlocked ${new Date(g[id]).toLocaleDateString()}</div>`:''}</div>`; }).join('')}</div>`; }
+  window.RRACH={list:A.map(a=>({id:a[0],ico:a[1],name:a[2],desc:a[3]})),got,render};
+  const box=document.getElementById('achBox'); if(box) render(box);
+
+  /* friend challenge links: ?vs=<score>&by=<name> */
+  const qs=new URLSearchParams(location.search), vs=parseFloat(qs.get('vs')), by=(qs.get('by')||'A friend').slice(0,20), low=qs.get('low')==='1';
+  if(isFinite(vs)){ const b=document.createElement('div'); b.id='rrVs'; b.innerHTML=`🎯 Challenge from <b>${esc(by)}</b>: ${low?'beat':'beat'} <b>${esc(vs)}</b>${low?' (lower is better)':''}!`; b.style.cssText='position:fixed;left:50%;top:58px;transform:translateX(-50%);z-index:9000;background:#0f172aee;color:#fff;border:2px solid #f472b6;border-radius:14px;padding:7px 14px;font:800 13px system-ui;max-width:92vw;text-align:center;pointer-events:none'; document.body.appendChild(b); setTimeout(()=>{ b.style.opacity='.85'; },8000); }
+  let chal=null;
+  function offer(score,lower,txt){ if(!isFinite(score)) return; if(isFinite(vs)){ const won=lower?score<vs:score>vs; setTimeout(()=>toast(won?`🎉 You beat ${esc(by)}'s ${esc(vs)}!`:`😅 ${esc(by)}'s ${esc(vs)} still stands. Try again!`),900); }
+    if(chal) chal.remove(); chal=document.createElement('button'); chal.textContent='📨 Challenge a friend'; chal.style.cssText='position:fixed;right:14px;bottom:150px;z-index:9400;border:2px solid #fde68a;background:linear-gradient(135deg,#db2777,#7c3aed);color:#fff;border-radius:14px;padding:9px 14px;font:900 14px system-ui;cursor:pointer;box-shadow:0 6px 20px #0007';
+    chal.onclick=async ev=>{ ev.stopPropagation(); let nm=''; try{ nm=localStorage.getItem('rrOnlineName')||''; }catch(e){} const u=location.origin+location.pathname+'?vs='+encodeURIComponent(score)+(lower?'&low=1':'')+(nm?'&by='+encodeURIComponent(nm):''); const text=`Can you beat my ${txt||score} on Arcade Rivals?`;
+      try{ if(navigator.share){ await navigator.share({title:'Arcade Rivals challenge',text,url:u}); return; } }catch(e){ return; }
+      try{ await navigator.clipboard.writeText(text+' '+u); toast('🔗 Challenge link copied! Send it to a friend.'); }catch(e){ prompt('Copy this challenge link:',u); } };
+    document.body.appendChild(chal); const c0=chal; setTimeout(()=>{ if(c0===chal){ chal.remove(); chal=null; } },12000); }
+  addEventListener('rr-3d',e=>{ const d=e.detail||{}; offer(d.score,!!d.lower,d.txt); });
+  addEventListener('rr-result',e=>{ const d=e.detail||{}; if(d.id&&/^(wk\d+|daily)/.test(d.id)) return; let lower=false; try{ const df=(window.RRL&&RRL.defs||[]).find(x=>x.id===d.id); lower=!!df&&df.mode==='min'; }catch(x){} offer(d.score,lower,d.txt); });
+})();
