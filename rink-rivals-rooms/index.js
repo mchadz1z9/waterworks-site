@@ -404,6 +404,21 @@ export default {
       const id=env.ROOMS.idFromName(m[1]);
       return env.ROOMS.get(id).fetch(req);
     }
+    if(url.pathname==='/nhl/day'||url.pathname==='/nhl/replay'){ /* Watch real NHL games in Arcade Rivals hockey: a day's games and one game's full public play-by-play */
+      const P=url.pathname, q=url.searchParams, UA={headers:{'user-agent':'ArcadeRivals/1.0'}};
+      let key, src, ttl=60;
+      if(P==='/nhl/day'){ const d=/^\d{4}-\d{2}-\d{2}$/.test(q.get('d')||'')?q.get('d'):new Date(Date.now()-5*3600e3).toISOString().slice(0,10); key='day/'+d; src='https://api-web.nhle.com/v1/score/'+d; }
+      else { const id=String(q.get('id')||'').replace(/\D/g,'').slice(0,12); if(id.length<10) return J({err:'bad'},400); key='rp/'+id; src='https://api-web.nhle.com/v1/gamecenter/'+id+'/play-by-play'; ttl=30; }
+      const c=caches.default, ck=new Request('https://nhl.cache/w2/'+key); let r=await c.match(ck);
+      if(!r){ const up=await fetch(src,UA).catch(()=>null); if(!up||!up.ok) return J({err:'nhl'},502); const d=await up.json(); let out;
+        if(P==='/nhl/day'){ out={date:d.currentDate,prev:d.prevDate,next:d.nextDate,games:(d.games||[]).map(g=>({id:g.id,state:g.gameState,start:g.startTimeUTC,away:{ab:g.awayTeam.abbrev,score:g.awayTeam.score},home:{ab:g.homeTeam.abbrev,score:g.homeTeam.score},per:(g.periodDescriptor||{}).number||0}))}; }
+        else { const sec=t=>{ const m=String(t||'0:0').split(':'); return (+m[0]||0)*60+(+m[1]||0); };
+          const KEEP={'goal':1,'shot-on-goal':1,'missed-shot':1,'blocked-shot':1,'hit':1,'penalty':1,'faceoff':1,'giveaway':1,'takeaway':1,'period-start':1,'period-end':1,'game-end':1,'stoppage':1};
+          const plays=(d.plays||[]).filter(p=>KEEP[p.typeDescKey]).map(p=>{ const x=p.details||{}, pd=p.periodDescriptor||{}; return {k:p.typeDescKey,p:pd.number,pt:pd.periodType,t:sec(p.timeInPeriod),x:x.xCoord,y:x.yCoord,tm:x.eventOwnerTeamId,ds:p.homeTeamDefendingSide,dur:x.duration,st:x.shotType||x.reason||x.descKey||'',h:x.homeScore,a:x.awayScore}; });
+          out={id:d.id,state:d.gameState,date:d.gameDate,venue:(d.venue||{}).default||'',home:{id:d.homeTeam.id,ab:d.homeTeam.abbrev,score:d.homeTeam.score},away:{id:d.awayTeam.id,ab:d.awayTeam.abbrev,score:d.awayTeam.score},plays};
+          if(/^(OFF|FINAL)$/.test(d.gameState)) ttl=86400; }
+        r=new Response(JSON.stringify(out),{headers:{'content-type':'application/json','cache-control':'max-age='+ttl}}); await c.put(ck,r.clone()); }
+      const h=new Headers(r.headers); for(const k in CORS) h.set(k,CORS[k]); return new Response(r.body,{headers:h}); }
     if(url.pathname==='/nhl/game'){ /* one game's live play-by-play for the rink tracker (cached 8 s) */
       const id=String(url.searchParams.get('id')||'').replace(/\D/g,'').slice(0,12); if(id.length<8) return J({err:'bad'},400);
       const c=caches.default, key=new Request('https://nhl.cache/game/'+id); let r=await c.match(key);

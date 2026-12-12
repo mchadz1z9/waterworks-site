@@ -1025,6 +1025,7 @@ function faceoff(spot){
   if(G.lineup!=='solo'){ for(const h of humans) if(h.lock&&!h.gk){ const lr=G.sides[h.side].locks.find(l=>l.pl===h.lockPl)||G.sides[h.side].lock; const p=lr&&skaters.find(q=>q.side===h.side&&q.role===lr.role); if(p&&h.sk!==p) attach(h,p); } }
   else for(const h of humans) if(h.lock&&!h.gk){ attach(h,skaters.find(q=>q.side===h.side)); }
   state='faceoff'; stateT=period===1&&score[0]+score[1]===0&&clock===SET.plen?3.3:2.3; clearBanner(); sfx.whistle();
+  if(G.watch){ stateT=G.watch.t===0&&G.watch.p===1&&!score[0]&&!score[1]?2.3:1.2; G.watch.faceAt=G.watch.t; G.watch.act=G.watch.vic=null; G.watch.allow=null; }
   G.rec=[]; G.goalRecT=9;
   if(G.saidP!==period){
     G.saidP=period;
@@ -1080,6 +1081,7 @@ function spdOf(p){
 /* ---------- penalties ---------- */
 const boxPos=(side,k)=>({x:W/2+(side?1:-1)*(64+k*26),y:-30});
 function callPenalty(off,kind,victim){
+  if(G&&G.watch) return false;
   if(G.lineup==='solo'||state!=='play'||off.isG) return false;
   if(victim&&!G.so&&!G.prac&&!G.sk&&isBreakaway(victim,off)){ penaltyShot(victim,off,kind); return true; }
   const side=off.side, inBox=skaters.filter(p=>p.box&&p.side===side).length;
@@ -1593,8 +1595,14 @@ function puckGoalie(g,sp){
 function checkGoal(){
   const pk=puck;
   if(Math.abs(pk.y-CY)>=NHW-1) return;
-  if(pk.lx>GX && pk.x<=GX) goalScored(1);
-  else if(pk.lx<W-GX && pk.x>=W-GX) goalScored(0);
+  const s=(pk.lx>GX && pk.x<=GX)?1:(pk.lx<W-GX && pk.x>=W-GX)?0:-1;
+  if(s<0) return;
+  if(G&&G.watch&&state==='play'){
+    if(G.watch.allow===s) wGoal(s);
+    else { pk.owner=null; pk.x=s===1?GX+4:W-GX-4; pk.lx=pk.x; pk.vx=-pk.vx*.35; pk.vy*=.5; pk.shot=null; tone(1500,.05,'square',.04); }
+    return;
+  }
+  goalScored(s);
 }
 function puckStep(dt){
   const pk=puck;
@@ -1681,7 +1689,7 @@ function endPeriod(){
   } else if(period===4 && score[0]===score[1] && !G.sudden){ startShootout(); }
   else endGame();
 }
-function nextPeriod(){ period++; clock=period===4?(G.sudden?0:OT_LEN):SET.plen; faceoff(); }
+function nextPeriod(){ if(G.watch){ wNextPeriod(); return; } period++; clock=period===4?(G.sudden?0:OT_LEN):SET.plen; faceoff(); }
 function goalScored(side){
   if(state!=='play') return;
   if(G.so){ if(G.so.att&&G.so.att.s===side) soResult(true); return; }
@@ -1733,7 +1741,7 @@ function threeStars(){
 const LBG=((location.pathname.split('/').pop()||'').replace(/\.html$/,'')||'game').toLowerCase(), lbPost=(id,s,t)=>{ try{ window.RRL&&RRL.post(id,s,t); }catch(e){} };
 try{ window.RRL&&RRL.boards(LBG,[{id:'wins',name:'Wins vs CPU',mode:'sum'},{id:'margin',name:'Biggest win vs CPU',mode:'max'}]); }catch(e){}
 function endGame(){
-  try{ if(state!=='over'&&menuMode===1){ const m=score[0]-score[1]; if(m>0){ lbPost('wins',1); lbPost('margin',m,score[0]+'-'+score[1]); } } }catch(e){}
+  try{ if(state!=='over'&&menuMode===1&&!G.watch){ const m=score[0]-score[1]; if(m>0){ lbPost('wins',1); lbPost('margin',m,score[0]+'-'+score[1]); } } }catch(e){}
   state='over'; overAt=performance.now(); clearBanner();
   let t;
   if(score[0]>score[1]) t=`${teams[0].short} win`; else if(score[1]>score[0]) t=`${teams[1].short} win`; else t='It is a draw';
@@ -1774,6 +1782,7 @@ function step(dt){
   const enabled=state==='play';
   live=skaters.filter(onIce);
   for(const p of skaters){ if(p.box) boxTick(p,dt,enabled); else if(p.out){ p.vx=p.vy=0; } else control(p,dt,enabled); }
+  if(G.watch&&enabled) watchSteer(dt);
   live=skaters.filter(onIce);
   if(enabled&&!G.so&&!G.prac) shifts(dt);
   for(const h of humans) if(h.req>0) h.req=Math.max(0,h.req-dt);
@@ -1809,6 +1818,7 @@ function step(dt){
   } else if(state==='play'){
     if(G.so||G.prac||G.sk){}
     else if(G.sudden&&period===4) clock+=dt;
+    else if(G.watch) watchClock(dt);
     else { clock-=dt; if(clock<=0){ clock=0; endPeriod(); } }
   } else if(state==='goal'){
     stateT-=dt; if(stateT<=0) afterGoal();
@@ -1868,7 +1878,7 @@ function stopPlay(big,sub,spot){
   state='stop'; stateT=2; G.nextSpot=spot||null; sfx.whistle();
   setBanner(big,sub||'');
 }
-const rulesActive=()=>SET.rules&&G&&G.lineup!=='solo'&&!G.so&&!G.prac;
+const rulesActive=()=>SET.rules&&G&&!G.watch&&G.lineup!=='solo'&&!G.so&&!G.prac;
 function markIcing(p){
   puck.icing=null;
   if(!rulesActive()) return;
@@ -1896,6 +1906,7 @@ function checkRules(prevX){
 
 /* ---------- pulling the goalie ---------- */
 function pullWanted(s){
+  if(G&&G.watch) return false;
   const g=goalies[s], tr=score[1-s]-score[s];
   return !!G&&!g.human&&G.lineup!=='solo'&&!G.so&&!G.prac&&period===3&&clock<Math.max(10,SET.plen*.25)&&tr>=1&&tr<=2;
 }
@@ -1931,6 +1942,7 @@ const maybeInjure=o=>SET.inj>0&&!G.prac&&Math.random()<.025*SET.inj&&injure(o);
 
 /* ---------- fights ---------- */
 function maybeFight(a,b){
+  if(G&&G.watch) return false;
   if(!SET.fights||!G||G.lineup==='solo'||G.so||G.prac||state!=='play'||a.box||b.box||a.isG||b.isG) return false;
   const ch=.018*(G.rival?2.2:1)*(1+(N(a,'chk')+N(b,'chk'))*.5);
   if(Math.random()>=ch) return false;
@@ -3581,7 +3593,7 @@ function renderMenu(){
     <span class="hsub" style="grid-column:1/-1">Both of you start on the same NHL team. Player 1 uses WASD, player 2 uses the arrow keys (or two controllers).</span>`
     :`<label for="cfStart">Start in</label><select id="cfStart">${[['nhl','NHL (drafted at 18)'],['ahl','AHL minors (age 19)'],['jr','Junior (age 17, draft at 18)']].map(([v,n])=>`<option value="${v}"${carForm.start===v?' selected':''}>${n}</option>`).join('')}</select>`}</div>`;
   let btns='';
-  if(menuMode===1||menuMode===2) btns=`<button class="gold" data-act="start" tabindex="-1">Start game <kbd>Enter</kbd></button>`+(menuMode===2?'<button data-act="online" tabindex="-1">🌐 Play a friend online</button>':'');
+  if(menuMode===1||menuMode===2) btns=`<button class="gold" data-act="start" tabindex="-1">Start game <kbd>Enter</kbd></button>`+(menuMode===2?'<button data-act="online" tabindex="-1">🌐 Play a friend online</button>':'<button data-act="watch" tabindex="-1">📺 Watch a real NHL game</button>');
   if(menuMode===5) btns=`<button class="gold" data-act="start" tabindex="-1">Start practice <kbd>Enter</kbd></button>`;
   if(menuMode===6) btns=`<button class="gold" data-act="start" tabindex="-1">Start tournament <kbd>Enter</kbd></button>`;
   if(menuMode===7) btns=`<button class="gold" data-act="start" tabindex="-1">Start skills challenge <kbd>Enter</kbd></button>`;
@@ -3625,6 +3637,7 @@ $('menuIn').addEventListener('click',e=>{
   else if(d.act==='start') menuStart();
   else if(d.act==='online'){ if(menuMode!==2){ menuMode=2; renderMenu(); } NETP&&NETP.open(); }
   else if(d.act==='cont') menuContinue();
+  else if(d.act==='watch') wPickOpen();
 });
 $('menuIn').addEventListener('input',e=>{
   if(e.target.id==='cfName') carForm.name=e.target.value;
@@ -3777,6 +3790,7 @@ function onGameEnd(res){
   if(G.kind==='intl') return intlGameEnd(G.league,res);
   if(G.kind==='skills') return {hint:''};
   const L=G.league, won=res.score[0]>res.score[1];
+  if(G.kind==='watch') return {hint:'That is the real final score. Press <kbd>M</kbd> for the menu.',extra:'📺 Real game, acted out by our own players'};
   if(G.kind==='ex') return {hint:'Press <kbd>R</kbd> or <kbd>Enter</kbd> for a rematch, <kbd>M</kbd> for the menu.'};
   const hint='Press <kbd>Enter</kbd> to continue.';
   if(G.kind==='as'){
@@ -5196,10 +5210,265 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 const NETP=window.RRS?RRS.attach({game:'hockey',blurb:'Play a friend: you set up both teams in 2 Players mode; your friend plays Player 2.',map:RRS.mapFrom(binds.solo,binds.p1,binds.p2),start:()=>{ menuMode=2; menuStart(); },onFriendLeft:()=>toast('Your friend left the online game'),onGuestEnd:()=>toMenu()}):null;
+/* ---------- 📺 watch real NHL games: real events, our own players ---------- */
+const WSRV=(()=>{ try{ if(localStorage.getItem('rrSrv')==='relay') return location.origin+'/rr'; }catch(e){} return 'https://rink-rivals-rooms.mitchellchad2026.workers.dev'; })();
+const W_LEAD=1.4;
+let wSpeed=10; try{ wSpeed=+localStorage.getItem('rrWatchSpd')||10; }catch(e){}
+const W_TXT={faceoff:'Faceoff won by',hit:'Big hit by','shot-on-goal':'Shot on goal by','missed-shot':'Shot goes wide for','blocked-shot':'Shot blocked by',giveaway:'Giveaway by',takeaway:'Takeaway by',penalty:'Penalty on'};
+function teamByAbbr(ab,not){ const id=LEAGUE_IDS.find(k=>TEAMS[k].abbr===ab); return id&&id!==not?id:LEAGUE_IDS.find(k=>k!==not); }
+const wSide=e=>e.tm===G.watch.d.home.id?0:1;
+function wPt(e){ const m=e.ds==='right'?-1:1; return {x:clamp(W/2+m*(e.x||0)*(W/2-GX)/89,34,W-34),y:clamp(CY-m*(e.y||0)*(H/2-22)/42.5,34,H-34)}; }
+function wLen(p){ return p<=3?1200:(String(G.watch.d.id).slice(4,6)==='03'?1200:300); }
+function wNear(side,pt,ex){ let b=null,bd=1e9; for(const p of live) if(p.side===side&&p!==ex&&!p.box&&!p.out){ const d=Math.hypot(p.x-pt.x,p.y-pt.y); if(d<bd){ bd=d; b=p; } } return b; }
+function wDot(pt){
+  const xs=[170,W*.35+40,W*.65-40,W-170], c=[{x:W/2,y:CY}];
+  for(const x of xs) for(const y of [CY-DOTY,CY+DOTY]) c.push({x,y});
+  return c.reduce((a,b)=>Math.hypot(b.x-pt.x,b.y-pt.y)<Math.hypot(a.x-pt.x,a.y-pt.y)?b:a);
+}
+function wCarrier(s,pt){
+  const Wt=G.watch, a=wNear(s,pt); if(!a) return null;
+  const o=puck.owner;
+  if(o!==a){
+    if(o&&o.side===s){ o.shotCool=0; doPass(o,a); }
+    else {
+      const st=wNear(s,{x:puck.x,y:puck.y});
+      if(st&&st!==a&&Math.hypot(st.x-puck.x,st.y-puck.y)<120){ givePuck(st); doPass(st,a); }
+      else givePuck(a);
+    }
+  }
+  Wt.act=a; Wt.actT=pt; return a;
+}
+function wStage(e){
+  const Wt=G.watch, k=e.k; Wt.act=Wt.vic=null;
+  if(e.x==null||e.tm==null) return;
+  const pt=wPt(e), s=wSide(e);
+  if(k==='shot-on-goal'||k==='missed-shot'||k==='goal'||k==='giveaway') wCarrier(s,pt);
+  else if(k==='blocked-shot'){ const gx=s===1?W-GX:GX, back={x:clamp(pt.x-Math.sign(gx-pt.x)*70,34,W-34),y:pt.y}; wCarrier(1-s,back); const b=wNear(s,pt); if(b){ Wt.vic=b; Wt.vicT=pt; } }
+  else if(k==='takeaway'){ wCarrier(1-s,pt); const b=wNear(s,pt); if(b){ Wt.vic=b; Wt.vicT={x:pt.x+(s?18:-18),y:pt.y}; } }
+  else if(k==='hit'){ const a=wNear(s,pt), v=wNear(1-s,pt,a); if(a){ Wt.act=a; Wt.actT={x:pt.x+(s?16:-16),y:pt.y}; } if(v){ Wt.vic=v; Wt.vicT=pt; } }
+}
+function wMove(p,t,dt,spd){
+  const dx=t.x-p.x, dy=t.y-p.y, d=Math.hypot(dx,dy)||1, v=Math.min(spd,d*5);
+  const k=Math.min(1,dt*9); p.vx+=(dx/d*v-p.vx)*k; p.vy+=(dy/d*v-p.vy)*k;
+  if(d>8) p.ang=Math.atan2(dy,dx);
+  p.shotCool=Math.max(p.shotCool,.15); p.passT=0; p.aiShoot=null;
+}
+function watchSteer(dt){
+  const Wt=G.watch;
+  if(Wt.foWin!=null&&state==='play'){
+    const c=wNear(Wt.foWin,{x:puck.x,y:puck.y});
+    if(c){ givePuck(c); const d=live.filter(p=>p.side===c.side&&(p.role==='LD'||p.role==='RD')).sort((a,b)=>Math.abs(a.y-c.y)-Math.abs(b.y-c.y))[0]; if(d&&Math.random()<.7) doPass(c,d); }
+    Wt.foWin=null;
+  }
+  if(Wt.act&&!Wt.act.box) wMove(Wt.act,Wt.actT,dt,340);
+  if(Wt.vic&&!Wt.vic.box) wMove(Wt.vic,Wt.vicT,dt,320);
+  if(Wt.blk){ Wt.blk.t-=dt; if(Wt.blk.t<=0){ const b=Wt.blk.b; if(!puck.owner){ looseAt(b.x+(b.side?-14:14),b.y); puck.vx=-puck.vx*.2+(Math.random()-.5)*80; puck.vy=puck.vy*.2+(Math.random()-.5)*120; puck.shot=null; sfx.pad(); flashTxt(b,'Blocked!'); } Wt.blk=null; } }
+  if(Wt.allow!=null&&state==='play'){ Wt.goalT-=dt; if(Wt.goalT<=0) wForceGoal(Wt.goalE,Wt.allow); }
+}
+function wGoal(s){
+  const Wt=G.watch, e=Wt.goalE; Wt.allow=null; Wt.goalT=0;
+  goalScored(s); G.rev=null;
+  if(e&&e.h!=null){ score[0]=e.h; score[1]=e.a; }
+}
+function wForceGoal(e,s){
+  const Wt=G.watch; Wt.goalE=e||Wt.goalE;
+  if(state==='faceoff'||state==='stop'){ state='play'; clearBanner(); }
+  if(state!=='play') { if(e&&e.h!=null){ score[0]=e.h; score[1]=e.a; } Wt.allow=null; return; }
+  const gx=s===0?W-GX:GX, sh=(Wt.act&&Wt.act.side===s)?Wt.act:wNear(s,{x:gx,y:CY});
+  if(sh&&puck.owner!==sh) givePuck(sh);
+  puck.owner=null; puck.lx=gx+(s===0?-6:6); puck.x=gx+(s===0?8:-8); puck.y=clamp(puck.y,CY-NHW+12,CY+NHW-12); puck.vx=puck.vy=0;
+  wGoal(s);
+}
+function wPen(e,s){
+  const pt=e.x!=null?wPt(e):{x:W/2,y:CY}, inBox=skaters.filter(q=>q.box&&q.side===s).length;
+  if(inBox>=2) return;
+  const p=wNear(s,pt,G.watch.act); if(!p) return;
+  if(puck.owner===p) puck.owner=null;
+  const dur=e.dur||2; sendToBox(p,dur); p.box=Math.max(4,dur*60/wSpeed);
+  sfx.whistle(); flashTxt(p,'Penalty');
+  toast(`${teams[s].abbr} penalty: #${p.pl.num} ${p.pl.name}, ${(e.st||'penalty').replace(/-/g,' ')} (${dur} min)`);
+}
+function wDo(e){
+  const Wt=G.watch, k=e.k, s=e.tm!=null?wSide(e):0, pt=e.x!=null?wPt(e):null;
+  wNote(e,s);
+  if(k==='period-end'){ wEndPeriod(); return; }
+  if(k==='game-end'){ wFinish(); return; }
+  if(k==='faceoff'){
+    Wt.foWin=s;
+    if(Wt.faceAt!=null&&e.t-Wt.faceAt<=2) { Wt.faceAt=null; return; }
+    if(state==='play'&&pt){ faceoff(wDot(pt)); Wt.faceAt=null; }
+    return;
+  }
+  if(k==='penalty'){ wPen(e,s); return; }
+  if(k==='goal'&&state!=='play'){ wForceGoal(e,s); return; }
+  if(state!=='play'||!pt) return;
+  if(k==='shot-on-goal'||k==='missed-shot'||k==='goal'){
+    const p=(Wt.act&&Wt.act.side===s)?Wt.act:wNear(s,pt); if(!p) return;
+    p.x+=(pt.x-p.x)*.6; p.y+=(pt.y-p.y)*.6;
+    if(puck.owner!==p) givePuck(p);
+    const gx=s===0?W-GX:GX, gy=k==='missed-shot'?CY+(Math.random()<.5?-1:1)*(NHW+16+Math.random()*30):CY+(Math.random()-.5)*NHW*1.3;
+    p.ang=Math.atan2(gy-p.y,gx-p.x); p.shotCool=0; p.stun=0; p.broken=false;
+    fire(p,k==='goal'?.95:.7);
+    if(k==='goal'){ Wt.allow=s; Wt.goalT=1.3; Wt.goalE=e; puck.ghost=goalies[1-s]; }
+    Wt.act=null;
+  } else if(k==='blocked-shot'){
+    const sh=(Wt.act&&Wt.act.side===1-s)?Wt.act:wNear(1-s,pt), b=Wt.vic||wNear(s,pt);
+    if(sh){ if(puck.owner!==sh) givePuck(sh); const gx=sh.side===0?W-GX:GX; sh.ang=Math.atan2(CY-sh.y,gx-sh.x); sh.shotCool=0; sh.stun=0; fire(sh,.6); }
+    if(b){ b.x+=(pt.x-b.x)*.7; b.y+=(pt.y-b.y)*.7; Wt.blk={b,t:.12}; }
+    Wt.act=Wt.vic=null;
+  } else if(k==='hit'){
+    const a=Wt.act||wNear(s,pt), v=Wt.vic||wNear(1-s,pt,a);
+    if(v){ const dir=a?Math.atan2(v.y-a.y,v.x-a.x):(s?Math.PI:0); v.vx=Math.cos(dir)*240; v.vy=Math.sin(dir)*240; v.stun=.7; if(puck.owner===v){ puck.owner=null; looseAt(v.x+Math.cos(dir)*20,v.y+Math.sin(dir)*20); puck.vx=Math.cos(dir)*120; puck.vy=Math.sin(dir)*120; } flashTxt(v,'Hit!'); }
+    sfx.hit(); shake=.25; Wt.act=Wt.vic=null;
+  } else if(k==='giveaway'){
+    const a=(Wt.act&&Wt.act.side===s)?Wt.act:wNear(s,pt), o=wNear(1-s,pt);
+    if(a&&o){ if(puck.owner!==a) givePuck(a); a.shotCool=0; doPass(a,o); }
+    Wt.act=null;
+  } else if(k==='takeaway'){
+    const t=Wt.vic||wNear(s,pt); if(t){ givePuck(t); flashTxt(t,'Takeaway'); }
+    Wt.act=Wt.vic=null;
+  }
+}
+function watchClock(dt){
+  const Wt=G.watch, P=Wt.d.plays;
+  if(Wt.allow!=null) return;
+  const nt=Wt.t+dt*wSpeed;
+  while(Wt.i<P.length){
+    const e=P[Wt.i];
+    if(e.p<Wt.p||e.k==='period-start'||e.k==='stoppage'&&e.p===Wt.p&&e.t<=nt){ if(e.k==='stoppage'&&!puck.frozen) wNote(e,0); Wt.i++; continue; }
+    if(e.p>Wt.p){ if(nt>=wLen(Wt.p)){ Wt.t=wLen(Wt.p); clock=0; wEndPeriod(); return; } break; }
+    if(e.t<=nt){ Wt.t=e.t; Wt.i++; wDo(e); clock=wLen(Wt.p)-Wt.t; if(state!=='play'||!G||G.watch!==Wt||Wt.allow!=null) return; continue; }
+    break;
+  }
+  if(Wt.i>=P.length){
+    if(Wt.live){ Wt.wait=true; clock=wLen(Wt.p)-Wt.t; return; }
+    wFinish(); return;
+  }
+  Wt.wait=false;
+  Wt.t=Math.min(nt,wLen(Wt.p)); clock=wLen(Wt.p)-Wt.t;
+  const nx=P[Wt.i];
+  if(nx&&nx.p===Wt.p&&Wt.staged!==Wt.i&&nx.t-Wt.t<=W_LEAD*wSpeed){ Wt.staged=Wt.i; wStage(nx); }
+}
+function wEndPeriod(){
+  const Wt=G.watch;
+  if(state==='period') return;
+  const later=Wt.d.plays.slice(Wt.i).find(q=>q.p>Wt.p&&q.k!=='period-end');
+  puck.frozen=true; puck.owner=null; puck.vx=puck.vy=0; Wt.act=Wt.vic=null; Wt.allow=null;
+  if(!later){
+    if(Wt.live&&!Wt.d.plays.some(q=>q.k==='game-end')){ sfx.horn(); state='period'; stateT=1e9; Wt.waitP=true; setBanner('Intermission','Waiting for the real game to start the next period'); return; }
+    wFinish(); return;
+  }
+  if(later.pt==='SO'){ wFinish(); return; }
+  sfx.horn(); Wt.nextP=later.p;
+  state='period'; stateT=2.8;
+  setBanner(Wt.p<3?`End of period ${Wt.p}`:Wt.p===3?'Overtime':'More overtime',`${teams[0].short} ${score[0]}, ${teams[1].short} ${score[1]}`);
+}
+function wNextPeriod(){
+  const Wt=G.watch; Wt.waitP=false;
+  Wt.p=Wt.nextP||Wt.p+1; Wt.nextP=null; Wt.t=0; Wt.staged=-1;
+  period=Math.min(4,Wt.p); clock=wLen(Wt.p); faceoff();
+}
+function wFinish(){
+  const Wt=G.watch, D=Wt.d; if(state==='over') return;
+  clearInterval(Wt.poll);
+  if(Wt.live&&!D.plays.some(q=>q.k==='game-end')) return;
+  score[0]=D.home.score; score[1]=D.away.score;
+  if(D.plays.some(q=>q.pt==='SO')) G.soWin=score[0]>score[1]?0:1;
+  if(Wt.p>=4) period=4;
+  endGame();
+}
+async function wPoll(Wt){
+  if(!G||G.watch!==Wt){ clearInterval(Wt.poll); return; }
+  const d=await fetch(WSRV+'/nhl/replay?id='+Wt.id+'&_='+Date.now()).then(r=>r.json()).catch(()=>null);
+  if(!d||!d.plays||!G||G.watch!==Wt) return;
+  Wt.d=d; Wt.live=!/^(OFF|FINAL)$/.test(d.state);
+  if(Wt.waitP){ const later=d.plays.slice(Wt.i).find(q=>q.p>Wt.p&&q.k!=='period-end'); if(later){ Wt.nextP=later.p; stateT=2; } else if(!Wt.live){ Wt.waitP=false; state='play'; wFinish(); } }
+}
+function wNote(e,s){
+  const Wt=G.watch, tm=e.tm!=null?teams[s].abbr:'';
+  const clk=fmt(Math.max(0,wLen(e.p||Wt.p)-(e.t||0))), per=e.pt==='OT'?'OT':e.pt==='SO'?'SO':'P'+e.p;
+  let t;
+  if(e.k==='goal') t=`🚨 GOAL ${tm}! ${Wt.d.away.ab} ${e.a??''} – ${Wt.d.home.ab} ${e.h??''}`;
+  else if(e.k==='stoppage') t=`🛑 Whistle${e.st?': '+e.st.replace(/-/g,' '):''}`;
+  else if(W_TXT[e.k]) t=`${W_TXT[e.k]} ${tm}`;
+  else return;
+  Wt.note=`<b>${per} ${clk}</b> ${esc(t)}`; wBar();
+}
+function wBar(){
+  let b=$('wBar');
+  if(!b){
+    b=document.createElement('div'); b.id='wBar';
+    b.style.cssText='position:fixed;left:50%;bottom:74px;transform:translateX(-50%);z-index:60;background:rgba(8,14,30,.88);border:1px solid #3b82f6;border-radius:14px;padding:8px 12px;color:#e2e8f0;font:600 13px system-ui;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 32px);box-shadow:0 6px 24px #0008';
+    b.addEventListener('click',ev=>{ const x=ev.target.closest('[data-ws]'); if(x){ wSpeed=+x.dataset.ws; try{ localStorage.setItem('rrWatchSpd',wSpeed); }catch(e){} wBar(); } });
+    document.body.appendChild(b);
+  }
+  const Wt=G&&G.watch;
+  if(!Wt||state==='menu'||state==='hub'||state==='over'){ b.style.display='none'; return; }
+  b.style.display='flex';
+  const sp=[5,10,20,40].map(v=>`<button data-ws="${v}" style="border:0;border-radius:8px;padding:3px 8px;font:700 12px system-ui;cursor:pointer;background:${v===wSpeed?'#3b82f6':'#1e293b'};color:#fff">${v}×</button>`).join('');
+  b.innerHTML=`<span style="color:#f87171">📺 ${Wt.live?'LIVE':'REAL'} GAME</span><span>${esc(Wt.d.away.ab)} @ ${esc(Wt.d.home.ab)}</span><span style="opacity:.9">${Wt.wait?'⏳ Caught up, waiting for the next real play…':(Wt.note||'Every shot, hit, faceoff, penalty and goal happens where it really did.')}</span><span style="display:flex;gap:4px">${sp}</span>`;
+}
+setInterval(()=>{ try{ if(G&&G.watch) wBar(); else { const b=$('wBar'); if(b) b.style.display='none'; } }catch(e){} },700);
+async function startWatch(id){
+  wPickMsg('Loading the real game…');
+  const d=await fetch(WSRV+'/nhl/replay?id='+encodeURIComponent(id)).then(r=>r.json()).catch(()=>null);
+  if(!d||!d.plays||!d.home){ wPickMsg('Could not load that game. Try another one.'); return; }
+  if(!d.plays.some(q=>q.k==='faceoff'||q.k==='period-start')){ wPickMsg('That game has not started yet. Pick one that is live or finished.'); return; }
+  wPickClose();
+  audio();
+  const h=teamByAbbr(d.home.ab), a=teamByAbbr(d.away.ab,h);
+  const o={kind:'watch',t:[h,a],kit:[0,1],rosters:[DEF[h].roster,DEF[a].roster],lineup:'full',humans:[],ai:[.75,.75],ups:null,sudden:false,home:null};
+  lastStart=()=>startWatch(id);
+  OUTDOOR=false;
+  beginGame(o); setView(view);
+  const Wt={id,d,i:0,t:0,p:1,act:null,vic:null,live:!/^(OFF|FINAL)$/.test(d.state),foWin:null,allow:null,goalT:0,faceAt:0,staged:-1,note:''};
+  G.watch=Wt;
+  if(Wt.live) Wt.poll=setInterval(()=>wPoll(Wt),30000);
+  toast(`Watching the real ${d.away.ab} at ${d.home.ab} game with our own players. Change the speed at the bottom.`);
+  wBar();
+}
+/* game picker */
+let wDay=0;
+function wPickMsg(t){ const m=$('wPickMsg'); if(m) m.textContent=t; }
+function wPickClose(){ const p=$('wPick'); if(p) p.remove(); }
+async function wPickOpen(){
+  wPickClose();
+  const p=document.createElement('div'); p.id='wPick';
+  p.style.cssText='position:fixed;inset:0;z-index:9500;background:rgba(2,6,18,.78);display:flex;align-items:center;justify-content:center;padding:16px';
+  p.innerHTML=`<div style="background:#0f172a;border:1px solid #334155;border-radius:16px;padding:16px;width:min(520px,100%);max-height:86vh;overflow:auto;color:#e2e8f0;font:14px system-ui">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:18px">📺 Watch a real NHL game</b><button data-wx style="background:#1e293b;color:#fff;border:0;border-radius:8px;padding:4px 10px;cursor:pointer">✕</button></div>
+    <div style="opacity:.8;margin:6px 0 10px">Our own players act out the real game: every faceoff, shot, hit, block, penalty and goal happens at the real spot on the ice, in order, and the score always matches.</div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><button data-wd="-1" style="background:#1e293b;color:#fff;border:0;border-radius:8px;padding:4px 10px;cursor:pointer">◀</button><b id="wDayT" style="flex:1;text-align:center"></b><button data-wd="1" style="background:#1e293b;color:#fff;border:0;border-radius:8px;padding:4px 10px;cursor:pointer">▶</button></div>
+    <div id="wList">Loading…</div><div id="wPickMsg" style="margin-top:8px;color:#fbbf24"></div></div>`;
+  document.body.appendChild(p);
+  p.addEventListener('click',ev=>{
+    if(ev.target===p||ev.target.closest('[data-wx]')){ wPickClose(); return; }
+    const d=ev.target.closest('[data-wd]'); if(d){ wDay=Math.min(0,wDay+(+d.dataset.wd)); wPickList(); return; }
+    const g=ev.target.closest('[data-wg]'); if(g&&!g.disabled) startWatch(g.dataset.wg);
+  });
+  wPickList();
+}
+async function wPickList(){
+  const dt=new Date(Date.now()+wDay*864e5).toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+  const T=$('wDayT'); if(!T) return;
+  T.textContent=wDay===0?'Today':wDay===-1?'Yesterday':new Date(dt+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+  $('wList').textContent='Loading…';
+  const r=await fetch(WSRV+'/nhl/day?d='+dt).then(x=>x.json()).catch(()=>null);
+  const L=$('wList'); if(!L) return;
+  const gs=(r&&r.games)||[];
+  if(!gs.length){ L.textContent='No NHL games on this day. Try another day.'; return; }
+  L.innerHTML=gs.map(g=>{
+    const live=/LIVE|CRIT/.test(g.state), done=/OFF|FINAL/.test(g.state), ok=live||done;
+    const st=live?'<span style="color:#f87171">● LIVE</span>':done?'Final':new Date(g.start).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+    return `<button data-wg="${g.id}" ${ok?'':'disabled'} style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;margin:4px 0;padding:10px 12px;border-radius:10px;border:1px solid #334155;background:${ok?'#1e293b':'#111827'};color:${ok?'#fff':'#64748b'};cursor:${ok?'pointer':'default'};font:600 14px system-ui"><span>${esc(g.away.ab)} ${g.away.score??''} @ ${esc(g.home.ab)} ${g.home.score??''}</span><span>${st} ${ok?'▶':''}</span></button>`;
+  }).join('');
+}
 buildIce(); buildCrowd2d();
 if(R3.ok){ try{ R3.newGame(); }catch(e){ console.error(e); } }
 toMenu();
 requestAnimationFrame(frame);
+try{ const q=new URLSearchParams(location.search), wid=q.get('watch'); if(wid&&/^\d{10}$/.test(wid)) setTimeout(()=>startWatch(wid),300); else if(q.get('watchd')){ const AL={NJ:'NJD',TB:'TBL',LA:'LAK',SJ:'SJS',UTAH:'UTA',WSH:'WSH',MON:'MTL'}, nm=x=>AL[x]||x, hh=nm(q.get('h')||''), aa=nm(q.get('a')||'');
+  fetch(WSRV+'/nhl/day?d='+encodeURIComponent(q.get('watchd'))).then(r=>r.json()).then(r=>{ const g=(r.games||[]).find(g=>g.home.ab===hh&&g.away.ab===aa)||(r.games||[]).find(g=>g.home.ab===hh||g.away.ab===aa); if(g) startWatch(String(g.id)); else wPickOpen(); }).catch(()=>wPickOpen()); } else if(q.get('watchpick')) setTimeout(wPickOpen,300); }catch(e){}
 if(location.hash==='#test') window.__rr={
   run(sec){ for(let t=0;t<sec;t+=1/60) step(1/60); },
   get s(){ return {state,score:score.slice(),period,clock,sog:G&&G.sog,view,box:skaters.filter(p=>p.box).length,lines:G&&G.sides.map(s=>s.fi),gmode:goalies.map(g=>g.mode),owner:puck.owner?(puck.owner.isG?'G'+puck.owner.side:'S'+puck.owner.side+(puck.owner.human?'H':'')):null}; },
