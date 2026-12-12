@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Flip Dash</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Flip Dash: you run on the floor or the ceiling. Tap to flip gravity. Jump the gaps, dodge the spikes, grab gems. */
+(function(){
+const W=900, H=500, FY=430, CY=70, PX=200, S=28, GV=2700;
+const {rr,text,clamp,rand}=AK;
+let G=null;
+function newGame(mode){ G={mode,x:0,y:FY-S/2,vy:0,g:1,ground:true,sp:mode==='hard'?520:420,floor:[],ceil:[],spikes:[],gems:[],gen:0,t:0,score:0,gemsN:0,over:false,fx:[],trail:[],rot:0,coy:0,flips:0};
+  G.floor.push([-400,1700]); G.ceil.push([-400,1700]); G.gen=1700; while(G.gen<3000) chunk(); }
+function chunk(){ const cx=G.gen, d=cx/10, L=rand(560,700), lvl=Math.min(1,d/2500); const r=Math.random(); const a=rand(200,L-380);
+  let F=[[cx,cx+L]], C=[[cx,cx+L]];
+  if(r<.12){ /* flat breather */ if(Math.random()<.7) G.gems.push(...[0,1,2].map(i=>({x:cx+150+i*50,y:Math.random()<.5?FY-30:CY+30}))); }
+  else if(r<.38){ const w=rand(110,150+90*lvl); F=[[cx,cx+a],[cx+a+w,cx+L]]; G.gems.push({x:cx+a+w/2,y:CY+30}); }
+  else if(r<.62){ const w=rand(110,150+90*lvl); C=[[cx,cx+a],[cx+a+w,cx+L]]; G.gems.push({x:cx+a+w/2,y:FY-30}); }
+  else if(r<.82){ const side=Math.random()<.5?1:-1, w=rand(40,70+60*lvl); G.spikes.push({x:cx+a,w,side}); G.gems.push({x:cx+a+w/2,y:side>0?CY+30:FY-30});
+    if(lvl>.3&&Math.random()<.5) G.spikes.push({x:cx+a+380+rand(0,60),w:rand(40,70),side:-side}); }
+  else { // both: floor gap then ceiling spikes (needs two flips)
+    const w=rand(110,150); F=[[cx,cx+a],[cx+a+w,cx+L]]; if(a+w+400<L) G.spikes.push({x:cx+a+w+300,w:rand(40,60),side:-1}); }
+  G.floor.push(...F); G.ceil.push(...C); G.gen=cx+L; }
+function solid(list,x){ for(const [a,b] of list) if(x+S/2-4>a&&x-S/2+4<b) return true; return false; }
+function flip(){ if(!G||G.over) return; if(!G.ground&&G.coy<=0) return; G.g*=-1; G.ground=false; G.coy=0; G.vy=G.g*120; G.flips++; AK.tone(G.g>0?330:520,.05,'square',.04); }
+function die(){ if(G.over) return; G.over=true; AK.sfx('lose'); for(let i=0;i<26;i++){ const a=rand(0,6.28),s=rand(80,320); G.fx.push({x:PX,y:G.y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:0}); }
+  const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Wipeout!',stats:[['Distance',Math.floor(G.x/10)+' m'],['Gems',G.gemsN],['Flips',G.flips]]}),800); }
+function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx){ f.t+=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; } G.fx=G.fx.filter(f=>f.t<1); if(G.over) return;
+  G.sp=Math.min(G.mode==='hard'?900:780,G.sp+dt*(G.mode==='hard'?9:7));
+  const sub=3, h=dt/sub; for(let i=0;i<sub;i++){ const wx=G.x+PX; G.x+=G.sp*h;
+    G.vy+=G.g*GV*h; G.y+=G.vy*h; const wasG=G.ground; G.ground=false;
+    if(G.g>0&&G.y>=FY-S/2&&G.y<=FY-S/2+30&&solid(G.floor,wx)){ G.y=FY-S/2; G.vy=0; G.ground=true; }
+    if(G.g<0&&G.y<=CY+S/2&&G.y>=CY+S/2-30&&solid(G.ceil,wx)){ G.y=CY+S/2; G.vy=0; G.ground=true; }
+    if(wasG&&!G.ground) G.coy=.09; if(G.ground&&!wasG) AK.tone(180,.03,'sine',.03);
+    for(const s of G.spikes){ if(wx+S/2-6>s.x&&wx-S/2+6<s.x+s.w){ const sy=s.side>0?FY:CY; if(s.side>0?G.y+S/2>sy-18:G.y-S/2<sy+18) return die(); } } }
+  G.coy-=dt; if(G.y<-40||G.y>H+40) return die();
+  const wx=G.x+PX; for(const gm of G.gems) if(!gm.got&&Math.abs(gm.x-wx)<26&&Math.abs(gm.y-G.y)<30){ gm.got=true; G.gemsN++; AK.tone(980+G.gemsN%4*80,.05,'triangle',.05); }
+  while(G.gen<G.x+W*2) chunk(); const cut=G.x-200; G.floor=G.floor.filter(s=>s[1]>cut); G.ceil=G.ceil.filter(s=>s[1]>cut); G.spikes=G.spikes.filter(s=>s.x+s.w>cut); G.gems=G.gems.filter(gm=>gm.x>cut&&!gm.got);
+  G.rot=G.ground?Math.round(G.rot/(Math.PI/2))*(Math.PI/2):G.rot+dt*9*G.g;
+  G.trail.push({x:wx,y:G.y}); if(G.trail.length>14) G.trail.shift();
+  G.score=Math.floor(G.x/10)+G.gemsN*25; }
+function draw(g){ g.fillStyle='#0b1026'; g.fillRect(0,0,W,H); const cam=G?G.x:0;
+  g.strokeStyle='rgba(99,102,241,.18)'; g.lineWidth=1; for(let x=-((cam*.5)%60);x<W;x+=60){ g.beginPath(); g.moveTo(x,0); g.lineTo(x,H); g.stroke(); }
+  if(!G) return;
+  const slab=(list,y0,y1,col)=>{ for(const [a,b] of list){ const x=a-cam, w=b-a; if(x>W||x+w<0) continue; g.fillStyle=col; g.fillRect(x,y0,w,y1-y0); g.fillStyle='#22d3ee'; g.fillRect(x,y0===FY?FY:y1-4,w,4); } };
+  slab(G.floor,FY,H,'#1e1b4b'); slab(G.ceil,0,CY,'#1e1b4b');
+  for(const s of G.spikes){ const x=s.x-cam; if(x>W||x+s.w<0) continue; const n=Math.max(1,Math.round(s.w/20)), sw=s.w/n; g.fillStyle='#f43f5e';
+    for(let i=0;i<n;i++){ g.beginPath(); if(s.side>0){ g.moveTo(x+i*sw,FY); g.lineTo(x+i*sw+sw/2,FY-22); g.lineTo(x+(i+1)*sw,FY); } else { g.moveTo(x+i*sw,CY); g.lineTo(x+i*sw+sw/2,CY+22); g.lineTo(x+(i+1)*sw,CY); } g.fill(); } }
+  for(const gm of G.gems){ const x=gm.x-cam; if(x<-20||x>W+20) continue; g.save(); g.translate(x,gm.y); g.rotate(G.t*2); g.fillStyle='#facc15'; g.beginPath(); g.moveTo(0,-11); g.lineTo(9,0); g.lineTo(0,11); g.lineTo(-9,0); g.closePath(); g.fill(); g.restore(); }
+  G.trail.forEach((p,i)=>{ g.globalAlpha=i/G.trail.length*.4; g.fillStyle='#a78bfa'; const s=S*(i/G.trail.length); g.fillRect(p.x-cam-s/2,p.y-s/2,s,s); }); g.globalAlpha=1;
+  if(!G.over){ g.save(); g.translate(PX,G.y); g.rotate(G.rot); g.fillStyle='#a78bfa'; g.fillRect(-S/2,-S/2,S,S); g.fillStyle='#ede9fe'; g.fillRect(-S/2+5,-S/2+5,S-10,S-10); g.fillStyle='#4c1d95'; g.fillRect(2,-6*G.g-3,6,6); g.restore(); }
+  for(const f of G.fx){ g.globalAlpha=1-f.t; g.fillStyle='#c4b5fd'; g.fillRect(f.x-4,f.y-4,8,8); } g.globalAlpha=1;
+  text(G.score.toLocaleString(),W/2,36,30,'#fff','center',700); text(Math.floor(G.x/10)+' m · 💎 '+G.gemsN,W/2,H-24,16,'#a5b4fc','center',700);
+  if(G.t<3&&!G.over) text('Tap to flip gravity!',W/2,H/2,30,'#fff','center',700);
+}
+AK.init({ id:'flipdash', goals:[[800,'Score 800',50],[2500,'Score 2,500',200],[5000,'Score 5,000',600]],
+  title:'Flip Dash', icon:'🔃', W, H, accent:'#a78bfa', sub:'Tap to flip gravity. Floor, ceiling, floor…',
+  modes:[{k:'classic',n:'Classic',d:'Speeds up as you go'},{k:'hard',n:'Turbo',d:'Starts fast, gets faster'}],
+  how:'You run automatically. <b>Tap</b> (or press Space / ↑) to flip gravity and fall to the other side. You can only flip while you\'re touching the floor or ceiling. Flip over <b>gaps</b>, stay away from red <b>spikes</b>, and grab 💎 gems for bonus points.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(down&&(c==='Space'||c==='ArrowUp'||c==='KeyW'||c==='ArrowDown')) flip(); },
+  onPointer:(type)=>{ if(type==='down') flip(); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__FD={ get G(){ return G; }, update, flip, solid, PX, FY, CY, S };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
