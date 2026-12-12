@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Hex Link</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Hex Link: the classic connection game. Red links top to bottom, blue links left to right. Someone always wins. */
+(function(){
+const W=640, H=820;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const NB=[[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0]];
+let G=null;
+function geo(){ const n=G.n; const r=Math.min(26,560/((n+(n-1)/2)*Math.sqrt(3))); const w=Math.sqrt(3)*r; const bw=(n+(n-1)/2)*w; const bh=(n-1)*1.5*r+2*r; return {r,w,x0:(W-bw)/2+w/2,y0:150+(560-bh)/2+r}; }
+function center(i){ const n=G.n, {r,w,x0,y0}=geo(); const row=Math.floor(i/n), col=i%n; return {x:x0+col*w+row*w/2,y:y0+row*1.5*r}; }
+// winner check with flood fill: p=1 red (top-bottom), p=2 blue (left-right)
+function wins(b,n,p){ const st=[], seen=new Uint8Array(n*n);
+  for(let k=0;k<n;k++){ const i=p===1?k:k*n; if(b[i]===p){ st.push(i); seen[i]=1; } }
+  while(st.length){ const i=st.pop(); const r=Math.floor(i/n), c=i%n; if(p===1?r===n-1:c===n-1) return true;
+    for(const [dr,dc] of NB){ const rr_=r+dr, cc=c+dc; if(rr_<0||cc<0||rr_>=n||cc>=n) continue; const j=rr_*n+cc; if(!seen[j]&&b[j]===p){ seen[j]=1; st.push(j); } } }
+  return false; }
+function winPath(b,n,p){ // shortest chain for highlighting
+  const prev=new Int32Array(n*n).fill(-2), q=[]; for(let k=0;k<n;k++){ const i=p===1?k:k*n; if(b[i]===p){ prev[i]=-1; q.push(i); } }
+  for(let h=0;h<q.length;h++){ const i=q[h]; const r=Math.floor(i/n), c=i%n; if(p===1?r===n-1:c===n-1){ const path=[]; let x=i; while(x>=0){ path.push(x); x=prev[x]; } return path; }
+    for(const [dr,dc] of NB){ const rr_=r+dr, cc=c+dc; if(rr_<0||cc<0||rr_>=n||cc>=n) continue; const j=rr_*n+cc; if(prev[j]===-2&&b[j]===p){ prev[j]=i; q.push(j); } } }
+  return []; }
+function pathCost(b,n,p){ // 0-1 BFS: own stones cost 0, empty 1, enemy blocked
+  const INF=1e9, d=new Float64Array(n*n).fill(INF), dq=[]; let head=0;
+  for(let k=0;k<n;k++){ const i=p===1?k:k*n; if(b[i]===3-p) continue; const c=b[i]===p?0:1; if(c<d[i]){ d[i]=c; dq.push(i); } }
+  // simple Dijkstra with small integer weights
+  const buckets=[[],[]]; for(const i of dq) buckets[d[i]>0?1:0].push(i); let cur=0; const B=[buckets[0],buckets[1]]; const all=[]; all[0]=B[0]; all[1]=B[1];
+  for(let c=0;c<=n*n;c++){ const L=all[c]; if(!L) continue; for(let h=0;h<L.length;h++){ const i=L[h]; if(d[i]!==c) continue; const r=Math.floor(i/n), cc=i%n; if(p===1?r===n-1:cc===n-1) return c;
+      for(const [dr,dc] of NB){ const r2=r+dr, c2=cc+dc; if(r2<0||c2<0||r2>=n||c2>=n) continue; const j=r2*n+c2; if(b[j]===3-p) continue; const nc=c+(b[j]===p?0:1); if(nc<d[j]){ d[j]=nc; (all[nc]=all[nc]||[]).push(j); } } } }
+  return n*n; }
+function cpuMove(){ const n=G.n, b=G.b, me=2, empty=[]; for(let i=0;i<n*n;i++) if(!b[i]) empty.push(i); if(!empty.length) return -1;
+  // immediate win / block
+  for(const i of empty){ b[i]=me; const w=wins(b,n,me); b[i]=0; if(w) return i; }
+  for(const i of empty){ b[i]=1; const w=wins(b,n,1); b[i]=0; if(w) return i; }
+  const N=G.mode==='hard'?6000:G.mode==='normal'?3000:250; const winsA=new Float64Array(n*n), plays=new Float64Array(n*n); const fill=b.slice(); const e=empty.slice();
+  const t0=performance.now();
+  for(let k=0;k<N;k++){ for(let i=e.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [e[i],e[j]]=[e[j],e[i]]; } const half=Math.ceil(e.length/2);
+    for(let i=0;i<e.length;i++) fill[e[i]]=i<half?me:1; const w=wins(fill,n,me);
+    for(let i=0;i<half;i++){ plays[e[i]]++; if(w) winsA[e[i]]++; }
+    if(performance.now()-t0>900) break; }
+  let best=empty[0], bv=-1; for(const i of empty){ let v=plays[i]?winsA[i]/plays[i]:0; if(G.mode==='easy') v+=Math.random()*.25; if(v>bv){ bv=v; best=i; } }
+  if(G.mode==='hard'&&empty.length>2){ // shortest-path evaluation on the best candidates
+    const cand=empty.slice().sort((a,c)=>(winsA[c]/(plays[c]||1))-(winsA[a]/(plays[a]||1))).slice(0,12); let bs=-1e9;
+    for(const m of cand){ b[m]=me; const v=(pathCost(b,n,1)-pathCost(b,n,me))*1+(winsA[m]/(plays[m]||1))*3; b[m]=0; if(v>bs){ bs=v; best=m; } } }
+  return best; }
+function newGame(mode){ G={mode,n:mode==='easy'?7:9,b:null,turn:1,over:false,t:0,last:-1,cpuT:0,path:[],moves:0,hover:-1}; G.b=new Uint8Array(G.n*G.n); }
+const isCpu=p=>G.mode!=='2p'&&p===2;
+function place(i){ if(G.b[i]) return false; G.b[i]=G.turn; G.last=i; G.moves++; AK.tone(G.turn===1?520:400,.07,'triangle',.07);
+  if(wins(G.b,G.n,G.turn)){ G.path=winPath(G.b,G.n,G.turn); end(G.turn); return true; }
+  G.turn=3-G.turn; G.cpuT=0; return true; }
+function end(p){ G.over=true; const me=p===1; let sc; if(G.mode==='2p') sc=300; else sc=me?({easy:400,normal:1000,hard:2000}[G.mode])+Math.max(0,60-G.moves)*10:G.moves*5;
+  AK.sfx(me||G.mode==='2p'?'win':'lose'); const title=G.mode==='2p'?(p===1?'Red':'Blue')+' wins!':me?'You linked it!':'CPU linked first!';
+  setTimeout(()=>AK.over({score:sc,txt:title,title,win:me||G.mode==='2p',stats:[['Moves',G.moves],['Board',G.n+'×'+G.n]]}),1400); }
+function update(dt){ if(!G) return; G.t+=dt; if(G.over) return; if(isCpu(G.turn)){ G.cpuT+=dt; if(G.cpuT>.4){ const m=cpuMove(); if(m>=0) place(m); } } }
+function hexPath(g,x,y,r){ g.beginPath(); for(let k=0;k<6;k++){ const a=Math.PI/6+k*Math.PI/3; g.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r); } g.closePath(); }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#1c1917'); bg.addColorStop(1,'#0c0a09'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  const names=G.mode==='2p'?['Red','Blue']:['You','CPU'];
+  for(let p=0;p<2;p++){ const x=p?W-220:20, on=G.turn===p+1&&!G.over; rr(x,24,200,66,16); g.fillStyle=on?(p?'#3b82f6':'#ef4444'):'#292524'; g.fill(); T(names[p]+(p?'  ⇆':'  ⇅'),x+100,57,24,on?'#fff':(p?'#93c5fd':'#fca5a5'),'center',700); }
+  T(G.over?'':isCpu(G.turn)?'CPU is thinking…':(G.mode==='2p'?names[G.turn-1]+' to move':'Your move: link top to bottom'),W/2,118,20,'#d6d3d1','center',600);
+  const n=G.n, {r}=geo();
+  // edge bands
+  const c0=center(0), c1=center(n-1), c2=center(n*(n-1)), c3=center(n*n-1);
+  g.lineWidth=10; g.lineCap='round';
+  g.strokeStyle='#ef4444'; g.beginPath(); g.moveTo(c0.x-r*.6,c0.y-r*1.2); g.lineTo(c1.x+r*.6,c1.y-r*1.2); g.stroke(); g.beginPath(); g.moveTo(c2.x-r*.6,c2.y+r*1.2); g.lineTo(c3.x+r*.6,c3.y+r*1.2); g.stroke();
+  g.strokeStyle='#3b82f6'; g.beginPath(); g.moveTo(c0.x-r*1.25,c0.y-r*.4); g.lineTo(c2.x-r*1.25,c2.y+r*.4); g.stroke(); g.beginPath(); g.moveTo(c1.x+r*1.25,c1.y-r*.4); g.lineTo(c3.x+r*1.25,c3.y+r*.4); g.stroke();
+  const onPath=new Set(G.path);
+  for(let i=0;i<n*n;i++){ const {x,y}=center(i), v=G.b[i]; hexPath(g,x,y,r*1.02); g.fillStyle=v===1?'#dc2626':v===2?'#2563eb':(i===G.hover&&!G.over&&!isCpu(G.turn)?(G.turn===1?'#7f1d1d':'#1e3a8a'):'#44403c'); g.fill(); g.strokeStyle='#1c1917'; g.lineWidth=2; g.stroke();
+    if(v){ g.fillStyle=v===1?'#f87171':'#60a5fa'; g.beginPath(); g.arc(x-r*.18,y-r*.2,r*.28,0,7); g.fill(); }
+    if(onPath.has(i)){ g.globalAlpha=.6+.4*Math.sin(G.t*6); g.strokeStyle='#fde047'; g.lineWidth=4; hexPath(g,x,y,r*.82); g.stroke(); g.globalAlpha=1; }
+    if(i===G.last&&!G.over){ g.strokeStyle='#fde047'; g.lineWidth=3; hexPath(g,x,y,r*.7); g.stroke(); } }
+  T('Red joins the red edges, blue joins the blue edges. No draws in Hex Link!',W/2,H-60,16,'rgba(214,211,209,.6)','center',500);
+}
+function cellAt(pt){ const {r}=geo(); let best=-1, bd=r*.95; for(let i=0;i<G.n*G.n;i++){ const c=center(i); const d=Math.hypot(c.x-pt.x,c.y-pt.y); if(d<bd){ bd=d; best=i; } } return best; }
+AK.init({ id:'hexlink', goals:[[400,'Beat the Easy CPU',100],[1000,'Beat the Normal CPU',300],[2000,'Beat the Hard CPU',800]],
+  title:'Hex Link', icon:'🔷', W, H, accent:'#ef4444', sub:'Build a chain across the board before your rival does!',
+  modes:[{k:'easy',n:'vs Easy CPU',d:'7×7 board'},{k:'normal',n:'vs Normal CPU',d:'9×9 board'},{k:'hard',n:'vs Hard CPU',d:'9×9, thinks hard'},{k:'2p',n:'2 players',d:'Pass and play'}],
+  how:'Take turns placing a stone on any empty hexagon. <b>Red</b> (you) wants an unbroken chain linking the <b>top and bottom</b> red edges. <b>Blue</b> wants to link <b>left and right</b>. Stones never move or get captured, and the board can never end in a tie. Block your rival while building your own path!',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='move'){ G.hover=cellAt(pt); return; } if(type!=='down'||isCpu(G.turn)) return; const i=cellAt(pt); if(i>=0&&!place(i)) AK.tone(160,.05,'square',.03); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__HX={ get G(){ return G; }, wins, cpuMove, place, center, cellAt };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
