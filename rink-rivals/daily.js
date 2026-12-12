@@ -34,7 +34,7 @@
   document.head.appendChild(css);
 
   let last=null;
-  async function load(){ const d=await RRSITE.daily('get'); if(!d){ if(!last) el.style.display='none'; return; } last=d; el.style.display=''; render(d); }
+  async function load(){ const d=await RRSITE.daily('get'); if(!d||!Array.isArray(d.board)){ if(!last) el.style.display='none'; return; } last=d; el.style.display=''; render(d); }
   function needName(){ let n=null; try{ n=localStorage.getItem('rrOnlineName'); }catch(e){} if(n) return n;
     n=prompt('Your name (shown on the leaderboard):',''); if(n==null) return null; n=String(n).replace(/[<>]/g,'').trim().slice(0,20); if(!n) return null; try{ localStorage.setItem('rrOnlineName',n); }catch(e){} return n; }
 
