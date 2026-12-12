@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Pond Hop</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Pond Hop: hold to charge a jump, let go to leap. Land the frog on the next lily pad, aim for the middle for a perfect hop, and snap up flies on the way. */
+(function(){
+const W=640, H=860, WY=560, FX=150, GRAV=1500;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const MODES={classic:{lives:3,padW:[120,62],gap:[150,330]},sudden:{lives:1,padW:[110,54],gap:[160,350]},easy:{lives:5,padW:[150,90],gap:[140,280]}};
+let G=null;
+function newGame(mode){ const M=MODES[mode]; G={mode,M,lives:M.lives,score:0,pads:[],flies:[],cam:0,hops:0,perfect:0,combo:0,best:0,over:false,t:0,fx:[],state:'idle',charge:0,cdir:1,frog:null,ripples:[],flyN:0};
+  G.pads.push({x:FX,w:150,base:FX,amp:0,ph:0,sp:0,sink:0}); for(let i=0;i<6;i++) addPad(); G.cur=0; G.frog={x:FX,y:WY,vx:0,vy:0}; }
+function addPad(){ const last=G.pads[G.pads.length-1], n=G.pads.length, M=G.M; const lvl=Math.min(1,n/45);
+  const w=M.padW[0]-(M.padW[0]-M.padW[1])*lvl*(.6+Math.random()*.4); const gap=M.gap[0]+Math.random()*(M.gap[1]-M.gap[0])*(.5+lvl*.5);
+  const x=last.base+last.w/2+gap+w/2; const moving=n>8&&Math.random()<.2+lvl*.45; const sinking=n>14&&!moving&&Math.random()<.18+lvl*.2;
+  G.pads.push({x,w,base:x,amp:moving?20+lvl*40:0,ph:Math.random()*6,sp:.8+Math.random()*.9,sink:sinking?1:0,sinkT:0});
+  if(Math.random()<.55){ const mid=(last.base+x)/2; G.flies.push({x:mid,y:WY-140-Math.random()*120,ph:Math.random()*6,got:false}); } }
+function padX(p){ return p.base+Math.sin(G.t*p.sp+p.ph)*p.amp; }
+function jumpVel(c){ const vx=170+c*500, vy=-(430+c*330); return {vx,vy}; }
+function release(){ if(!G||G.state!=='charge') return; const {vx,vy}=jumpVel(G.charge); G.frog.vx=vx; G.frog.vy=vy; G.state='air'; G.jumpFrom=G.cur; AK.tone(300+G.charge*400,.12,'sine',.05,700+G.charge*300); }
+function press(){ if(!G||G.over||G.state!=='idle') return; G.state='charge'; G.charge=0; G.cdir=1; }
+function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<f.life); for(const r of G.ripples) r.t+=dt; G.ripples=G.ripples.filter(r=>r.t<1.2); if(G.over) return;
+  const F=G.frog, cur=G.pads[G.cur];
+  for(const p of G.pads) if(p.sink&&p.sinkT>0){ p.sinkT+=dt; }
+  if(G.state==='idle'||G.state==='charge'){ F.x=padX(cur)+(F.off||0); F.y=WY; if(cur.sink&&cur.sinkT>0&&cur.sinkT>2.2){ splash('The pad sank!'); return; } }
+  if(G.state==='charge'){ G.charge+=G.cdir*dt*.9; if(G.charge>=1){ G.charge=1; G.cdir=-1; } if(G.charge<=0){ G.charge=0; G.cdir=1; } }
+  if(G.state==='air'){ F.vy+=GRAV*dt; F.x+=F.vx*dt; F.y+=F.vy*dt;
+    for(const f of G.flies) if(!f.got&&Math.hypot(f.x-F.x,f.y+Math.sin(G.t*3+f.ph)*10-(F.y-20))<40){ f.got=true; G.flyN++; G.score+=25; AK.sfx('coin'); G.fx.push({x:f.x,y:f.y,t:0,life:.8,txt:'+25'}); }
+    if(F.vy>0&&F.y>=WY){ F.y=WY; // landing check against pads ahead of where we started
+      let hit=-1; for(let i=G.jumpFrom;i<G.pads.length;i++){ const p=G.pads[i]; if(p.sunk) continue; if(Math.abs(F.x-padX(p))<=p.w/2+6){ hit=i; break; } }
+      if(hit<0){ splash('Splash!'); return; }
+      const p=G.pads[hit]; const off=F.x-padX(p); G.ripples.push({x:F.x,y:WY,t:0}); AK.noise(.05,.03,1200);
+      if(hit===G.jumpFrom){ G.state='idle'; F.off=off; G.combo=0; G.fx.push({x:F.x,y:WY-80,t:0,life:.8,txt:'Too short!'}); return; }
+      const jumped=hit-G.jumpFrom; G.cur=hit; G.hops+=jumped; F.off=off; G.state='idle';
+      const perfect=Math.abs(off)<p.w*.16; let pts=10*jumped;
+      if(perfect){ G.combo++; G.perfect++; pts+=10*Math.min(G.combo,8); G.fx.push({x:F.x,y:WY-90,t:0,life:1,txt:'Perfect! ×'+G.combo}); AK.tone(660+G.combo*40,.1,'triangle',.05,990); }
+      else { G.combo=0; AK.tone(260,.08,'triangle',.05); }
+      if(jumped>1) G.fx.push({x:F.x,y:WY-130,t:0,life:1,txt:'Skipped a pad! +'+(10*(jumped-1))});
+      G.score+=pts; G.best=Math.max(G.best,G.combo); if(p.sink&&!p.sinkT) p.sinkT=.001;
+      while(G.pads.length<G.cur+7) addPad(); } }
+  // camera follows the current pad
+  const target=padX(G.pads[G.cur])-FX; G.cam+=(target-G.cam)*Math.min(1,dt*3);
+  for(const p of G.pads) if(p.sink&&p.sinkT>2.2&&!p.sunk){ p.sunk=true; } }
+function splash(msg){ const F=G.frog; G.ripples.push({x:F.x,y:WY,t:0},{x:F.x,y:WY,t:-.2}); AK.noise(.3,.08,600); AK.tone(400,.4,'sine',.05,120); G.lives--; G.combo=0;
+  G.fx.push({x:F.x,y:WY-80,t:0,life:1.2,txt:msg}); G.state='sploosh'; G.splT=0;
+  if(G.lives<=0){ G.over=true; AK.sfx('lose'); const sc=Math.round(G.score); setTimeout(()=>AK.over({score:sc,txt:G.hops+' hops',title:G.hops>=40?'Pond champion!':'Ker-splash!',win:G.hops>=25,stats:[['Hops',G.hops],['Perfect hops',G.perfect],['Best streak',G.best],['Flies',G.flyN]]}),1000); return; }
+  setTimeout(()=>{ if(!G||G.over) return; // back on the last safe pad (or a fresh one if it sank)
+    let i=G.jumpFrom??G.cur; const p=G.pads[i]; for(let k=i;k<G.pads.length;k++){ const q=G.pads[k]; if(q.sunk||q.sink&&q.sinkT>0){ q.sunk=false; q.sinkT=0; q.sink=0; } } G.cur=i; G.frog.off=0; G.frog.x=padX(p); G.frog.y=WY; G.state='idle'; },900); }
+function drawFrog(g,x,y,sq,air){ g.save(); g.translate(x,y); const s=air?1:1-sq*.25; g.scale(1/s*.95+.05,s);
+  g.fillStyle='#15803d'; g.beginPath(); g.ellipse(-14,-6,12,8,0,0,7); g.ellipse(14,-6,12,8,0,0,7); g.fill(); // legs
+  g.fillStyle='#22c55e'; g.beginPath(); g.ellipse(0,-20,26,20,0,0,7); g.fill(); g.fillStyle='#bbf7d0'; g.beginPath(); g.ellipse(0,-14,16,10,0,0,7); g.fill();
+  for(const k of [-11,11]){ g.fillStyle='#22c55e'; g.beginPath(); g.arc(k,-38,9,0,7); g.fill(); g.fillStyle='#fff'; g.beginPath(); g.arc(k,-39,6,0,7); g.fill(); g.fillStyle='#111'; g.beginPath(); g.arc(k+1.5,-39,3,0,7); g.fill(); }
+  g.strokeStyle='#14532d'; g.lineWidth=2; g.beginPath(); g.arc(0,-24,8,.3,Math.PI-.3); g.stroke(); g.restore(); }
+function draw(g){ const sky=g.createLinearGradient(0,0,0,WY); sky.addColorStop(0,'#bae6fd'); sky.addColorStop(1,'#ecfccb'); g.fillStyle=sky; g.fillRect(0,0,W,WY); if(!G){ return; }
+  const cam=G.cam;
+  // far trees
+  g.fillStyle='#86efac'; for(let i=-1;i<8;i++){ const x=((i*130-cam*.2)%1170+1170)%1170-130; g.beginPath(); g.arc(x,WY-90,70,0,7); g.arc(x+60,WY-60,55,0,7); g.fill(); }
+  g.fillStyle='#4ade80'; for(let i=-1;i<9;i++){ const x=((i*110-cam*.45)%990+990)%990-110; g.beginPath(); g.arc(x,WY-30,45,0,7); g.fill(); }
+  // water
+  const wg=g.createLinearGradient(0,WY,0,H); wg.addColorStop(0,'#0ea5e9'); wg.addColorStop(1,'#075985'); g.fillStyle=wg; g.fillRect(0,WY-8,W,H-WY+8);
+  g.strokeStyle='rgba(255,255,255,.18)'; g.lineWidth=2; for(let i=0;i<14;i++){ const x=((i*97-cam*.8)%1000+1000)%1000-60, y=WY+30+(i*41)%240; g.beginPath(); g.moveTo(x,y); g.quadraticCurveTo(x+20,y-6+Math.sin(G.t*2+i)*3,x+40,y); g.stroke(); }
+  // reeds
+  for(let i=0;i<7;i++){ const x=((i*173-cam)%1211+1211)%1211-80; g.strokeStyle='#15803d'; g.lineWidth=4; for(let k=0;k<3;k++){ g.beginPath(); g.moveTo(x+k*8,H); g.quadraticCurveTo(x+k*8+Math.sin(G.t+i+k)*6,H-80,x+k*10-4,H-140-k*20); g.stroke(); } g.fillStyle='#78350f'; rr(x+4,H-190,10,34,5); g.fill(); }
+  for(const r of G.ripples){ if(r.t<0) continue; g.strokeStyle=`rgba(255,255,255,${.7*(1-r.t/1.2)})`; g.lineWidth=3; g.beginPath(); g.ellipse(r.x-cam,r.y+4,20+r.t*70,6+r.t*16,0,0,7); g.stroke(); }
+  // pads
+  for(const p of G.pads){ if(p.sunk) continue; const x=padX(p)-cam; if(x<-120||x>W+120) continue; const sk=p.sink&&p.sinkT>0?Math.min(1,p.sinkT/2.2):0; const shake=sk?Math.sin(G.t*40)*2*sk:0;
+    g.globalAlpha=1-sk*.6; g.fillStyle=p.sink?'#a16207':'#16a34a'; g.beginPath(); g.ellipse(x+shake,WY+6+sk*14,p.w/2,14,0,.15,Math.PI*2-.15); g.lineTo(x+shake,WY+6+sk*14); g.fill();
+    g.fillStyle=p.sink?'#ca8a04':'#22c55e'; g.beginPath(); g.ellipse(x+shake,WY+2+sk*14,p.w/2-4,10,0,.15,Math.PI*2-.15); g.lineTo(x+shake,WY+2+sk*14); g.fill();
+    g.fillStyle='rgba(255,255,255,.35)'; g.beginPath(); g.ellipse(x+shake,WY+2+sk*14,p.w*.16,4,0,0,7); g.fill(); g.globalAlpha=1;
+    if(p.amp){ g.fillStyle='rgba(255,255,255,.6)'; T('↔',x,WY+40,18,'#e0f2fe','center',700); } }
+  // flies
+  for(const f of G.flies){ if(f.got) continue; const x=f.x-cam, y=f.y+Math.sin(G.t*3+f.ph)*10; if(x<-30||x>W+30) continue; g.fillStyle='rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(x-5,y-6,7,4,-.5+Math.sin(G.t*40)*.3,0,7); g.ellipse(x+5,y-6,7,4,.5-Math.sin(G.t*40)*.3,0,7); g.fill(); g.fillStyle='#1c1917'; g.beginPath(); g.arc(x,y,5,0,7); g.fill(); }
+  // aiming arc while charging
+  const F=G.frog; if(G.state==='charge'){ const {vx,vy}=jumpVel(G.charge); g.fillStyle='rgba(255,255,255,.85)'; const fl=-2*vy/GRAV*(G.mode==='easy'?1:.58); for(let k=1;k<26;k++){ const t=k*.045; if(t>fl) break; const x=F.x+vx*t, y=F.y+vy*t+GRAV*t*t/2; if(y>WY) break; g.beginPath(); g.arc(x-cam,y-10,3.5,0,7); g.fill(); } }
+  if(G.state!=='sploosh') drawFrog(g,F.x-cam,F.y+(G.state==='air'?0:2),G.state==='charge'?G.charge:0,G.state==='air');
+  for(const f of G.fx){ g.globalAlpha=1-f.t/f.life; T(f.txt,f.x-cam,f.y-f.t*40,24,'#fff','center',700); g.globalAlpha=1; }
+  // HUD
+  T(Math.round(G.score).toLocaleString(),24,46,30,'#14532d','left',700); T('❤️'.repeat(Math.max(0,G.lives)),W-24,46,24,'#b91c1c','right',700);
+  T(G.hops+' hops'+(G.combo>1?'  ·  streak ×'+G.combo:''),24,80,18,'#166534','left',700);
+  if(G.state==='charge'){ rr(W/2-120,H-70,240,26,13); g.fillStyle='rgba(0,0,0,.3)'; g.fill(); rr(W/2-120,H-70,240*G.charge,26,13); g.fillStyle=G.charge>.8?'#f97316':'#facc15'; g.fill(); T('power',W/2,H-82,16,'#e0f2fe','center',700); }
+  if(G.hops<2&&G.state==='idle') T('Hold to charge · let go to hop',W/2,180,24,'#14532d','center',700); }
+AK.init({ id:'pondhop', title:'Pond Hop', icon:'🐸', W, H, accent:'#22c55e', sub:'Charge up and leap from pad to pad',
+  modes:[{k:'classic',n:'Classic',d:'3 lives'},{k:'sudden',n:'One splash',d:'1 life, tougher pads'},{k:'easy',n:'Lazy lagoon',d:'5 lives, big pads'}],
+  goals:[[300,'Score 300',50],[800,'Score 800',200],[1600,'Score 1,600',600]],
+  how:'<b>Hold</b> anywhere (or <b>Space</b>) to charge a jump. The dotted arc shows where you\'ll go. <b>Let go</b> to leap. Land on the next lily pad to keep going; land near the <b>middle</b> for a <b>Perfect</b> hop and a growing streak bonus. Grab <b>flies</b> in mid-air. Some pads drift ↔, and <b>yellow pads sink</b> a couple of seconds after you land, so don\'t wait around! Miss and you lose a life.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(c!=='Space'&&c!=='ArrowUp') return; if(down) press(); else release(); },
+  onPointer:(type)=>{ if(type==='down') press(); else if(type==='up') release(); } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__PH={ get G(){ return G; }, update, press, release, jumpVel, padX };
+})();
+</script>
+</body>
+</html>
