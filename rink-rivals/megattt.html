@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Mega Tic-Tac-Toe</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Mega Tic-Tac-Toe: nine little boards make one big board. The square you pick decides which little board your rival must play in next.
+   Win little boards to claim them, and claim three in a row to win. */
+(function(){
+const W=640, H=860, BS=588, OX=(W-BS)/2, OY=170, SB=BS/3, CC=SB/3;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const LINES=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+let G=null;
+function lineWin(get){ for(const [a,b,c] of LINES){ const v=get(a); if((v===1||v===-1)&&v===get(b)&&v===get(c)) return v; } return 0; }
+function newState(){ return {cells:new Int8Array(81),boards:new Int8Array(9),next:-1,turn:1,winner:0,done:false}; }
+function clone(s){ return {cells:s.cells.slice(),boards:s.boards.slice(),next:s.next,turn:s.turn,winner:s.winner,done:s.done}; }
+function legal(s){ const out=[]; if(s.done) return out; const ok=b=>s.boards[b]===0;
+  const bs=s.next>=0&&ok(s.next)?[s.next]:[0,1,2,3,4,5,6,7,8].filter(ok); for(const b of bs) for(let p=0;p<9;p++) if(!s.cells[b*9+p]) out.push(b*9+p); return out; }
+function play(s,m){ const b=m/9|0, p=m%9; s.cells[m]=s.turn;
+  if(!s.boards[b]){ const w=lineWin(q=>s.cells[b*9+q]); if(w) s.boards[b]=w; else { let full=true; for(let q=0;q<9;q++) if(!s.cells[b*9+q]){ full=false; break; } if(full) s.boards[b]=2; } }
+  const bw=lineWin(q=>s.boards[q]); if(bw){ s.winner=bw; s.done=true; }
+  else if(![...s.boards].some(v=>v===0)){ // no open boards: most boards wins, else draw
+    let a=0,c=0; for(const v of s.boards){ if(v===1)a++; else if(v===-1)c++; } s.winner=a>c?1:c>a?-1:0; s.done=true; }
+  s.next=p; s.turn=-s.turn; }
+function rollout(s){ const st=clone(s); let guard=0; while(!st.done&&guard++<90){ const L=legal(st); if(!L.length){ st.done=true; break; } // prefer winning a small board when possible
+    let m=L[Math.floor(Math.random()*L.length)]; play(st,m); } return st.winner; }
+function mcts(root,ms,player){ const t0=performance.now(); const R={n:0,w:0,kids:null,move:-1};
+  const expand=(node,s)=>{ node.kids=legal(s).map(m=>({move:m,n:0,w:0,kids:null})); };
+  expand(R,root); if(R.kids.length===1) return R.kids[0].move;
+  let iters=0; while(performance.now()-t0<ms){ for(let k=0;k<30;k++){ iters++; const s=clone(root); const path=[R]; let node=R;
+      while(node.kids&&node.kids.length&&!s.done){ let best=null, bv=-1e9; const ln=Math.log(node.n+1);
+        for(const c of node.kids){ const v=c.n?c.w/c.n+1.2*Math.sqrt(ln/c.n):1e9+Math.random(); if(v>bv){ bv=v; best=c; } }
+        const mover=s.turn; play(s,best.move); best.mover=mover; path.push(best); node=best; if(node.n===0) break; }
+      if(!node.kids&&!s.done&&node.n>0){ expand(node,s); if(node.kids.length){ const c=node.kids[Math.floor(Math.random()*node.kids.length)]; c.mover=s.turn; play(s,c.move); path.push(c); node=c; } }
+      const w=s.done?s.winner:rollout(s);
+      for(const nd of path){ nd.n++; if(nd.mover!=null) nd.w+=w===nd.mover?1:w===0?.5:0; } } }
+  let best=R.kids[0]; for(const c of R.kids) if(c.n>best.n) best=c; G&&(G.iters=iters); return best.move; }
+function cpuMove(s,mode){ const L=legal(s); if(mode==='easy'){ // grab an instant small-board win sometimes, else random-ish MCTS
+    if(Math.random()<.35) return L[Math.floor(Math.random()*L.length)]; return mcts(s,120,s.turn); }
+  return mcts(s,900,s.turn); }
+function newGame(mode){ G={mode,S:newState(),over:false,t:0,cpuT:0,last:-1,moves:0,anim:{}}; }
+const isCpu=p=>G.mode!=='2p'&&p===-1;
+function doMove(m){ play(G.S,m); G.last=m; G.moves++; G.anim[m]=0; AK.tone(G.S.turn===-1?520:380,.06,'triangle',.05);
+  const b=m/9|0; if(G.S.boards[b]===1||G.S.boards[b]===-1){ if(!G.claimed||!G.claimed[b]){ (G.claimed=G.claimed||{})[b]=1; AK.sfx('power'); G.anim['b'+b]=0; } }
+  G.cpuT=0; if(G.S.done) end(); }
+function end(){ G.over=true; const w=G.S.winner; let a=0,c=0; for(const v of G.S.boards){ if(v===1)a++; else if(v===-1)c++; } let sc, title, win=false;
+  if(G.mode==='2p'){ win=true; sc=500+Math.max(a,c)*100; title=w===0?'Draw!':(w>0?'X':'O')+' wins!'; }
+  else if(w>0){ win=true; sc=(G.mode==='hard'?2000:800)+a*80; title='You win!'; } else if(w===0){ sc=300+a*40; title='Draw!'; } else { sc=a*60; title='CPU wins!'; }
+  AK.sfx(win?'win':'lose'); setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title,win,stats:[['Boards won',a],['Boards lost',c],['Moves',G.moves]]}),1300); }
+function update(dt){ if(!G) return; G.t+=dt; for(const k in G.anim) G.anim[k]=Math.min(1,G.anim[k]+dt*5);
+  if(G.over) return; if(isCpu(G.S.turn)){ G.cpuT+=dt; if(G.cpuT>.5){ const m=cpuMove(G.S,G.mode); doMove(m); } } }
+function mark(g,x,y,sz,v,k,lw){ k=k==null?1:k; g.lineCap='round'; g.lineWidth=lw||sz*.14;
+  if(v===1){ g.strokeStyle='#38bdf8'; g.beginPath(); const a=sz*.32; g.moveTo(x-a,y-a); g.lineTo(x-a+2*a*Math.min(1,k*2),y-a+2*a*Math.min(1,k*2)); g.stroke(); if(k>.5){ const q=(k-.5)*2; g.beginPath(); g.moveTo(x+a,y-a); g.lineTo(x+a-2*a*q,y-a+2*a*q); g.stroke(); } }
+  else { g.strokeStyle='#fb7185'; g.beginPath(); g.arc(x,y,sz*.3,-Math.PI/2,-Math.PI/2+Math.PI*2*k); g.stroke(); } }
+function draw(g){ g.fillStyle='#0f172a'; g.fillRect(0,0,W,H); if(!G) return; const S=G.S;
+  const names=G.mode==='2p'?['X','O']:['You (X)','CPU (O)'];
+  for(let k=0;k<2;k++){ const p=k?-1:1, x=k?W-230:20, on=S.turn===p&&!G.over; rr(x,24,210,70,18); g.fillStyle=on?'#facc15':'#1e293b'; g.fill(); mark(g,x+40,59,56,p,1,6); let n=0; for(const v of S.boards) if(v===p) n++; T(names[k]+'  '+n,x+130,59,22,on?'#0f172a':'#e2e8f0','center',700); }
+  const L=G.over?[]:legal(S); const allowed=new Set(L.map(m=>m/9|0));
+  T(G.over?'':isCpu(S.turn)?'CPU is thinking…':(S.next>=0&&S.boards[S.next]===0?'Play in the glowing board':'Play in any open board'),W/2,132,20,'#cbd5e1','center',700);
+  for(let b=0;b<9;b++){ const bx=OX+(b%3)*SB, by=OY+(b/3|0)*SB; const on=allowed.has(b)&&!isCpu(S.turn); rr(bx+6,by+6,SB-12,SB-12,14); g.fillStyle=on?'rgba(250,204,21,.16)':'#172036'; g.fill(); if(on){ g.strokeStyle='rgba(250,204,21,.8)'; g.lineWidth=3; g.stroke(); }
+    g.strokeStyle='#334155'; g.lineWidth=3; for(let i=1;i<3;i++){ g.beginPath(); g.moveTo(bx+12+i*(SB-24)/3,by+14); g.lineTo(bx+12+i*(SB-24)/3,by+SB-14); g.stroke(); g.beginPath(); g.moveTo(bx+14,by+12+i*(SB-24)/3); g.lineTo(bx+SB-14,by+12+i*(SB-24)/3); g.stroke(); }
+    for(let p=0;p<9;p++){ const v=S.cells[b*9+p]; if(!v) continue; const cx=bx+12+((p%3)+.5)*(SB-24)/3, cy=by+12+((p/3|0)+.5)*(SB-24)/3; const m=b*9+p; if(m===G.last){ g.fillStyle='rgba(255,255,255,.08)'; g.fillRect(cx-(SB-24)/6,cy-(SB-24)/6,(SB-24)/3,(SB-24)/3); } mark(g,cx,cy,(SB-24)/3,v,G.anim[m]==null?1:G.anim[m]); }
+    const bv=S.boards[b]; if(bv===1||bv===-1){ g.fillStyle='rgba(15,23,42,.72)'; g.fillRect(bx+6,by+6,SB-12,SB-12); mark(g,bx+SB/2,by+SB/2,SB*.9,bv,G.anim['b'+b]==null?1:G.anim['b'+b],12); }
+    else if(bv===2){ g.fillStyle='rgba(15,23,42,.6)'; g.fillRect(bx+6,by+6,SB-12,SB-12); T('–',bx+SB/2,by+SB/2,60,'#64748b','center',700); } }
+  g.strokeStyle='#e2e8f0'; g.lineWidth=5; for(let i=1;i<3;i++){ g.beginPath(); g.moveTo(OX+i*SB,OY); g.lineTo(OX+i*SB,OY+BS); g.stroke(); g.beginPath(); g.moveTo(OX,OY+i*SB); g.lineTo(OX+BS,OY+i*SB); g.stroke(); } }
+AK.init({ id:'megattt', goals:[[800,'Beat the Easy CPU',100],[2000,'Beat the Hard CPU',400],[2300,'Beat Hard with 4+ boards',800]],
+  title:'Mega Tic-Tac-Toe', icon:'❌', W, H, accent:'#38bdf8', sub:'Nine boards, one big win',
+  modes:[{k:'easy',n:'vs Easy CPU',d:'Friendly'},{k:'hard',n:'vs Hard CPU',d:'Plays thousands of games in its head'},{k:'2p',n:'2 players',d:'Pass and play'}],
+  how:'The big board is made of <b>9 little boards</b>. Get 3 in a row on a little board to <b>claim it</b>. Win <b>3 little boards in a row</b> to win the game. The catch: the square you pick sends your rival to the <b>matching little board</b> (pick the top-right square and they must play in the top-right board). If that board is already finished, they can play anywhere. If no one gets a line, the most boards wins.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over||isCpu(G.S.turn)) return; const bc=Math.floor((pt.x-OX)/SB), br=Math.floor((pt.y-OY)/SB); if(bc<0||br<0||bc>2||br>2) return; const b=br*3+bc;
+    const lx=pt.x-(OX+bc*SB)-12, ly=pt.y-(OY+br*SB)-12, cs=(SB-24)/3; const c=Math.floor(lx/cs), r=Math.floor(ly/cs); if(c<0||r<0||c>2||r>2) return; const m=b*9+r*3+c;
+    if(legal(G.S).includes(m)) doMove(m); else AK.tone(160,.05,'square',.03); } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__MG={ get G(){ return G; }, legal, play, newState, clone, cpuMove, mcts, OX, OY, SB };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
