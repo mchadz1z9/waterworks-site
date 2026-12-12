@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Mole Miner</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Mole Miner: dig down, fill your cargo with ore, fly back up to sell it, buy upgrades and go deeper.
+   Watch the fuel gauge: running dry underground ends the run. */
+(function(){
+const W=640, H=820, COLS=10, CS=64, TOP=96;
+const {rr,text,clamp}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const ORES={cu:{n:'Copper',v:15,c:'#d97706',d:1},ag:{n:'Silver',v:40,c:'#e2e8f0',d:7},au:{n:'Gold',v:90,c:'#facc15',d:16},em:{n:'Emerald',v:160,c:'#34d399',d:26},ru:{n:'Ruby',v:260,c:'#f43f5e',d:36},di:{n:'Diamond',v:500,c:'#a5f3fc',d:50},ch:{n:'Treasure',v:350,c:'#f59e0b',d:12}};
+const UP={drill:{n:'Drill',ic:'⛏️',cost:[150,500,1500,4000],d:'Dig faster, smash rocks at Lv3'},tank:{n:'Fuel tank',ic:'⛽',cost:[100,400,1200,3500],val:[100,150,220,320,450],d:'Carry more fuel'},cargo:{n:'Cargo bay',ic:'📦',cost:[120,450,1300,3600],val:[8,12,18,26,36],d:'Hold more ore'},hull:{n:'Hull',ic:'🛡️',cost:[100,400,1200,3200],val:[100,150,220,320,450],d:'Survive lava burns'}};
+const MODES={classic:{fuelCost:1},relax:{fuelCost:.5}};
+let G=null; let held=null, holdT=0;
+function genRow(y){ const row=[]; for(let x=0;x<COLS;x++){ let c={t:'dirt'};
+    if(y===0) c={t:'sky'}; else { const r=Math.random(), d=y;
+      const pRock=Math.min(.28,.03+d*.004), pLava=d>=24?Math.min(.08,(d-24)*.003+.015):0, pGas=d>=10?.015:0;
+      if(r<pRock) c={t:'rock'}; else if(r<pRock+pLava) c={t:'lava'}; else if(r<pRock+pLava+pGas) c={t:'gas'};
+      else { const q=Math.random(); let acc=0; for(const k of ['di','ru','em','au','ag','cu','ch']){ const o=ORES[k]; if(d<o.d) continue; const w=k==='ch'?.006:k==='cu'?Math.max(.02,.09-d*.002):.05*Math.exp(-(d-o.d)/40)+.01; acc+=w; if(q<acc){ c={t:'ore',o:k}; break; } } } }
+    row.push(c); }
+  return row; }
+function cell(x,y){ while(G.rows.length<=y+2) G.rows.push(genRow(G.rows.length)); return G.rows[y][x]; }
+function newGame(mode){ G={mode,rows:[],cash:0,earned:0,cargo:[],fuel:100,hull:100,lv:{drill:0,tank:0,cargo:0,hull:0},px:4,py:0,ax:4,ay:0,anim:null,maxD:0,t:0,over:false,fx:[],shop:false,shake:0,parts:[]}; for(let y=0;y<16;y++) cell(0,y); for(let x=0;x<COLS;x++){ G.rows[1][x]={t:'dirt'}; } G.fuel=fuelMax(); G.hull=hullMax(); G.cam=0; }
+const fuelMax=()=>UP.tank.val[G.lv.tank], hullMax=()=>UP.hull.val[G.lv.hull], cargoMax=()=>UP.cargo.val[G.lv.cargo];
+function digTime(y,t){ const m=[1,.75,.55,.42,.32][G.lv.drill]; return (t==='rock'?1.1:.26+Math.min(.4,y*.005))*m; }
+function tryMove(dx,dy){ if(!G||G.over||G.anim||G.shop) return; const nx=G.px+dx, ny=G.py+dy; if(nx<0||nx>=COLS||ny<0) return;
+  const c=cell(nx,ny); const fc=MODES[G.mode].fuelCost;
+  if(dy<0&&c.t!=='empty'&&c.t!=='sky') return; // can only fly up through open tunnels
+  if(c.t==='rock'&&G.lv.drill<3){ if(!G.bonk){ AK.sfx('hit'); G.fx.push({txt:'Rock! (Drill Lv3)',t:0,x:nx*CS+CS/2,y:ny*CS,col:'#cbd5e1',world:true}); } G.bonk=.4; G.shake=.15; return; }
+  if(dy===-0&&ny===0&&c.t==='sky'){}
+  let dur=.13, cost=.35*fc; if(dy<0){ cost=.7*fc; dur=.16; }
+  if(c.t==='dirt'||c.t==='ore'||c.t==='rock'||c.t==='gas'||c.t==='lava'){ dur=digTime(ny,c.t); cost=(c.t==='rock'?3:1.1)*fc; }
+  G.anim={fx:G.px,fy:G.py,tx:nx,ty:ny,t:0,dur,dig:c.t!=='empty'&&c.t!=='sky'}; G.fuel-=cost; if(G.anim.dig) AK.noise(dur*.8,.05,900); }
+function arrive(){ const a=G.anim; G.anim=null; G.px=a.tx; G.py=a.ty; const c=cell(G.px,G.py);
+  for(let i=0;i<5&&a.dig;i++) G.parts.push({x:G.px*CS+CS/2,y:G.py*CS+CS/2,vx:(Math.random()-.5)*200,vy:-Math.random()*160,t:0,c:c.t==='ore'?ORES[c.o].c:'#92400e'});
+  if(c.t==='ore'){ if(G.cargo.length<cargoMax()){ G.cargo.push(c.o); const o=ORES[c.o]; G.fx.push({txt:'+'+o.n,t:0,x:G.px*CS+CS/2,y:G.py*CS,col:o.c,world:true}); AK.tone(600+o.v,.08,'triangle',.06); }
+    else G.fx.push({txt:'Cargo full!',t:0,x:G.px*CS+CS/2,y:G.py*CS,col:'#fca5a5',world:true}); }
+  if(c.t==='lava'){ const dmg=35; G.hull-=dmg; G.shake=.3; AK.sfx('boom'); G.fx.push({txt:'-'+dmg+' hull',t:0,x:G.px*CS+CS/2,y:G.py*CS,col:'#f97316',world:true}); }
+  if(c.t==='gas'){ G.fuel-=12; G.shake=.25; AK.sfx('boom'); G.fx.push({txt:'Gas pocket! -12 fuel',t:0,x:G.px*CS+CS/2,y:G.py*CS,col:'#a3e635',world:true}); }
+  if(c.t!=='sky') G.rows[G.py][G.px]={t:'empty'};
+  if(G.py>G.maxD){ G.maxD=G.py; if(G.maxD%25===0){ const b=G.maxD*4; G.cash+=b; G.earned+=b; G.fx.push({txt:'Depth '+G.maxD+' m bonus +$'+b,t:0,x:W/2,y:300,col:'#fde047'}); } }
+  if(G.py===0) surface();
+  if(G.hull<=0){ end('Pod wrecked!'); return; }
+  if(G.fuel<=0&&G.py>0){ G.fuel=0; end('Out of fuel!'); return; } }
+function surface(){ let v=0; for(const k of G.cargo) v+=ORES[k].v; if(v){ G.cash+=v; G.earned+=v; G.fx.push({txt:'Sold ore +$'+v,t:0,x:W/2,y:240,col:'#86efac'}); AK.sfx('coin'); } G.cargo=[]; G.fuel=fuelMax(); G.hull=hullMax(); }
+function end(why){ if(G.over) return; G.over=true; AK.sfx('lose'); const sc=G.earned;
+  setTimeout(()=>AK.over({score:sc,txt:'$'+sc.toLocaleString()+' earned',title:why,win:false,stats:[['Deepest',G.maxD+' m'],['Upgrades',Object.values(G.lv).reduce((a,b)=>a+b,0)+' / 16']]}),700); }
+function shopRows(){ return Object.keys(UP).map((k,i)=>({k,x:40,y:250+i*110,w:W-80,h:96})); }
+function buy(k){ const u=UP[k], l=G.lv[k]; if(l>=u.cost.length) return; const c=u.cost[l]; if(G.cash<c){ AK.sfx('hit'); return; } G.cash-=c; G.lv[k]++; G.fuel=fuelMax(); G.hull=hullMax(); AK.sfx('power'); }
+function update(dt){ if(!G) return; G.t+=dt; G.shake=Math.max(0,G.shake-dt); if(G.bonk) G.bonk=Math.max(0,G.bonk-dt);
+  for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1.3); for(const p of G.parts){ p.t+=dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=600*dt; } G.parts=G.parts.filter(p=>p.t<.6);
+  if(G.over) return;
+  if(G.anim){ const a=G.anim; a.t+=dt; const k=Math.min(1,a.t/a.dur); G.ax=a.fx+(a.tx-a.fx)*k; G.ay=a.fy+(a.ty-a.fy)*k; if(k>=1) arrive(); }
+  else { G.ax=G.px; G.ay=G.py;
+    let dir=null; if(AK.keys.has('ArrowLeft')||AK.keys.has('KeyA')) dir=[-1,0]; else if(AK.keys.has('ArrowRight')||AK.keys.has('KeyD')) dir=[1,0]; else if(AK.keys.has('ArrowDown')||AK.keys.has('KeyS')) dir=[0,1]; else if(AK.keys.has('ArrowUp')||AK.keys.has('KeyW')) dir=[0,-1];
+    if(!dir&&held) dir=held; if(dir) tryMove(dir[0],dir[1]); }
+  const target=G.ay*CS-260; G.cam+=(target-G.cam)*Math.min(1,dt*8); }
+function drawPod(g,x,y){ const dig=G.anim&&G.anim.dig; g.save(); g.translate(x,y);
+  g.fillStyle='#334155'; rr(-24,6,48,14,7); g.fill(); g.fillStyle='#1e293b'; for(let i=-18;i<=18;i+=12){ g.beginPath(); g.arc(i,13,4,0,7); g.fill(); }
+  g.fillStyle='#f59e0b'; rr(-22,-18,44,28,10); g.fill(); g.fillStyle='#fbbf24'; rr(-22,-18,44,8,6); g.fill();
+  g.fillStyle='#7dd3fc'; rr(-12,-26,24,14,7); g.fill(); g.fillStyle='#e0f2fe'; g.fillRect(-8,-23,6,4);
+  let dx=0,dy=1; if(G.anim){ dx=Math.sign(G.anim.tx-G.anim.fx); dy=Math.sign(G.anim.ty-G.anim.fy); }
+  if(dy<0){ g.fillStyle='rgba(251,146,60,.8)'; g.beginPath(); g.moveTo(-10,20); g.lineTo(10,20); g.lineTo(0,34+Math.random()*10); g.fill(); }
+  else { const ang=Math.atan2(dy,dx); g.rotate(ang); g.fillStyle='#94a3b8'; g.beginPath(); g.moveTo(22,-9); g.lineTo(22,9); g.lineTo(36,0); g.fill();
+    if(dig){ g.strokeStyle='#e2e8f0'; g.lineWidth=2; for(let i=0;i<3;i++){ const o=((G.t*60+i*5)%14)-7; g.beginPath(); g.moveTo(23,o); g.lineTo(33,o*.3); g.stroke(); } } }
+  g.restore(); }
+function drawCell(g,c,x,y,dep){ const X=x*CS, Y=y*CS;
+  if(c.t==='sky') return;
+  if(c.t==='empty'){ g.fillStyle='#1c1008'; g.fillRect(X,Y,CS,CS); return; }
+  const shade=Math.max(0,Math.min(1,dep/60)); const base=`hsl(${28-shade*10},${45-shade*15}%,${30-shade*14}%)`;
+  g.fillStyle=base; g.fillRect(X,Y,CS,CS); g.fillStyle='rgba(0,0,0,.12)'; g.fillRect(X,Y+CS-4,CS,4);
+  g.fillStyle='rgba(255,255,255,.06)'; g.fillRect(X+((x*37+y*11)%40)+6,Y+((x*13+y*29)%40)+6,6,4);
+  if(c.t==='rock'){ g.fillStyle='#57534e'; g.beginPath(); g.ellipse(X+CS/2,Y+CS/2,CS*.44,CS*.38,0,0,7); g.fill(); g.fillStyle='#78716c'; g.beginPath(); g.ellipse(X+CS*.42,Y+CS*.4,CS*.22,CS*.14,0,0,7); g.fill(); }
+  else if(c.t==='lava'){ g.fillStyle='#b91c1c'; g.fillRect(X+4,Y+4,CS-8,CS-8); g.fillStyle='#f97316'; g.globalAlpha=.6+.3*Math.sin(G.t*4+x+y); g.beginPath(); g.arc(X+CS*.4,Y+CS*.45,CS*.2,0,7); g.arc(X+CS*.68,Y+CS*.62,CS*.13,0,7); g.fill(); g.globalAlpha=1; }
+  else if(c.t==='gas'){ g.fillStyle='rgba(163,230,53,.35)'; g.beginPath(); g.arc(X+CS*.5,Y+CS*.5,CS*.3,0,7); g.fill(); g.fillStyle='rgba(163,230,53,.6)'; g.beginPath(); g.arc(X+CS*.4,Y+CS*.45,CS*.1,0,7); g.arc(X+CS*.62,Y+CS*.58,CS*.08,0,7); g.fill(); }
+  else if(c.t==='ore'){ const o=ORES[c.o]; if(c.o==='ch'){ g.fillStyle='#78350f'; rr(X+14,Y+22,CS-28,CS-34,4); g.fill(); g.fillStyle=o.c; g.fillRect(X+14,Y+30,CS-28,4); g.fillRect(X+CS/2-3,Y+28,6,10); }
+    else { g.fillStyle=o.c; for(const [ox,oy,r] of [[.32,.36,.12],[.62,.42,.1],[.45,.66,.13],[.7,.7,.07]]){ g.beginPath(); g.moveTo(X+ox*CS,Y+(oy-r)*CS); g.lineTo(X+(ox+r)*CS,Y+oy*CS); g.lineTo(X+ox*CS,Y+(oy+r)*CS); g.lineTo(X+(ox-r)*CS,Y+oy*CS); g.fill(); } } } }
+function draw(g){ g.fillStyle='#0b0603'; g.fillRect(0,0,W,H); if(!G) return;
+  const sh=G.shake?(Math.random()-.5)*10:0; const cam=Math.round(G.cam);
+  g.save(); g.beginPath(); g.rect(0,TOP,W,H-TOP); g.clip(); g.translate(sh,TOP-cam);
+  // sky
+  if(cam<CS*2){ const sky=g.createLinearGradient(0,-400,0,CS); sky.addColorStop(0,'#0ea5e9'); sky.addColorStop(1,'#bae6fd'); g.fillStyle=sky; g.fillRect(0,-400,W,CS+400);
+    g.fillStyle='#fde047'; g.beginPath(); g.arc(560,-60,30,0,7); g.fill();
+    g.fillStyle='#7c2d12'; rr(20,CS-70,110,70,6); g.fill(); g.fillStyle='#fef3c7'; T('SHOP',75,CS-48,20,'#fef3c7','center',700); g.fillStyle='#fbbf24'; g.fillRect(56,CS-30,38,30);
+    g.fillStyle='#16a34a'; g.fillRect(0,CS-6,W,6); }
+  const y0=Math.max(0,Math.floor(cam/CS)-1), y1=Math.floor((cam+H)/CS)+1;
+  for(let y=y0;y<=y1;y++) for(let x=0;x<COLS;x++) drawCell(g,cell(x,y),x,y,y);
+  for(const p of G.parts){ g.globalAlpha=1-p.t/.6; g.fillStyle=p.c; g.fillRect(p.x-3,p.y-3,6,6); } g.globalAlpha=1;
+  const px=G.ax*CS+CS/2, py=G.ay*CS+CS/2+6; drawPod(g,px,py);
+  // darkness
+  if(G.ay>3){ const lamp=200+G.lv.drill*20; const dk=g.createRadialGradient(px,py,lamp*.35,px,py,lamp); dk.addColorStop(0,'rgba(0,0,0,0)'); dk.addColorStop(1,'rgba(0,0,0,'+Math.min(.85,.2+G.ay*.012)+')'); g.fillStyle=dk; g.fillRect(-20,cam-20,W+40,H+40); }
+  for(const f of G.fx) if(f.world){ g.globalAlpha=Math.max(0,1-f.t/1.3); T(f.txt,clamp(f.x,90,W-90),f.y-f.t*30,20,f.col,'center',700); g.globalAlpha=1; }
+  g.restore();
+  // HUD
+  g.fillStyle='#1c1917'; g.fillRect(0,0,W,TOP); g.fillStyle='#44403c'; g.fillRect(0,TOP-3,W,3);
+  T('$'+G.cash.toLocaleString(),20,28,24,'#86efac','left',700); T('⬇ '+G.py+' m',W/2,28,22,'#fde68a','center',700); T('📦 '+G.cargo.length+'/'+cargoMax(),W-20,28,22,G.cargo.length>=cargoMax()?'#fca5a5':'#e7e5e4','right',700);
+  const bar=(x,lbl,v,mx,col)=>{ T(lbl,x,68,18,'#d6d3d1','left',600); rr(x+30,58,200,20,10); g.fillStyle='#292524'; g.fill(); const k=clamp(v/mx,0,1); if(k>0){ rr(x+30,58,Math.max(20,200*k),20,10); g.fillStyle=col; g.fill(); } };
+  const fk=G.fuel/fuelMax(); bar(20,'⛽',G.fuel,fuelMax(),fk<.25?(Math.sin(G.t*10)>0?'#ef4444':'#f97316'):'#f59e0b'); bar(W-250,'🛡️',G.hull,hullMax(),'#60a5fa');
+  if(G.py===0&&!G.shop&&!G.over){ const b={x:W/2-120,y:TOP+150,w:240,h:56}; rr(b.x,b.y,b.w,b.h,16); g.fillStyle='#7c2d12'; g.fill(); T('🛒 Upgrades',b.x+b.w/2,b.y+b.h/2,24,'#fef3c7','center',700);
+    T('Dig down to find ore ⬇',W/2,TOP+240,20,'#0c4a6e','center',700); }
+  for(const f of G.fx) if(!f.world){ g.globalAlpha=Math.max(0,1-f.t/1.3); T(f.txt,f.x,f.y-f.t*24,26,f.col,'center',700); g.globalAlpha=1; }
+  if(G.shop){ g.fillStyle='rgba(12,10,9,.92)'; g.fillRect(0,TOP,W,H-TOP); T('Upgrades',W/2,TOP+50,34,'#fde68a','center',700); T('Cash $'+G.cash.toLocaleString(),W/2,TOP+96,22,'#86efac','center',700);
+    for(const r of shopRows()){ const u=UP[r.k], l=G.lv[r.k], mx=l>=u.cost.length, can=!mx&&G.cash>=u.cost[l];
+      rr(r.x,r.y,r.w,r.h,16); g.fillStyle='#292524'; g.fill(); T(u.ic+' '+u.n,r.x+20,r.y+32,24,'#fafaf9','left',700); T(u.d,r.x+20,r.y+66,17,'#a8a29e','left',500);
+      for(let i=0;i<u.cost.length;i++){ g.fillStyle=i<l?'#facc15':'#44403c'; g.beginPath(); g.arc(r.x+260+i*20,r.y+32,6,0,7); g.fill(); }
+      rr(r.x+r.w-150,r.y+20,134,56,14); g.fillStyle=mx?'#44403c':can?'#16a34a':'#57534e'; g.fill(); T(mx?'MAX':'$'+u.cost[l].toLocaleString(),r.x+r.w-83,r.y+48,22,'#fff','center',700); }
+    const c={x:W/2-110,y:H-90,w:220,h:60}; rr(c.x,c.y,c.w,c.h,16); g.fillStyle='#f59e0b'; g.fill(); T('Back to digging',c.x+c.w/2,c.y+c.h/2,22,'#1c1917','center',700); }
+}
+AK.init({ id:'moleminer', goals:[[1500,'Earn $1,500',50],[6000,'Earn $6,000',200],[20000,'Earn $20,000',600]],
+  title:'Mole Miner', icon:'⛏️', W, H, accent:'#f59e0b', sub:'Dig deep, haul ore, upgrade your pod. Don\'t run dry!',
+  modes:[{k:'classic',n:'Classic',d:'Manage your fuel'},{k:'relax',n:'Relax',d:'Fuel lasts twice as long'}],
+  how:'Use the <b>arrow keys</b>, or hold a finger on the side of the pod you want to dig toward. Drill through dirt to collect ore, then fly <b>back up your tunnel</b> to the surface: ore sells automatically and your fuel and hull refill. Spend cash on upgrades to dig faster and go deeper. Rocks need a Lv3 drill. Lava burns your hull and gas pockets drain fuel. If your fuel runs out underground, the run ends. Score is total cash earned.',
+  boards:[{id:'best',name:'Most earned',mode:'max'}], fmt:v=>'$'+Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; held=null; },
+  onPointer:(type,pt)=>{ if(!G||G.over) return;
+    if(type==='down'){ if(G.shop){ for(const r of shopRows()){ const bx=r.x+r.w-150; if(pt.x>=bx&&pt.x<=bx+134&&pt.y>=r.y+20&&pt.y<=r.y+76) buy(r.k); } if(pt.y>=H-90&&pt.y<=H-30&&Math.abs(pt.x-W/2)<=110) G.shop=false; return; }
+      if(G.py===0&&!G.anim&&Math.abs(pt.x-W/2)<=120&&pt.y>=TOP+150&&pt.y<=TOP+206){ G.shop=true; return; } }
+    if(type==='down'||(type==='move'&&held)){ const sx=G.ax*CS+CS/2, sy=G.ay*CS+CS/2+TOP-G.cam; const dx=pt.x-sx, dy=pt.y-sy; if(Math.hypot(dx,dy)<20){ held=null; return; } held=Math.abs(dx)>Math.abs(dy)?[Math.sign(dx),0]:[0,Math.sign(dy)]; }
+    else if(type==='up') held=null; } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__MM={ get G(){ return G; }, tryMove, cell, buy, UP };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
