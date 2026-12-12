@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Tank Clash</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Tank Clash: an original top-down toy-tank arena. Drive with WASD / arrows and aim + shoot with the mouse
+   (on a phone: hold to drive toward your finger, tap to shoot there). Shells bounce off walls once.
+   Clear waves of CPU tanks; each wave brings more and smarter ones. Grab power-ups for triple shot, speed and shields. */
+(function(){
+const W=960, H=600, T=40, COLS=W/T, ROWS=H/T;
+const {rr,text,rand,clamp,lerp}=AK;
+let G=null, mouse={x:W/2,y:H/2}, touch=null;
+const MAPS=[
+ ['........................','........................','....##..........##......','....#............#......','........................','..........####..........','........................','.....#............#.....','.....#....####....#.....','........................','....##..........##......','........................','........................','........................','........................'],
+ ['........................','..####..........####....','..#..................#..','..#.......##.......#....','..........##............','....##..........##......','........................','.........######.........','........................','....##..........##......','..........##............','..#.......##.......#....','..#..................#..','..####..........####....','........................'],
+ ['........................','..........#.............','..........#.............','..####....#....####.....','..................#.....','..................#.....','.....#######............','........................','............#######.....','.....#..................','.....#..................','.....####....#....####..','.............#..........','.............#..........','........................']];
+const wall=(x,y)=>{ const c=Math.floor(x/T), r=Math.floor(y/T); if(c<0||r<0||c>=COLS||r>=ROWS) return true; return G.map[r][c]==='#'; };
+function freeSpot(minD){ for(let i=0;i<200;i++){ const x=rand(T,W-T), y=rand(T,H-T); if(!wall(x,y)&&!wall(x-18,y-18)&&!wall(x+18,y+18)&&!wall(x-18,y+18)&&!wall(x+18,y-18)&&Math.hypot(x-G.p.x,y-G.p.y)>minD) return {x,y}; } return {x:W-60,y:60}; }
+function tank(x,y,o){ return Object.assign({x,y,a:0,ta:0,hp:1,cd:0,sp:120,col:'#ef4444',ai:true,t:rand(0,3),tx:x,ty:y},o); }
+function newGame(mode){ G={mode,wave:0,score:0,kills:0,p:null,en:[],sh:[],pu:[],fx:[],over:false,t:0,map:null,banner:0,lives:mode==='easy'?5:3,
+    pw:{triple:0,speed:0,shield:0}}; nextWave(); }
+function nextWave(){ G.wave++; G.map=MAPS[(G.wave-1)%MAPS.length].map(r=>r.padEnd(COLS,'.')); G.sh=[]; G.pu=[];
+  G.p=tank(80,H/2,{col:'#22c55e',ai:false,sp:170,hp:1}); const n=Math.min(2+G.wave,10);
+  for(let i=0;i<n;i++){ const s=freeSpot(320), elite=G.wave>2&&Math.random()<Math.min(.5,G.wave*.06); G.en.push(tank(s.x,s.y,{col:elite?'#a855f7':'#ef4444',hp:elite?2:1,elite,sp:elite?110:lerp(70,110,Math.min(1,G.wave/8)),acc:elite?.06:lerp(.35,.12,Math.min(1,G.wave/8)),rate:elite?1.1:lerp(2.6,1.5,Math.min(1,G.wave/8))})); }
+  G.banner=2; AK.sfx('power'); }
+function fire(t,a){ if(t.cd>0) return; const multi=!t.ai&&G.pw.triple>0?[-.18,0,.18]:[0]; for(const d of multi){ const aa=a+d; G.sh.push({x:t.x+Math.cos(aa)*26,y:t.y+Math.sin(aa)*26,vx:Math.cos(aa)*(t.ai?330:470),vy:Math.sin(aa)*(t.ai?330:470),b:t.ai?0:1,own:t.ai?'e':'p',life:3}); }
+  t.cd=t.ai?t.rate:.32; AK.sfx(t.ai?'hit':'laser'); }
+function boom(x,y,c,n){ for(let i=0;i<(n||16);i++){ const a=rand(0,6.28), v=rand(40,240); G.fx.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,t:rand(.3,.7),c}); } }
+function moveT(t,dx,dy){ const r=15; const nx=t.x+dx; if(!wall(nx+Math.sign(dx)*r,t.y-r+2)&&!wall(nx+Math.sign(dx)*r,t.y+r-2)) t.x=nx; else if(t.ai) t.t=0;
+  const ny=t.y+dy; if(!wall(t.x-r+2,ny+Math.sign(dy)*r)&&!wall(t.x+r-2,ny+Math.sign(dy)*r)) t.y=ny; else if(t.ai) t.t=0; }
+function los(a,b){ const d=Math.hypot(b.x-a.x,b.y-a.y), n=Math.ceil(d/12); for(let i=1;i<n;i++){ if(wall(lerp(a.x,b.x,i/n),lerp(a.y,b.y,i/n))) return false; } return true; }
+function hitPlayer(){ const p=G.p; if(G.pw.shield>0){ G.pw.shield=0; AK.toast('🛡️ Shield blocked it!'); AK.sfx('zap'); return; }
+  boom(p.x,p.y,'#22c55e',30); G.lives--; AK.sfx('boom'); if(G.lives<=0){ G.over=true; const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Your tank is toast!',stats:[['Wave',G.wave],['Tanks beaten',G.kills]]}),900); }
+  else { const s=freeSpot(250); p.x=s.x; p.y=s.y; G.pw.shield=2.5; AK.toast(`💥 Hit! ${G.lives} ${G.lives===1?'life':'lives'} left`); } }
+function update(dt){ G.t+=dt; G.banner=Math.max(0,G.banner-dt); for(const k in G.pw) G.pw[k]=Math.max(0,G.pw[k]-dt); const p=G.p;
+  for(const f of G.fx){ f.t-=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; f.vx*=.92; f.vy*=.92; } G.fx=G.fx.filter(f=>f.t>0); if(G.over) return;
+  /* player */ let mx=0,my=0; const K=AK.keys; if(K.has('KeyA')||K.has('ArrowLeft')) mx--; if(K.has('KeyD')||K.has('ArrowRight')) mx++; if(K.has('KeyW')||K.has('ArrowUp')) my--; if(K.has('KeyS')||K.has('ArrowDown')) my++;
+  if(touch&&touch.drive){ const dx=touch.x-p.x, dy=touch.y-p.y, d=Math.hypot(dx,dy); if(d>20){ mx=dx/d; my=dy/d; } }
+  const sp=p.sp*(G.pw.speed>0?1.5:1), ml=Math.hypot(mx,my); if(ml){ moveT(p,mx/ml*sp*dt,my/ml*sp*dt); p.a=Math.atan2(my,mx); }
+  p.ta=Math.atan2(mouse.y-p.y,mouse.x-p.x); p.cd=Math.max(0,p.cd-dt); if(K.has('Space')) fire(p,p.ta);
+  /* enemies */ for(const e of G.en){ e.cd=Math.max(0,e.cd-dt); e.t-=dt; if(e.t<=0||Math.hypot(e.tx-e.x,e.ty-e.y)<10){ const s=Math.random()<.5?{x:lerp(e.x,p.x,.5)+rand(-120,120),y:lerp(e.y,p.y,.5)+rand(-120,120)}:freeSpot(0); e.tx=clamp(s.x,T,W-T); e.ty=clamp(s.y,T,H-T); e.t=rand(1.5,3.5); }
+    const dx=e.tx-e.x, dy=e.ty-e.y, d=Math.hypot(dx,dy)||1; moveT(e,dx/d*e.sp*dt,dy/d*e.sp*dt); e.a=Math.atan2(dy,dx);
+    const see=los(e,p); const lead=e.elite?.35:0, ax=p.x+(ml?mx/ml*sp*lead:0), ay=p.y+(ml?my/ml*sp*lead:0); e.ta=lerp(e.ta,Math.atan2(ay-e.y,ax-e.x)+rand(-e.acc,e.acc),.15);
+    if(see&&e.cd<=0&&Math.hypot(p.x-e.x,p.y-e.y)<560) fire(e,e.ta); }
+  /* shells */ for(const s of G.sh){ s.life-=dt; const nx=s.x+s.vx*dt, ny=s.y+s.vy*dt; if(wall(nx,ny)){ if(s.b>0){ s.b--; if(wall(nx,s.y)) s.vx*=-1; if(wall(s.x,ny)) s.vy*=-1; AK.sfx('click'); } else { s.life=0; boom(s.x,s.y,'#fbbf24',5); continue; } } else { s.x=nx; s.y=ny; }
+    if(s.own==='p'){ for(const e of G.en){ if(e.hp>0&&Math.hypot(e.x-s.x,e.y-s.y)<18){ s.life=0; e.hp--; boom(s.x,s.y,'#fbbf24',8); if(e.hp<=0){ boom(e.x,e.y,e.col,26); G.kills++; const pts=(e.elite?250:100)*G.wave; G.score+=pts; G.fx.push({x:e.x,y:e.y-20,vx:0,vy:-40,t:1,txt:'+'+pts}); AK.sfx('boom'); if(Math.random()<.25) G.pu.push({x:e.x,y:e.y,k:['triple','speed','shield'][Math.floor(Math.random()*3)],t:10}); } break; } } }
+    else if(Math.hypot(p.x-s.x,p.y-s.y)<17){ s.life=0; hitPlayer(); }
+    for(const o of G.sh) if(o!==s&&o.own!==s.own&&o.life>0&&Math.hypot(o.x-s.x,o.y-s.y)<8){ o.life=0; s.life=0; boom(s.x,s.y,'#fff',6); } }
+  G.sh=G.sh.filter(s=>s.life>0); G.en=G.en.filter(e=>e.hp>0);
+  for(const u of G.pu){ u.t-=dt; if(Math.hypot(u.x-p.x,u.y-p.y)<26){ u.t=0; G.pw[u.k]=u.k==='shield'?8:10; AK.sfx('power'); AK.toast(u.k==='triple'?'🔱 Triple shot!':u.k==='speed'?'⚡ Speed boost!':'🛡️ Shield!'); } } G.pu=G.pu.filter(u=>u.t>0);
+  if(!G.en.length&&!G.over){ G.score+=500*G.wave; AK.toast(`🏆 Wave ${G.wave} cleared! +${500*G.wave}`,1800); nextWave(); } }
+function drawTank(g,t){ g.save(); g.translate(t.x,t.y); g.rotate(t.a); g.fillStyle='#1f2937'; g.fillRect(-18,-17,36,7); g.fillRect(-18,10,36,7); g.fillStyle=t.col; rr(-15,-12,30,24,6); g.fill(); g.restore();
+  g.save(); g.translate(t.x,t.y); g.rotate(t.ta); g.fillStyle='#111827'; g.fillRect(0,-3.5,26,7); g.fillStyle=t.ai?(t.elite?'#7e22ce':'#b91c1c'):'#15803d'; g.beginPath(); g.arc(0,0,10,0,7); g.fill(); g.restore();
+  if(t.elite&&t.hp>1){ g.fillStyle='#fde047'; g.fillRect(t.x-10,t.y-26,20,4); } }
+function draw(g){ g.fillStyle='#d6c7a1'; g.fillRect(0,0,W,H); g.fillStyle='rgba(0,0,0,.04)'; for(let x=0;x<W;x+=T) for(let y=(x/T)%2*T;y<H;y+=T*2) g.fillRect(x,y,T,T);
+  if(!G){ text('🛡️',W/2,H/2,90,'#fff','center'); return; }
+  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) if(G.map[r][c]==='#'){ g.fillStyle='#78716c'; g.fillRect(c*T,r*T,T,T); g.fillStyle='#a8a29e'; g.fillRect(c*T+3,r*T+3,T-6,T-10); }
+  for(const u of G.pu){ g.globalAlpha=u.t<2?(Math.sin(G.t*20)>0?1:.3):1; text(u.k==='triple'?'🔱':u.k==='speed'?'⚡':'🛡️',u.x,u.y,28,'#fff','center',700,false); g.globalAlpha=1; }
+  for(const e of G.en) drawTank(g,e); if(!G.over){ drawTank(g,G.p); if(G.pw.shield>0){ g.strokeStyle='rgba(56,189,248,.8)'; g.lineWidth=3; g.beginPath(); g.arc(G.p.x,G.p.y,26,0,7); g.stroke(); } }
+  for(const s of G.sh){ g.fillStyle=s.own==='p'?'#1e293b':'#7f1d1d'; g.beginPath(); g.arc(s.x,s.y,5,0,7); g.fill(); }
+  for(const f of G.fx){ if(f.txt) text(f.txt,f.x,f.y,22,'#fde047','center'); else { g.fillStyle=f.c; g.globalAlpha=Math.min(1,f.t*2); g.beginPath(); g.arc(f.x,f.y,4,0,7); g.fill(); g.globalAlpha=1; } }
+  if(!G.over){ g.strokeStyle='rgba(0,0,0,.4)'; g.lineWidth=2; g.beginPath(); g.arc(mouse.x,mouse.y,10,0,7); g.moveTo(mouse.x-15,mouse.y); g.lineTo(mouse.x+15,mouse.y); g.moveTo(mouse.x,mouse.y-15); g.lineTo(mouse.x,mouse.y+15); g.stroke(); }
+  rr(10,8,370,36,10); g.fillStyle='rgba(15,23,42,.7)'; g.fill(); text(`Wave ${G.wave}  ⭐ ${G.score.toLocaleString()}  ${'❤️'.repeat(Math.max(0,G.lives))}`,22,26,20,'#fff');
+  const pw=Object.entries(G.pw).filter(([k,v])=>v>0).map(([k,v])=>(k==='triple'?'🔱':k==='speed'?'⚡':'🛡️')+Math.ceil(v)).join(' '); if(pw) text(pw,W-16,26,20,'#1e293b','right',700,false);
+  if(G.banner>0){ g.globalAlpha=Math.min(1,G.banner); text(`WAVE ${G.wave}`,W/2,H/2,64,'#fff','center'); text(`${G.en.length} enemy tanks`,W/2,H/2+50,24,'#fff','center'); g.globalAlpha=1; } }
+AK.init({ id:'tanks', daily:'classic', title:'Tank Clash', icon:'🛡️', W, H, accent:'#22c55e', sub:'Toy tanks, bouncing shells, endless waves!',
+  modes:[{k:'classic',n:'Battle',d:'3 lives · waves get tougher'},{k:'easy',n:'Training',d:'5 lives'}],
+  how:'<b>Drive</b> with WASD or the arrow keys. <b>Aim</b> with the mouse and <b>click</b> (or hold Space) to fire. Your shells bounce off a wall once! On a phone: <b>hold</b> to drive toward your finger, <b>tap</b> to shoot there. Purple tanks are tougher and aim ahead of you. Grab 🔱 triple shot, ⚡ speed and 🛡️ shields.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>{ touch=null; newGame(m); }, onQuit:()=>{ G=null; },
+  onPointer:(type,pt,e)=>{ mouse=pt; if(!G||G.over) return; const isTouch=e&&e.pointerType==='touch';
+    if(type==='down'){ if(isTouch){ touch={x:pt.x,y:pt.y,t0:performance.now(),drive:false}; clearTimeout(touch.h); touch.h=setTimeout(()=>{ if(touch) touch.drive=true; },180); } else fire(G.p,Math.atan2(pt.y-G.p.y,pt.x-G.p.x)); }
+    else if(type==='move'&&touch){ touch.x=pt.x; touch.y=pt.y; }
+    else if(type==='up'&&touch){ if(!touch.drive&&performance.now()-touch.t0<200) fire(G.p,Math.atan2(pt.y-G.p.y,pt.x-G.p.x)); clearTimeout(touch.h); touch=null; } } });
+AK.loop(dt=>{ if(G) update(dt); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__TK={ get G(){ return G; }, fire:(x,y)=>{ mouse={x,y}; G.p.cd=0; fire(G.p,Math.atan2(y-G.p.y,x-G.p.x)); } };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
