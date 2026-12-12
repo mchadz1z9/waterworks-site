@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Micro Mania</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Micro Mania: a rapid-fire string of tiny games, each only a few seconds long. Read the one-word order and do it fast!
+   Every few games the speed goes up. Miss four and it's over. */
+(function(){
+const W=720, H=720;
+const {rr,text,rand,clamp,lerp}=AK;
+let G=null, ptr={x:W/2,y:H/2};
+const R=(a,b)=>Math.floor(rand(a,b+1));
+const inside=(pt,o,r)=>Math.hypot(pt.x-o.x,pt.y-o.y)<r;
+const MG=[
+ {id:'star',say:'TAP THE STAR!',init(m){ m.items=[]; const n=4+Math.min(8,G.level); for(let i=0;i<n;i++) m.items.push({x:rand(80,W-80),y:rand(170,H-80),e:i===0?'⭐':['🌙','☁️','🪐','💫','🌑'][R(0,4)],vx:rand(-60,60)*G.speed,vy:rand(-60,60)*G.speed}); },
+  update(m,dt){ for(const o of m.items){ o.x+=o.vx*dt; o.y+=o.vy*dt; if(o.x<60||o.x>W-60) o.vx*=-1; if(o.y<160||o.y>H-60) o.vy*=-1; } },
+  draw(m,g){ for(const o of m.items) text(o.e,o.x,o.y,56,'#fff','center',700,false); }, down(m,pt){ const hit=m.items.find(o=>inside(pt,o,38)); if(hit) hit.e==='⭐'?m.win=true:m.fail=true; } },
+ {id:'dodge',say:'DODGE!',survive:true,init(m){ m.rocks=[]; m.px=W/2; m.next=0; },
+  update(m,dt){ const K=AK.keys; if(K.has('ArrowLeft')||K.has('KeyA')) m.px-=520*dt; else if(K.has('ArrowRight')||K.has('KeyD')) m.px+=520*dt; else if(G.ptrMoved) m.px=lerp(m.px,ptr.x,Math.min(1,dt*14)); m.px=clamp(m.px,40,W-40);
+   m.next-=dt; if(m.next<=0){ m.next=.22/G.speed; m.rocks.push({x:rand(30,W-30),y:120,v:rand(320,480)*G.speed}); } for(const r of m.rocks){ r.y+=r.v*dt; if(Math.abs(r.x-m.px)<40&&Math.abs(r.y-(H-80))<34) m.fail=true; } },
+  draw(m,g){ for(const r of m.rocks) text('🪨',r.x,r.y,44,'#fff','center',700,false); text('🏃',m.px,H-80,56,'#fff','center',700,false); } },
+ {id:'pop',say:'POP 5!',init(m){ m.b=[]; for(let i=0;i<7;i++) m.b.push({x:rand(70,W-70),y:rand(H*.55,H-60),v:rand(60,130)*G.speed,c:R(0,4)}); m.n=0; },
+  update(m,dt){ for(const b of m.b) b.y-=b.v*dt; if(m.n>=5) m.win=true; },
+  draw(m,g){ const C=['#ef4444','#3b82f6','#22c55e','#f59e0b','#a855f7']; for(const b of m.b){ if(b.pop) continue; g.beginPath(); g.ellipse(b.x,b.y,30,38,0,0,7); g.fillStyle=C[b.c]; g.fill(); g.strokeStyle='rgba(255,255,255,.6)'; g.lineWidth=2; g.beginPath(); g.moveTo(b.x,b.y+38); g.lineTo(b.x+4,b.y+70); g.stroke(); }
+   text(`${m.n}/5`,W/2,H-30,30,'#fff','center'); },
+  down(m,pt){ const b=m.b.find(b=>!b.pop&&Math.hypot((pt.x-b.x)/32,(pt.y-b.y)/40)<1); if(b){ b.pop=true; m.n++; AK.sfx('pop'); } } },
+ {id:'stop',say:'STOP IN THE GREEN!',init(m){ m.a=0; m.dir=1; m.z=rand(.25,.75); m.w=Math.max(.08,.18-G.level*.006); m.stopped=false; },
+  update(m,dt){ if(m.stopped) return; m.a+=m.dir*dt*1.4*G.speed; if(m.a>1){ m.a=1; m.dir=-1; } if(m.a<0){ m.a=0; m.dir=1; } },
+  draw(m,g){ const x0=90, x1=W-90, y=H/2+40; rr(x0,y-24,x1-x0,48,24); g.fillStyle='#334155'; g.fill(); rr(x0+(x1-x0)*(m.z-m.w/2),y-24,(x1-x0)*m.w,48,10); g.fillStyle='#22c55e'; g.fill();
+   const nx=x0+(x1-x0)*m.a; g.fillStyle='#fde047'; g.fillRect(nx-5,y-44,10,88); text('Tap or press Space',W/2,y+90,20,'rgba(255,255,255,.7)','center'); },
+  stop(m){ if(m.stopped) return; m.stopped=true; if(Math.abs(m.a-m.z)<=m.w/2) m.win=true; else m.fail=true; }, down(m){ this.stop(m); }, key(m,c){ if(c==='Space'||c==='Enter') this.stop(m); } },
+ {id:'count',say:'HOW MANY?',init(m){ m.n=R(3,Math.min(12,6+G.level)); m.e=['🐱','🐸','🐧','🦊','🐝'][R(0,4)]; m.pos=[]; for(let i=0;i<m.n;i++){ let p,k=0; do{ p={x:rand(90,W-90),y:rand(190,H-230)}; k++; }while(k<50&&m.pos.some(q=>Math.hypot(q.x-p.x,q.y-p.y)<70)); m.pos.push(p); }
+   const opts=new Set([m.n]); while(opts.size<3) opts.add(clamp(m.n+R(-3,3),1,20)); m.opts=[...opts].sort((a,b)=>a-b); m.show=1.3/G.speed; },
+  update(m,dt){ m.show-=dt; },
+  draw(m,g){ if(m.show>0) for(const p of m.pos) text(m.e,p.x,p.y,50,'#fff','center',700,false); else text('❓',W/2,H/2-60,90,'#fff','center',700,false);
+   m.opts.forEach((v,i)=>{ const x=W/2-200+i*200; rr(x-70,H-150,140,90,20); g.fillStyle='#4f46e5'; g.fill(); text(v,x,H-104,44,'#fff','center'); }); },
+  down(m,pt){ m.opts.forEach((v,i)=>{ const x=W/2-200+i*200; if(pt.x>x-70&&pt.x<x+70&&pt.y>H-150&&pt.y<H-60){ v===m.n?m.win=true:m.fail=true; } }); },
+  key(m,c){ const d=/^Digit([1-3])$/.exec(c); if(d){ const v=m.opts[+d[1]-1]; v===m.n?m.win=true:m.fail=true; } } },
+ {id:'color',say:'TAP THE COLOUR!',init(m){ const C=[['RED','#ef4444'],['BLUE','#3b82f6'],['GREEN','#22c55e'],['YELLOW','#facc15'],['PURPLE','#a855f7'],['ORANGE','#f97316']]; const pick=C.sort(()=>Math.random()-.5).slice(0,4); m.ans=R(0,3); m.word=pick[m.ans][0]; m.ink=pick[(m.ans+R(1,3))%4][1]; m.opts=pick; },
+  draw(m,g){ text(m.word,W/2,H/2-90,90,m.ink,'center'); m.opts.forEach((o,i)=>{ const x=W/2-240+i*160; g.beginPath(); g.arc(x+0,H-150,56,0,7); g.fillStyle=o[1]; g.fill(); g.lineWidth=4; g.strokeStyle='#fff'; g.stroke(); }); text('(the word, not the ink!)',W/2,H/2-10,18,'rgba(255,255,255,.6)','center'); },
+  down(m,pt){ m.opts.forEach((o,i)=>{ const x=W/2-240+i*160; if(Math.hypot(pt.x-x,pt.y-(H-150))<60) i===m.ans?m.win=true:m.fail=true; }); } },
+ {id:'catch',say:'CATCH 3!',init(m){ m.px=W/2; m.f=[]; m.n=0; m.next=0; },
+  update(m,dt){ const K=AK.keys; if(K.has('ArrowLeft')||K.has('KeyA')) m.px-=560*dt; else if(K.has('ArrowRight')||K.has('KeyD')) m.px+=560*dt; else if(G.ptrMoved) m.px=lerp(m.px,ptr.x,Math.min(1,dt*14)); m.px=clamp(m.px,50,W-50);
+   m.next-=dt; if(m.next<=0){ m.next=.55/G.speed; m.f.push({x:rand(60,W-60),y:130,v:rand(260,360)*G.speed,e:['🍎','🍊','🍐','🍌'][R(0,3)]}); }
+   for(const f of m.f){ if(f.got) continue; f.y+=f.v*dt; if(f.y>H-110&&f.y<H-60&&Math.abs(f.x-m.px)<60){ f.got=true; m.n++; AK.sfx('coin'); } } if(m.n>=3) m.win=true; },
+  draw(m,g){ for(const f of m.f) if(!f.got) text(f.e,f.x,f.y,44,'#fff','center',700,false); text('🧺',m.px,H-70,70,'#fff','center',700,false); text(`${m.n}/3`,W/2,H-20,24,'#fff','center'); } },
+ {id:'mash',say:'MASH!',init(m){ m.n=0; m.need=10+Math.min(10,G.level); },
+  update(m){ if(m.n>=m.need) m.win=true; },
+  draw(m,g){ const s=1+m.n/m.need*1.6; g.beginPath(); g.ellipse(W/2,H/2+20,60*s,72*s,0,0,7); g.fillStyle='#f43f5e'; g.fill(); g.fillStyle='rgba(255,255,255,.4)'; g.beginPath(); g.ellipse(W/2-20*s,H/2-10*s,14*s,20*s,-.4,0,7); g.fill(); text('Tap fast (or Space)!',W/2,H-50,22,'rgba(255,255,255,.75)','center'); },
+  down(m){ m.n++; AK.tone(300+m.n*30,.04,'square',.05); }, key(m,c){ if(c==='Space') { m.n++; AK.tone(300+m.n*30,.04,'square',.05); } } },
+ {id:'odd',say:'FIND THE ODD ONE!',init(m){ const P=[['🐶','🐕'],['😀','😃'],['🍏','🍎'],['🌕','🌝'],['🐟','🐠'],['🚗','🚙'],['⚽','🏐'],['🌲','🌳']][R(0,7)]; const n=Math.min(6,3+Math.floor(G.level/4)); m.n=n; m.e=P; m.odd=R(0,n*n-1); },
+  draw(m,g){ const cs=Math.min(90,480/m.n), ox=W/2-m.n*cs/2, oy=H/2-m.n*cs/2+50; for(let i=0;i<m.n*m.n;i++) text(i===m.odd?m.e[1]:m.e[0],ox+(i%m.n+.5)*cs,oy+(Math.floor(i/m.n)+.5)*cs,cs*.7,'#fff','center',700,false); },
+  down(m,pt){ const cs=Math.min(90,480/m.n), ox=W/2-m.n*cs/2, oy=H/2-m.n*cs/2+50, x=Math.floor((pt.x-ox)/cs), y=Math.floor((pt.y-oy)/cs); if(x<0||y<0||x>=m.n||y>=m.n) return; (y*m.n+x)===m.odd?m.win=true:m.fail=true; } },
+ {id:'aim',say:'HIT THE TARGET!',init(m){ m.t=0; m.cx=rand(200,W-200); m.cy=rand(260,H-200); m.r=Math.max(26,46-G.level); },
+  update(m,dt){ m.t+=dt*G.speed; m.x=m.cx+Math.sin(m.t*2.3)*150; m.y=m.cy+Math.cos(m.t*1.7)*90; },
+  draw(m,g){ for(const [r,c] of [[1,'#ef4444'],[.66,'#fff'],[.33,'#ef4444']]){ g.beginPath(); g.arc(m.x,m.y,m.r*r,0,7); g.fillStyle=c; g.fill(); } },
+  down(m,pt){ if(m.x!=null&&inside(pt,m,m.r+6)) m.win=true; else m.fail=true; } }
+];
+function newGame(mode){ G={mode,level:0,lives:4,score:0,speed:1,state:'intro',timer:1,m:null,t:0,bag:[],fx:[],ptrMoved:false,streak:0,best:0,won:0}; }
+function nextMicro(){ G.level++; if(G.level>1&&(G.level-1)%5===0){ G.speed=Math.min(2.2,G.speed+.15); G.state='speed'; G.timer=1.3; AK.sfx('power'); return; }
+  if(!G.bag.length) G.bag=MG.map((_,i)=>i).sort(()=>Math.random()-.5); const def=MG[G.bag.pop()]; G.m={def,win:false,fail:false}; def.init(G.m); G.dur=(def.survive?3.2:4)/G.speed; G.left=G.dur; G.state='play'; G.ptrMoved=false; AK.tone(660,.08,'square',.08); }
+function finish(ok){ G.state=ok?'win':'lose'; G.timer=.9; if(ok){ G.won++; G.streak++; G.best=Math.max(G.best,G.streak); G.score+=100+Math.round(G.left*30)+G.streak*10; AK.sfx('coin'); } else { G.streak=0; G.lives--; AK.sfx('hit'); } }
+function update(dt){ G.t+=dt; if(G.over) return;
+  if(G.state==='play'){ const m=G.m; if(m.def.update) m.def.update(m,dt); G.left-=dt; if(m.win) return finish(true); if(m.fail) return finish(false); if(G.left<=0) finish(!!m.def.survive); return; }
+  G.timer-=dt; if(G.timer>0) return;
+  if(G.state==='lose'&&G.lives<=0){ G.over=true; const sc=G.score; AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:`Made it to game ${G.level}!`,stats:[['Games won',G.won],['Best streak',G.best],['Speed','x'+G.speed.toFixed(2)]]}); return; }
+  nextMicro(); }
+function draw(g){ const hue=(G?G.level*47:0)%360; const bg=g.createLinearGradient(0,0,W,H); bg.addColorStop(0,`hsl(${hue},70%,28%)`); bg.addColorStop(1,`hsl(${(hue+60)%360},70%,18%)`); g.fillStyle=bg; g.fillRect(0,0,W,H);
+  if(!G){ text('⚡',W/2,H/2,100,'#fff','center'); return; }
+  text(`⭐ ${G.score.toLocaleString()}`,24,40,24,'#fde047'); text('❤️'.repeat(Math.max(0,G.lives))+'🖤'.repeat(4-Math.max(0,G.lives)),W-24,40,22,'#fff','right'); text(`#${G.level}`,W/2,40,22,'rgba(255,255,255,.7)','center');
+  if(G.state==='intro'){ text('Get ready!',W/2,H/2,60,'#fff','center'); return; }
+  if(G.state==='speed'){ const s=1+Math.sin(G.t*20)*.05; g.save(); g.translate(W/2,H/2); g.scale(s,s); text('⚡ SPEED UP! ⚡',0,0,64,'#fde047','center'); g.restore(); return; }
+  if(G.m){ g.save(); if(G.state!=='play') g.globalAlpha=.35; G.m.def.draw(G.m,g); g.restore(); }
+  if(G.state==='play'){ const f=G.left/G.dur; rr(24,64,W-48,14,7); g.fillStyle='rgba(0,0,0,.35)'; g.fill(); rr(24,64,(W-48)*f,14,7); g.fillStyle=f<.3?'#ef4444':'#fde047'; g.fill();
+    const pop=Math.max(0,1-(G.dur-G.left)*4); g.save(); g.translate(W/2,124); g.scale(1+pop*.4,1+pop*.4); text(G.m.def.say,0,0,44,'#fff','center'); g.restore(); }
+  if(G.state==='win'){ text('✅ NICE!',W/2,H/2,80,'#4ade80','center'); } if(G.state==='lose'){ text('❌ MISS!',W/2,H/2,80,'#f87171','center'); } }
+AK.init({ id:'micromania', goals:[[1500,'Score 1,500',60],[4000,'Score 4,000',200],[8000,'Score 8,000',600]],
+  title:'Micro Mania', icon:'⚡', W, H, accent:'#facc15', sub:'Tiny games. Tiny time. Go go go!',
+  modes:[{k:'play',n:'Play',d:'4 lives · gets faster every 5 games'}],
+  how:'You get a quick string of <b>tiny games</b>, each just a few seconds long. Read the order at the top (like <b>TAP THE STAR!</b> or <b>DODGE!</b>) and do it before the yellow bar runs out. Mouse or finger for almost everything; <b>Space</b> works for STOP and MASH, and arrows work for DODGE and CATCH. Every 5 games it speeds up. Miss 4 and it\'s over!',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>{ newGame(m); }, onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G||G.state!=='play') return; const d=G.m.def; if(d.key) d.key.call(d,G.m,c); },
+  onPointer:(type,pt)=>{ if(!G) return; ptr.x=pt.x; ptr.y=pt.y; if(type==='move'||type==='down') G.ptrMoved=true; if(type==='down'&&G.state==='play'){ const d=G.m.def; if(d.down) d.down.call(d,G.m,pt); } } });
+AK.loop(dt=>{ if(G) update(Math.min(dt,1/30)); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__MM2={ get G(){ return G; }, MG };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
