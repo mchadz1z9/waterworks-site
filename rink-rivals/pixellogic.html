@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Pixel Logic</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Pixel Logic: the numbers beside each row and above each column tell you the runs of filled squares in that line.
+   Every puzzle is checked by a line-by-line solver, so it can always be finished by logic alone (no guessing). */
+(function(){
+const W=640, H=820;
+const {rr,text,clamp,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const PAL=['#f43f5e','#f97316','#eab308','#22c55e','#06b6d4','#6366f1','#a855f7','#ec4899'];
+let G=null;
+function clues(line){ const c=[]; let n=0; for(const v of line){ if(v) n++; else if(n){ c.push(n); n=0; } } if(n) c.push(n); return c.length?c:[0]; }
+/* all ways to lay the runs of clue c into a line of length L that agree with what is already known (cur: -1 unknown, 0 empty, 1 filled) */
+function solveLine(c, cur){ const L=cur.length; if(c.length===1&&c[0]===0){ if(cur.some(v=>v===1)) return null; return cur.map(()=>0); }
+  const can1=new Array(L).fill(false), can0=new Array(L).fill(false); let any=false; const pl=new Array(L);
+  const minLen=(i)=>{ let s=0; for(let k=i;k<c.length;k++) s+=c[k]+(k>i?1:0); return s; };
+  function rec(i,pos){ if(i===c.length){ for(let k=pos;k<L;k++) if(cur[k]===1) return; for(let k=pos;k<L;k++) pl[k]=0; any=true; for(let k=0;k<L;k++){ if(pl[k]) can1[k]=true; else can0[k]=true; } return; }
+    const need=minLen(i); for(let s=pos;s+need<=L;s++){ let ok=true; for(let k=pos;k<s;k++) if(cur[k]===1){ ok=false; break; } if(!ok) break;
+      for(let k=s;k<s+c[i];k++) if(cur[k]===0){ ok=false; break; } if(!ok) continue; const e=s+c[i]; if(e<L&&cur[e]===1) continue;
+      for(let k=pos;k<s;k++) pl[k]=0; for(let k=s;k<e;k++) pl[k]=1; if(e<L) pl[e]=0; rec(i+1,Math.min(L,e+1)); } }
+  rec(0,0); if(!any) return null; return cur.map((v,k)=>can1[k]&&!can0[k]?1:can0[k]&&!can1[k]?0:-1); }
+function logicSolvable(n,rc,cc){ const g=[]; for(let r=0;r<n;r++) g.push(new Array(n).fill(-1)); let changed=true, guard=0;
+  while(changed&&guard++<200){ changed=false;
+    for(let r=0;r<n;r++){ const res=solveLine(rc[r],g[r]); if(!res) return false; for(let c=0;c<n;c++) if(res[c]!==-1&&g[r][c]===-1){ g[r][c]=res[c]; changed=true; } }
+    for(let c=0;c<n;c++){ const col=g.map(row=>row[c]); const res=solveLine(cc[c],col); if(!res) return false; for(let r=0;r<n;r++) if(res[r]!==-1&&g[r][c]===-1){ g[r][c]=res[r]; changed=true; } } }
+  return g.every(row=>row.every(v=>v!==-1)); }
+function makePuzzle(n){ for(let tries=0;tries<400;tries++){ const sol=[]; const dens=rand(.5,.64);
+    // blobby pictures look nicer than pure noise: seed a few blobs, then sprinkle
+    for(let r=0;r<n;r++){ sol.push([]); for(let c=0;c<n;c++) sol[r].push(0); }
+    const blobs=2+Math.floor(n/4); for(let b=0;b<blobs;b++){ const cx=rand(0,n), cy=rand(0,n), R=rand(n*.18,n*.38); for(let r=0;r<n;r++) for(let c=0;c<n;c++) if(Math.hypot(c+.5-cx,r+.5-cy)<R) sol[r][c]=1; }
+    for(let r=0;r<n;r++) for(let c=0;c<n;c++) if(Math.random()<.12) sol[r][c]^=1;
+    let fill=0; sol.forEach(row=>row.forEach(v=>fill+=v)); if(fill<n*n*.35||fill>n*n*dens+n) continue;
+    const rc=sol.map(clues), cc=[]; for(let c=0;c<n;c++) cc.push(clues(sol.map(row=>row[c])));
+    if(logicSolvable(n,rc,cc)) return {sol,rc,cc}; }
+  return null; }
+const SIZES={easy:[5,5,5,6,6,7],classic:[5,7,8,10,10,10,12],big:[10,12,15]};
+function newGame(mode){ G={mode,score:0,lvl:0,over:false,t:0,fx:[],solved:0,mistakes:0,lives:3}; next(); }
+function next(){ const seq=SIZES[G.mode]||SIZES.classic; const n=seq[Math.min(G.lvl,seq.length-1)]; G.lvl++;
+  let p=null; while(!p) p=makePuzzle(n);
+  Object.assign(G,{n,sol:p.sol,rc:p.rc,cc:p.cc,cur:p.sol.map(row=>row.map(()=>0)),pt:0,done:false,doneT:0,tool:G.tool||'fill',col:PAL[(G.lvl-1)%PAL.length],hist:[]});
+  layout(); }
+function layout(){ const n=G.n; const maxR=Math.max(...G.rc.map(c=>c.length)), maxC=Math.max(...G.cc.map(c=>c.length));
+  let cs=Math.floor(Math.min((W-24)/(n+maxR*.62),(H-230)/(n+maxC*.72))); cs=clamp(cs,22,80);
+  const cw=Math.ceil(maxR*cs*.62), ch=Math.ceil(maxC*cs*.72);
+  G.cs=cs; G.gx=Math.round((W-(cw+n*cs))/2+cw); G.gy=Math.round(90+ch+(H-230-(ch+n*cs))/2); G.cw=cw; G.ch=ch; }
+function lineDone(cells,clue){ const c=clues(cells.map(v=>v===1?1:0)); return c.join(',')===clue.join(','); }
+function setCell(r,c,v){ if(G.done||G.over) return; const cur=G.cur[r][c]; if(cur===v) return;
+  if(v===1&&cur!==1){ if(!G.sol[r][c]){ // wrong square
+      G.cur[r][c]=2; G.mistakes++; G.lives--; AK.sfx('hit'); G.shake=.25; G.fx.push({t:0,x:G.gx+c*G.cs+G.cs/2,y:G.gy+r*G.cs+G.cs/2,txt:'✖',col:'#f87171'}); if(G.lives<=0){ G.lives=0; end(); } return; }
+    G.cur[r][c]=1; AK.tone(520+Math.random()*80,.03,'triangle',.04); }
+  else if(v===2&&cur===0){ G.cur[r][c]=2; } else if(v===0&&cur===2&&G.sol[r][c]===0){ G.cur[r][c]=0; } else return;
+  check(); }
+function check(){ const n=G.n; let all=true; for(let r=0;r<n;r++) for(let c=0;c<n;c++) if(G.sol[r][c]&&G.cur[r][c]!==1) all=false;
+  for(let r=0;r<n;r++) if(lineDone(G.cur[r],G.rc[r])) for(let c=0;c<n;c++) if(G.cur[r][c]===0) G.cur[r][c]=2;
+  for(let c=0;c<n;c++){ const col=G.cur.map(row=>row[c]); if(lineDone(col,G.cc[c])) for(let r=0;r<n;r++) if(G.cur[r][c]===0) G.cur[r][c]=2; }
+  if(all){ G.done=true; G.doneT=0; G.solved++; const base=n*n*10, bonus=Math.max(0,Math.round(n*n*12-G.pt*4)); const gain=base+bonus+(G.lives===3?n*20:0); G.score+=gain; G.gain=gain; AK.sfx('win');
+    for(let i=0;i<40;i++){ const a=rand(0,6.28),s=rand(80,300); G.fx.push({p:1,t:0,x:G.gx+n*G.cs/2,y:G.gy+n*G.cs/2,vx:Math.cos(a)*s,vy:Math.sin(a)*s,col:PAL[i%8]}); }
+    if(G.mode==='easy'&&G.solved>=6) setTimeout(()=>end(true),1400); } }
+function end(win){ if(G.over) return; G.over=true; if(!win) AK.sfx('lose'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',win:!!win,title:win?'All pictures done!':'Out of hearts!',stats:[['Pictures',G.solved],['Mistakes',G.mistakes]]}),win?200:700); }
+function update(dt){ if(!G) return; G.t+=dt; if(!G.done&&!G.over) G.pt+=dt; G.shake=Math.max(0,(G.shake||0)-dt);
+  if(G.done&&!G.over){ G.doneT+=dt; if(G.doneT>1.8&&!(G.mode==='easy'&&G.solved>=6)){ G.lives=Math.min(3,G.lives+1); next(); } }
+  for(const f of G.fx){ f.t+=dt; if(f.p){ f.x+=f.vx*dt; f.y+=f.vy*dt; f.vy+=400*dt; } } G.fx=G.fx.filter(f=>f.t<(f.p?1.2:.7)); }
+function btns(){ return [{k:'fill',x:W/2-160,y:H-92,w:150,h:68},{k:'x',x:W/2+10,y:H-92,w:150,h:68}]; }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#1e1b4b'); bg.addColorStop(1,'#0b1020'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  T('⭐ '+G.score.toLocaleString(),20,36,24,'#fde047','left',700); T('#'+G.lvl+' · '+G.n+'×'+G.n,W/2,36,22,'#c7d2fe','center',700);
+  T('❤️'.repeat(G.lives)+'🤍'.repeat(3-G.lives),W-20,36,22,'#fff','right',700); const m=Math.floor(G.pt/60), s=Math.floor(G.pt%60); T('⏱ '+m+':'+String(s).padStart(2,'0'),W/2,66,16,'#94a3b8','center',600);
+  g.save(); if(G.shake) g.translate(rand(-5,5)*G.shake*3,0);
+  const {n,cs,gx,gy}=G;
+  // clues
+  for(let r=0;r<n;r++){ const c=G.rc[r], ok=lineDone(G.cur[r],c); if(r%2===0){ g.fillStyle='rgba(255,255,255,.04)'; g.fillRect(gx-G.cw,gy+r*cs,G.cw,cs); }
+    c.forEach((v,i)=>T(String(v),gx-8-(c.length-1-i)*cs*.62,gy+r*cs+cs/2,Math.min(26,cs*.52),ok?'#475569':'#e2e8f0','right',700)); }
+  for(let col=0;col<n;col++){ const c=G.cc[col], ok=lineDone(G.cur.map(row=>row[col]),c); if(col%2===0){ g.fillStyle='rgba(255,255,255,.04)'; g.fillRect(gx+col*cs,gy-G.ch,cs,G.ch); }
+    c.forEach((v,i)=>T(String(v),gx+col*cs+cs/2,gy-10-(c.length-1-i)*cs*.72,Math.min(26,cs*.52),ok?'#475569':'#e2e8f0','center',700)); }
+  // cells
+  g.fillStyle='#f8fafc'; g.fillRect(gx,gy,n*cs,n*cs);
+  for(let r=0;r<n;r++) for(let c=0;c<n;c++){ const v=G.cur[r][c], x=gx+c*cs, y=gy+r*cs;
+    if(G.hov&&(G.hov.r===r||G.hov.c===c)&&!G.done){ g.fillStyle='rgba(99,102,241,.12)'; g.fillRect(x,y,cs,cs); }
+    if(v===1){ g.fillStyle=G.col; g.fillRect(x+1,y+1,cs-2,cs-2); g.fillStyle='rgba(255,255,255,.18)'; g.fillRect(x+1,y+1,cs-2,(cs-2)*.3); }
+    else if(v===2&&!G.done){ g.strokeStyle='#94a3b8'; g.lineWidth=2; const p=cs*.3; g.beginPath(); g.moveTo(x+p,y+p); g.lineTo(x+cs-p,y+cs-p); g.moveTo(x+cs-p,y+p); g.lineTo(x+p,y+cs-p); g.stroke(); } }
+  for(let i=0;i<=n;i++){ const bold=i%5===0||i===n; g.strokeStyle=bold?'#334155':'#cbd5e1'; g.lineWidth=bold?2.5:1; g.beginPath(); g.moveTo(gx+i*cs,gy); g.lineTo(gx+i*cs,gy+n*cs); g.moveTo(gx,gy+i*cs); g.lineTo(gx+n*cs,gy+i*cs); g.stroke(); }
+  g.restore();
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/(f.p?1.2:.7)); if(f.p){ g.fillStyle=f.col; g.fillRect(f.x-4,f.y-4,8,8); } else T(f.txt,f.x,f.y-f.t*30,30,f.col,'center',700); g.globalAlpha=1; }
+  if(G.done){ g.fillStyle='rgba(15,23,42,.8)'; rr(W/2-170,gy+n*cs/2-50,340,100,20); g.fill(); T('Picture done!',W/2,gy+n*cs/2-16,30,'#86efac','center',700); T('+'+G.gain.toLocaleString()+' pts',W/2,gy+n*cs/2+22,22,'#fde047','center',700); }
+  for(const b of btns()){ const on=G.tool===b.k; g.fillStyle=on?(b.k==='fill'?G.col:'#475569'):'#1e293b'; rr(b.x,b.y,b.w,b.h,16); g.fill(); if(on){ g.strokeStyle='#fff'; g.lineWidth=3; g.stroke(); }
+    T(b.k==='fill'?'■ Fill':'✖ Mark',b.x+b.w/2,b.y+b.h/2,24,'#fff','center',700); }
+}
+function cellAt(pt){ const c=Math.floor((pt.x-G.gx)/G.cs), r=Math.floor((pt.y-G.gy)/G.cs); return r>=0&&c>=0&&r<G.n&&c<G.n?{r,c}:null; }
+function paint(cell){ if(!G.drag) return; const {r,c}=cell; if(G.drag.lock==null&&G.drag.start&&(r!==G.drag.start.r||c!==G.drag.start.c)) G.drag.lock=r===G.drag.start.r?'r':c===G.drag.start.c?'c':null;
+  if(G.drag.lock==='r'&&r!==G.drag.start.r) return; if(G.drag.lock==='c'&&c!==G.drag.start.c) return; setCell(r,c,G.drag.v); }
+AK.init({ id:'pixellogic', daily:'classic', goals:[[3000,'Score 3,000',50],[10000,'Score 10,000',200],[25000,'Score 25,000',600]],
+  title:'Pixel Logic', icon:'🖼️', W, H, accent:'#6366f1', sub:'Use the number clues to reveal the hidden picture.',
+  modes:[{k:'classic',n:'Classic',d:'Grids grow from 5×5 to 12×12'},{k:'easy',n:'Easy',d:'6 small pictures'},{k:'big',n:'Big',d:'10×10 up to 15×15'}],
+  how:'The numbers next to each <b>row</b> and above each <b>column</b> are the runs of filled squares in that line, in order. "3 1" means a run of 3, a gap, then 1. <b>Tap or drag</b> to fill squares; switch to <b>✖ Mark</b> to cross out squares you know are empty. Filling a wrong square costs a ❤️. Finishing a picture gives a heart back. Every puzzle can be solved by logic, no guessing! Keys: <b>X</b> toggles Fill/Mark.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; if(c==='KeyX') G.tool=G.tool==='fill'?'x':'fill'; },
+  onPointer:(type,pt,e)=>{ if(!G||G.over) return;
+    if(type==='down'){ for(const b of btns()) if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h){ G.tool=b.k; AK.sfx('click'); return; }
+      const cell=cellAt(pt); if(!cell||G.done) return; const cur=G.cur[cell.r][cell.c]; const right=e&&e.button===2;
+      const tool=right?(G.tool==='fill'?'x':'fill'):G.tool; let v=tool==='fill'?1:(cur===2?0:2); if(tool==='fill'&&cur===1) return; if(tool==='fill'&&cur===2){ G.drag=null; return; }
+      G.drag={v,start:cell,lock:null}; setCell(cell.r,cell.c,v); }
+    else if(type==='move'){ const cell=cellAt(pt); G.hov=cell; if(cell&&G.drag) paint(cell); }
+    else if(type==='up') G.drag=null; } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+addEventListener('contextmenu',e=>{ if(e.target&&e.target.id==='akCv') e.preventDefault(); });
+if(/[?&]test\b/.test(location.search)) window.__PL={ get G(){ return G; }, setCell, makePuzzle, logicSolvable, solveLine };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
