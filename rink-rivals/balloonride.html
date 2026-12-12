@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Balloon Ride</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Balloon Ride: a hot-air balloon can only go up or down. To steer, climb or sink into a wind layer blowing the way you want, then land softly on the target. */
+(function(){
+const W=640, H=860, GY=790, TOPY=150, WW=2600, LAYERS=5;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const MODES={classic:{lv:6,wind:1,fuel:100,pad:180,storm:false},easy:{lv:5,wind:.75,fuel:140,pad:230,storm:false},storm:{lv:8,wind:1.2,fuel:100,pad:150,storm:true}};
+let G=null;
+const LH=(GY-100-80-TOPY)/(LAYERS-.5); // the lowest layer sits just above the treetops and runs down to the ground
+function newGame(mode){ G={mode,M:MODES[mode],level:0,score:0,lives:3,over:false,t:0,fx:[],cam:0,landed:0,perfect:0}; nextLevel(); }
+function nextLevel(){ G.level++; const M=G.M; const dir=G.level%2?1:-1; const sx=dir>0?220:WW-220; const tx=dir>0?1100+Math.random()*800:WW-1100-Math.random()*800;
+  // wind layers: make sure both directions exist
+  let wind; for(;;){ wind=[...Array(LAYERS)].map(()=>(Math.random()*2-1)*90*M.wind*(1+G.level*.05)); if(wind.slice(0,4).some(w=>w*dir>55*M.wind)&&wind.slice(0,4).some(w=>w*dir<-30)) break; }
+  wind[LAYERS-1]=(Math.random()<.5?-1:1)*(8+Math.random()*14); // gentle breeze near the ground
+  const trees=[]; for(let x=60;x<WW-60;x+=40+Math.random()*90){ if(Math.abs(x-sx)<160||Math.abs(x-tx)<M.pad/2+70) continue; if(Math.random()<.45) trees.push({x,h:34+Math.random()*44}); }
+  G.L={dir,sx,tx,wind,base:wind.slice(),trees,pad:M.pad}; G.fuel=M.fuel; G.b={x:sx,y:GY,vx:0,vy:0,heat:.35,on:false,vent:false,ground:true}; G.lt=0; G.state='fly'; G.cam=sx-W/2; G.tries=0; G.flyT=0; }
+function layerAt(y){ return AK.clamp(Math.floor((y-80-TOPY)/LH),0,LAYERS-1); }
+function windAt(y){ const L=G.L; const f=AK.clamp((y-80-TOPY)/LH-.5,0,LAYERS-1); const i=Math.min(LAYERS-2,Math.floor(f)); const u=f-i; const e=u*u*(3-2*u); return L.wind[i]*(1-e)+L.wind[i+1]*e; }
+function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<f.life); if(G.over) return; const B=G.b, L=G.L, M=G.M;
+  if(G.state==='done'||G.state==='crash'){ G.lt+=dt; if(G.state==='crash'&&G.lt>1.6){ if(G.lives<=0){ finish(); return; } respawn(); } return; }
+  const k=AK.keys; const burn=(k.has('Space')||k.has('ArrowUp')||k.has('KeyW')||G.ptrBurn)&&G.fuel>0; const vent=k.has('ArrowDown')||k.has('KeyS')||G.ptrVent; B.on=burn; B.vent=vent;
+  if(burn){ B.heat=Math.min(1,B.heat+dt*.9); G.fuel=Math.max(0,G.fuel-dt*3.5); if(Math.random()<dt*12) AK.noise(.06,.012,900); }
+  B.heat=Math.max(0,B.heat-dt*(vent?.6:.2));
+  if(M.storm){ for(let i=0;i<LAYERS-1;i++) L.wind[i]=L.base[i]+Math.sin(G.t*.4+i*1.7)*30; }
+  if(B.ground){ B.vx*=Math.exp(-dt*6); if(B.heat>.52){ B.ground=false; B.vy=-20; G.flyT=0; } else { B.y=GY; B.vy=0; } }
+  if(!B.ground){ G.flyT+=dt; const ay=-(B.heat-.5)*240-B.vy*.85; B.vy+=ay*dt; B.vx+=(windAt(B.y)-B.vx)*Math.min(1,dt*1.1); B.x+=B.vx*dt; B.y+=B.vy*dt;
+    if(B.y<TOPY+90){ B.y=TOPY+90; if(B.vy<0) B.vy=0; }
+    if(B.x<40){ B.x=40; B.vx=Math.max(0,B.vx); } if(B.x>WW-40){ B.x=WW-40; B.vx=Math.min(0,B.vx); }
+    for(const t of L.trees){ if(Math.abs(B.x-t.x)<24&&B.y>GY-t.h+6){ crash('Caught in a tree!'); return; } }
+    if(B.y>=GY&&G.flyT>.6){ B.y=GY; const hard=B.vy>150; if(hard){ crash('Too fast! Bumpy landing'); return; } land(); } }
+  G.cam+=((B.x-W/2)-G.cam)*Math.min(1,dt*2.5); G.cam=AK.clamp(G.cam,0,WW-W); }
+function land(){ const B=G.b, L=G.L; B.ground=true; B.vy=0; B.heat=Math.min(B.heat,.4); AK.noise(.12,.04,400);
+  const off=Math.abs(B.x-L.tx); if(off<=L.pad/2){ const acc=Math.round(150*(1-off/(L.pad/2))); const fuelB=Math.round(G.fuel*2); const pts=200+acc+fuelB; G.score+=pts; G.landed++; if(off<L.pad*.12) G.perfect++;
+    G.state='done'; G.lt=0; G.lastPts=pts; G.lastAcc=acc; AK.sfx('win'); G.fx.push({x:B.x,y:GY-150,t:0,life:1.8,txt:'+'+pts}); }
+  else { G.tries++; G.fx.push({x:B.x,y:GY-140,t:0,life:1.6,txt:G.fuel>0?'Missed the target, take off again!':'Out of fuel!'}); AK.tone(220,.2,'triangle',.04,160);
+    if(G.fuel<=0){ G.lives--; G.state='crash'; G.lt=0; G.crashMsg='Out of fuel'; } } }
+function crash(msg){ G.lives--; G.state='crash'; G.lt=0; G.crashMsg=msg; AK.sfx('lose'); AK.noise(.3,.07,700); }
+function respawn(){ const L=G.L; G.b={x:L.sx,y:GY,vx:0,vy:0,heat:.35,on:false,vent:false,ground:true}; G.fuel=Math.max(G.fuel,G.M.fuel*.6); G.state='fly'; }
+function finish(){ if(G.over) return; G.over=true; const sc=G.score; AK.over({score:sc,txt:G.landed+' of '+G.M.lv+' landings',title:G.landed===G.M.lv?'Ace balloonist!':'Grounded!',win:G.landed===G.M.lv,stats:[['Landings',G.landed+'/'+G.M.lv],['Bullseyes',G.perfect]]}); }
+function advance(){ if(G.level>=G.M.lv) finish(); else nextLevel(); }
+function drawBalloon(g,x,y,on){ const ey=y-92; g.strokeStyle='#78350f'; g.lineWidth=2; g.beginPath(); g.moveTo(x-12,y-18); g.lineTo(x-24,ey+30); g.moveTo(x+12,y-18); g.lineTo(x+24,ey+30); g.stroke();
+  rr(x-14,y-20,28,20,4); g.fillStyle='#a16207'; g.fill(); g.fillStyle='#854d0e'; g.fillRect(x-14,y-14,28,3);
+  if(on){ g.fillStyle=`rgba(251,146,60,${.7+.3*Math.random()})`; g.beginPath(); g.moveTo(x-6,y-22); g.quadraticCurveTo(x,y-46-Math.random()*10,x+6,y-22); g.fill(); }
+  const cols=['#ef4444','#facc15','#3b82f6','#facc15','#ef4444']; for(let k=0;k<5;k++){ g.fillStyle=cols[k]; g.beginPath(); g.ellipse(x,ey,48-k*0,56,0,0,7); g.save(); g.clip(); g.fillRect(x-48+k*19.2,ey-60,19.2,120); g.restore(); }
+  g.fillStyle='rgba(255,255,255,.25)'; g.beginPath(); g.ellipse(x-16,ey-20,10,20,-.3,0,7); g.fill(); g.strokeStyle='rgba(0,0,0,.2)'; g.lineWidth=2; g.beginPath(); g.ellipse(x,ey,48,56,0,0,7); g.stroke(); }
+function draw(g){ const sky=g.createLinearGradient(0,0,0,GY); sky.addColorStop(0,'#38bdf8'); sky.addColorStop(1,'#e0f2fe'); g.fillStyle=sky; g.fillRect(0,0,W,H); if(!G) return; const L=G.L, B=G.b, cam=G.cam;
+  // wind layer bands + streaks
+  for(let i=0;i<LAYERS;i++){ const y0=TOPY+i*LH; const w=L.wind[i]; const bh=i===LAYERS-1?GY-y0:LH; g.fillStyle=i%2?'rgba(255,255,255,.07)':'rgba(255,255,255,.0)'; g.fillRect(0,y0,W,bh);
+    g.strokeStyle='rgba(255,255,255,.55)'; g.lineWidth=2; for(let k=0;k<7;k++){ const sp=w; const x=((k*137+G.t*sp-cam*1)%(W+120)+W+120)%(W+120)-60, y=y0+18+((k*53)%(LH-30)); const len=Math.min(60,Math.abs(sp)*.5+8); g.beginPath(); g.moveTo(x,y); g.lineTo(x-Math.sign(sp||1)*len,y); g.stroke(); }
+    // gauge on the left
+    rr(6,y0+LH/2-18,64,36,10); g.fillStyle='rgba(15,23,42,.45)'; g.fill(); const a=Math.round(Math.abs(w)/10); T((w>=0?'→':'←')+' '+a,38,y0+LH/2+7,18,Math.abs(w)<20?'#cbd5e1':w>0?'#bbf7d0':'#fecaca','center',700); }
+  // hills + ground
+  g.fillStyle='#86efac'; g.beginPath(); g.moveTo(0,GY); for(let x=0;x<=W;x+=16) g.lineTo(x,GY-60-30*Math.sin((x+cam*.4)*.006)); g.lineTo(W,GY); g.fill();
+  g.fillStyle='#4ade80'; g.fillRect(0,GY,W,H-GY); g.fillStyle='#16a34a'; g.fillRect(0,GY,W,6);
+  // launch pad + target
+  const sx=L.sx-cam; rr(sx-40,GY-6,80,12,4); g.fillStyle='#64748b'; g.fill();
+  const tx=L.tx-cam; g.fillStyle='#fef9c3'; g.fillRect(tx-L.pad/2,GY-4,L.pad,14); for(const [w,c] of [[L.pad,'#ef4444'],[L.pad*.6,'#fff'],[L.pad*.24,'#ef4444']]){ g.fillStyle=c; g.beginPath(); g.ellipse(tx,GY+4,w/2,10,0,0,7); g.fill(); }
+  g.strokeStyle='#7f1d1d'; g.lineWidth=3; g.beginPath(); g.moveTo(tx+L.pad/2+10,GY); g.lineTo(tx+L.pad/2+10,GY-60); g.stroke(); g.fillStyle='#ef4444'; g.beginPath(); g.moveTo(tx+L.pad/2+10,GY-60); g.lineTo(tx+L.pad/2+40,GY-50); g.lineTo(tx+L.pad/2+10,GY-40); g.fill();
+  for(const t of L.trees){ const x=t.x-cam; if(x<-40||x>W+40) continue; g.fillStyle='#78350f'; g.fillRect(x-4,GY-t.h*.4,8,t.h*.4); g.fillStyle='#15803d'; g.beginPath(); g.moveTo(x,GY-t.h); g.lineTo(x+22,GY-t.h*.3); g.lineTo(x-22,GY-t.h*.3); g.fill(); }
+  // balloon
+  if(G.state==='crash'&&G.lt<1.6){ g.globalAlpha=Math.max(0,1-G.lt/1.4); } drawBalloon(g,B.x-cam,B.y,B.on); g.globalAlpha=1;
+  // target arrow when off screen
+  if(tx<20||tx>W-20){ const ax=tx<20?90:W-30; T(tx<20?'◀ target':'target ▶',ax,GY-100,18,'#7f1d1d','center',700); }
+  for(const f of G.fx){ g.globalAlpha=1-f.t/f.life; T(f.txt,f.x-cam,f.y-f.t*30,22,'#1e3a8a','center',700); g.globalAlpha=1; }
+  // HUD
+  g.fillStyle='rgba(15,23,42,.55)'; g.fillRect(0,0,W,TOPY-14);
+  T('Flight '+G.level+'/'+G.M.lv,20,44,24,'#fff','left',700); T(G.score.toLocaleString(),W-20,44,26,'#fde047','right',700); T('❤️'.repeat(Math.max(0,G.lives)),W/2,44,20,'#fff','center',700);
+  T('Fuel',20,82,15,'#cbd5e1','left',700); rr(64,70,170,16,8); g.fillStyle='rgba(255,255,255,.2)'; g.fill(); rr(64,70,170*G.fuel/G.M.fuel,16,8); g.fillStyle=G.fuel<20?'#ef4444':'#f97316'; g.fill();
+  T('Heat',260,82,15,'#cbd5e1','left',700); rr(304,70,120,16,8); g.fillStyle='rgba(255,255,255,.2)'; g.fill(); rr(304,70,120*B.heat,16,8); g.fillStyle=B.heat>.5?'#fb7185':'#93c5fd'; g.fill(); g.fillStyle='#fff'; g.fillRect(304+60,66,2,24);
+  // mini map
+  rr(20,100,W-40,22,8); g.fillStyle='rgba(255,255,255,.15)'; g.fill(); const mx=v=>20+(W-40)*v/WW; g.fillStyle='#ef4444'; g.fillRect(mx(L.tx-L.pad/2),104,Math.max(4,(W-40)*L.pad/WW),14); g.fillStyle='#facc15'; g.beginPath(); g.arc(mx(B.x),111,7,0,7); g.fill();
+  const vs=Math.round(-B.vy); T((B.ground?'On the ground':'Climb '+(vs>0?'+':'')+vs),W-20,82,15,B.vy>130&&!B.ground?'#fca5a5':'#cbd5e1','right',700);
+  // buttons
+  rr(W-150,GY+12,130,52,14); g.fillStyle=B.vent?'#1d4ed8':'rgba(30,64,175,.75)'; g.fill(); T('Vent ▼',W-85,GY+46,20,'#fff','center',700);
+  if(G.level===1&&G.t<7&&G.state==='fly') T('Hold to heat & rise · let go to sink · ride the winds',W/2,TOPY+30,17,'#0c4a6e','center',700);
+  if(G.state==='done'){ rr(W/2-210,300,420,170,22); g.fillStyle='rgba(15,23,42,.88)'; g.fill(); T('Nice landing!',W/2,350,32,'#86efac','center',700); T('+'+G.lastPts+' (aim +'+G.lastAcc+', fuel +'+Math.round(G.fuel*2)+')',W/2,392,18,'#e2e8f0','center',600); if(G.lt>.7) T(G.level<G.M.lv?'Tap for the next flight':'Tap to finish',W/2,438,18,'#94a3b8','center',600); }
+  if(G.state==='crash'){ rr(W/2-200,320,400,100,20); g.fillStyle='rgba(127,29,29,.85)'; g.fill(); T(G.crashMsg,W/2,380,26,'#fff','center',700); } }
+AK.init({ id:'balloonride', title:'Balloon Ride', icon:'🎈', W, H, accent:'#ef4444', sub:'Ride the winds, land on the target',
+  modes:[{k:'classic',n:'Classic',d:'6 flights'},{k:'easy',n:'Breezy',d:'5 flights, gentle winds, big targets'},{k:'storm',n:'Stormy',d:'8 flights, shifting winds'}],
+  goals:[[1200,'Score 1,200',50],[2200,'Score 2,200',200],[3200,'Score 3,200',600]],
+  how:'A hot-air balloon can only go <b>up</b> and <b>down</b>. <b>Hold</b> anywhere (or <b>Space</b>/<b>Up</b>) to fire the burner and rise; let go and it cools and sinks. Tap <b>Vent</b> (or <b>Down</b>) to sink faster. Each height has its own <b>wind</b> (see the arrows on the left): climb or drop into the layer blowing the way you want to go. Land <b>softly</b> on the red-and-white <b>target</b>. Avoid trees, watch your fuel, and land near the middle for more points!',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(down&&G&&G.state==='done'&&G.lt>.7&&(c==='Space'||c==='Enter')) advance(); },
+  onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='up'){ G.ptrBurn=false; G.ptrVent=false; return; }
+    if(type==='down'){ if(G.state==='done'){ if(G.lt>.7) advance(); return; } if(pt.x>W-160&&pt.y>GY) G.ptrVent=true; else G.ptrBurn=true; } } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__BR={ get G(){ return G; }, update, advance, windAt, layerAt };
+})();
+</script>
+</body>
+</html>
