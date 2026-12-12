@@ -11,7 +11,7 @@
 <script>
 /* Sum Cross: a crossword made of numbers. Each white run must add up to its clue, using 1 to 9 with no repeats in a run. Every puzzle is generated fresh and has exactly one answer. */
 (function(){
-const W=640, H=860, BX=20, BY=96, BW=600;
+const W=640, H=860, BX=50, BY=90, BW=540;
 const {rr,text}=AK;
 const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
 const SIZES={easy:5,classic:6,hard:8};
@@ -19,13 +19,14 @@ let G=null;
 const rnd=n=>Math.floor(Math.random()*n);
 function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=rnd(i+1); [a[i],a[j]]=[a[j],a[i]]; } return a; }
 // ---------- generation ----------
-function makePattern(N){ const dens=N<=5?.12:N<=6?.18:.22;
+function makePattern(N){ const dens=N<=5?.1:N<=6?.14:.2, need=N<=5?.7:N<=6?.72:.64, maxRun=N<=6?9:5;
   for(let tries=0;tries<400;tries++){ const g=[]; for(let r=0;r<N;r++){ g.push([]); for(let c=0;c<N;c++) g[r].push(r===0||c===0?0:1); }
     for(let r=1;r<N;r++) for(let c=1;c<N;c++) if(Math.random()<dens){ g[r][c]=0; g[N-r]&&(N-r>=1)&&(g[N-r][N-c]!==undefined)&&(N-c>=1)&&(g[N-r][N-c]=0); }
     // no run of length 1: blacken lonely cells until stable
     let ch=true; while(ch){ ch=false; for(let r=1;r<N;r++) for(let c=1;c<N;c++) if(g[r][c]){ const h=(g[r][c-1]?1:0)+(c+1<N&&g[r][c+1]?1:0), v=(g[r-1][c]?1:0)+(r+1<N&&g[r+1][c]?1:0); if(!h||!v){ g[r][c]=0; ch=true; } } }
     let whites=0, start=null; for(let r=1;r<N;r++) for(let c=1;c<N;c++) if(g[r][c]){ whites++; start=start||[r,c]; }
-    if(whites<(N-1)*(N-1)*(N<=5?.7:.6)) continue;
+    if(whites<(N-1)*(N-1)*need) continue;
+    let long=false; for(let r=1;r<N;r++){ let h=0,v=0; for(let c=1;c<N;c++){ h=g[r][c]?h+1:0; v=g[c][r]?v+1:0; if(h>maxRun||v>maxRun) long=true; } } if(long) continue;
     const seen=new Set([start.join()]), q=[start]; while(q.length){ const [r,c]=q.pop(); for(const [dr,dc] of [[1,0],[-1,0],[0,1],[0,-1]]){ const a=r+dr,b=c+dc; if(a>0&&b>0&&a<N&&b<N&&g[a][b]&&!seen.has(a+','+b)){ seen.add(a+','+b); q.push([a,b]); } } }
     if(seen.size!==whites) continue;
     // runs longer than 9 can't happen (N<=8); done
@@ -50,20 +51,21 @@ function solve(N,runs,cellRuns,givens){ const keys=Object.keys(cellRuns); const 
     // min/max of k distinct unused digits (excluding d)
     let mn=0,mx=0,cnt=0; for(let x=1;x<=9&&cnt<k;x++) if(!(used&1<<x)&&x!==d){ mn+=x; cnt++; } if(cnt<k) return false; cnt=0; for(let x=9;x>=1&&cnt<k;x--) if(!(used&1<<x)&&x!==d){ mx+=x; cnt++; }
     return rem>=mn&&rem<=mx; }
-  function rec(){ if(++nodes>400000) return; let best=null, bc=null;
+  function rec(){ if(++nodes>60000) return; let best=null, bc=null;
     for(const k of keys){ if(val[k]) continue; const [hr,vr]=cellRuns[k]; const cand=[]; for(let d=1;d<=9;d++) if(okDigit(runs[hr],d)&&okDigit(runs[vr],d)) cand.push(d);
       if(!cand.length) return; if(!bc||cand.length<bc.length){ best=k; bc=cand; if(cand.length===1) break; } }
     if(!best){ sols.push({...val}); return; }
     for(const d of bc){ val[best]=d; rec(); delete val[best]; if(sols.length>=2) return; } }
-  rec(); return {count:sols.length, sols, capped:nodes>400000}; }
+  rec(); return {count:sols.length, sols, capped:nodes>60000}; }
 function generate(mode){ const N=SIZES[mode];
   for(let attempt=0;attempt<40;attempt++){ const g=makePattern(N); if(!g) continue; const {runs,cellRuns}=buildRuns(g,N); const sol=fillDigits(g,N,runs,cellRuns); if(!sol) continue;
     for(const run of runs) run.sum=run.cells.reduce((s,[a,b])=>s+sol[a+','+b],0);
     const givens={}; let ok=false;
-    for(let k=0;k<14;k++){ const res=solve(N,runs,cellRuns,givens); if(res.capped) break; if(res.count===1){ ok=true; break; }
+    for(let k=0;k<14;k++){ const res=solve(N,runs,cellRuns,givens); if(res.count===1&&!res.capped){ ok=true; break; }
+      if(res.count<2){ const free=Object.keys(cellRuns).filter(x=>!givens[x]); const pick=free[rnd(free.length)]; givens[pick]=sol[pick]; continue; }
       // reveal a cell where the two answers disagree
       const diff=Object.keys(res.sols[0]).filter(x=>res.sols[0][x]!==res.sols[1][x]); const pick=diff[rnd(diff.length)]; givens[pick]=sol[pick]; }
-    if(ok&&Object.keys(givens).length<=Math.max(2,N-3)) return {N,g,runs,cellRuns,sol,givens}; }
+    if(ok&&Object.keys(givens).length<=Math.max(2,N-2)) return {N,g,runs,cellRuns,sol,givens}; }
   return null; }
 // ---------- game ----------
 function newGame(mode){ let P=null; const t0=performance.now(); while(!P) P=generate(mode); G={mode,...P,val:{...P.givens},sel:null,t:0,hints:0,mist:0,over:false,fx:[],won:false,genMs:performance.now()-t0};
