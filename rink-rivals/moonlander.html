@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Moon Lander</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Moon Lander: fight gravity and set your lander down gently on a landing pad. Slow, straight and on the pad = safe.
+   Smaller pads pay more. Fuel is limited, and from level 3 there is wind. */
+(function(){
+const W=900, H=640, SEG=30;
+const {rr,text,clamp,lerp,rand}=AK;
+let G=null, hold=null;
+function newGame(mode){ G={mode,lvl:0,score:0,ships:3,over:false,t:0,fx:[],landed:0,best:0}; nextLevel(); }
+function nextLevel(){ G.lvl++; const n=Math.ceil(W/SEG)+1, pts=[]; let y=H-rand(60,200);
+  for(let i=0;i<n;i++){ y=clamp(y+rand(-60,60),H-280,H-40); pts.push(y); }
+  const pads=[]; const want=[[5,2],[3,3],[2,5]].slice(0,G.lvl<2?2:3);
+  for(const [mult,segs] of want){ for(let k=0;k<50;k++){ const s=Math.floor(rand(2,n-segs-2)); if(pads.some(p=>s<p.e+2&&s+segs>p.s-2)) continue; const py=pts[s]; for(let i=s;i<=s+segs;i++) pts[i]=py; pads.push({s,e:s+segs,y:py,mult:6-mult}); break; } }
+  // narrower pads get the higher multiplier
+  pads.sort((a,b)=>(a.e-a.s)-(b.e-b.s)); const ms=[5,3,2]; pads.forEach((p,i)=>p.mult=ms[i]||2);
+  G.pts=pts; G.pads=pads; G.wind=G.lvl>=3?rand(-1,1)*Math.min(18,4+G.lvl*2):0; G.grav=G.mode==='hard'?52:36+Math.min(14,G.lvl*1.5);
+  G.stars=G.stars||Array.from({length:90},()=>[Math.random()*W,Math.random()*(H-200),Math.random()]); resetShip(); }
+function resetShip(){ G.s={x:rand(120,W-120),y:70,vx:rand(-40,40),vy:0,a:0,fuel:G.mode==='hard'?80:100,thr:false,dead:false,landed:false}; G.state='fly'; G.flame=0; }
+function groundY(x){ const i=clamp(Math.floor(x/SEG),0,G.pts.length-2), f=(x-i*SEG)/SEG; return lerp(G.pts[i],G.pts[i+1],f); }
+function padAt(x){ return G.pads.find(p=>x>=p.s*SEG&&x<=p.e*SEG); }
+function crash(why){ const s=G.s; s.dead=true; G.state='boom'; AK.sfx('boom'); G.ships--; for(let i=0;i<40;i++){ const a=Math.random()*7, sp=rand(40,260); G.fx.push({x:s.x,y:s.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-80,t:rand(.6,1.4),c:Math.random()<.5?'#f97316':'#fde047'}); }
+  G.msg={t:2,txt:why}; setTimeout(()=>{ if(!G||G.over) return; if(G.ships<=0){ end(); } else resetShip(); },1800); }
+function land(p){ const s=G.s; s.landed=true; G.state='landed'; const soft=Math.max(0,40-Math.abs(s.vy)), pts=Math.round((50+s.fuel*2+soft)*p.mult*(1+G.lvl*.1)); G.score+=pts; G.landed++;
+  AK.sfx('win'); G.msg={t:2.2,txt:`🚀 Landed! x${p.mult} pad · +${pts}`}; setTimeout(()=>{ if(G&&!G.over) nextLevel(); },2000); }
+function end(){ G.over=true; const sc=G.score; AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Out of landers!',stats:[['Landings',G.landed],['Level',G.lvl]]}); }
+function update(dt){ G.t+=dt; for(const f of G.fx){ f.vy+=G.grav*2*dt; f.x+=f.vx*dt; f.y+=f.vy*dt; f.t-=dt; } G.fx=G.fx.filter(f=>f.t>0); if(G.msg){ G.msg.t-=dt; if(G.msg.t<=0) G.msg=null; }
+  if(G.over||G.state!=='fly') return; const s=G.s, K=AK.keys;
+  let rot=0, thr=K.has('ArrowUp')||K.has('KeyW')||K.has('Space');
+  if(K.has('ArrowLeft')||K.has('KeyA')) rot=-1; if(K.has('ArrowRight')||K.has('KeyD')) rot=1;
+  if(hold){ thr=true; const target=clamp((hold.x-s.x)/220,-1.25,1.25); rot=clamp((target-s.a)*4,-1,1); }
+  s.a=clamp(s.a+rot*2.6*dt,-1.6,1.6); s.thr=thr&&s.fuel>0;
+  if(s.thr){ s.vx+=Math.sin(s.a)*100*dt; s.vy-=Math.cos(s.a)*100*dt; s.fuel=Math.max(0,s.fuel-(G.mode==='hard'?12:9)*dt); G.flame=lerp(G.flame,1,dt*12); if(Math.random()<dt*30) AK.noise(.05,.02,500); } else G.flame=lerp(G.flame,0,dt*12);
+  s.vy+=G.grav*dt; s.vx+=G.wind*dt; s.x+=s.vx*dt; s.y+=s.vy*dt;
+  if(s.x<10){ s.x=10; s.vx=Math.abs(s.vx)*.3; } if(s.x>W-10){ s.x=W-10; s.vx=-Math.abs(s.vx)*.3; } if(s.y<10){ s.y=10; s.vy=Math.max(0,s.vy); }
+  const c=Math.cos(s.a), sn=Math.sin(s.a); const feet=[[-12,16],[12,16]].map(([x,y])=>[s.x+x*c-y*sn,s.y+x*sn+y*c]);
+  for(const [fx,fy] of feet){ if(fy>=groundY(fx)){ const p=padAt(s.x), ok=p&&padAt(feet[0][0])===p&&padAt(feet[1][0])===p;
+      if(ok&&Math.abs(s.vy)<48&&Math.abs(s.vx)<28&&Math.abs(s.a)<.3){ s.y-=fy-groundY(fx); s.a=0; land(p); } else crash(!p?'Missed the pad!':Math.abs(s.vy)>=48?'Too fast!':Math.abs(s.a)>=.3?'Not straight!':'Sliding too much!'); return; } }
+  if(s.y>groundY(s.x)) crash('Crashed!'); }
+function lander(g,s){ g.save(); g.translate(s.x,s.y); g.rotate(s.a);
+  if(G.flame>.05){ const L=18+G.flame*24+Math.random()*8; g.beginPath(); g.moveTo(-7,12); g.lineTo(0,12+L); g.lineTo(7,12); g.fillStyle='#fb923c'; g.fill(); g.beginPath(); g.moveTo(-4,12); g.lineTo(0,12+L*.6); g.lineTo(4,12); g.fillStyle='#fde047'; g.fill(); }
+  g.strokeStyle='#cbd5e1'; g.lineWidth=3; g.beginPath(); g.moveTo(-8,6); g.lineTo(-13,17); g.moveTo(8,6); g.lineTo(13,17); g.moveTo(-16,17); g.lineTo(-10,17); g.moveTo(10,17); g.lineTo(16,17); g.stroke();
+  rr(-11,-2,22,12,4); g.fillStyle='#94a3b8'; g.fill(); g.beginPath(); g.arc(0,-6,11,Math.PI,0); g.lineTo(11,-2); g.lineTo(-11,-2); g.fillStyle='#e2e8f0'; g.fill(); g.beginPath(); g.arc(0,-6,5,0,7); g.fillStyle='#38bdf8'; g.fill(); g.restore(); }
+function draw(g){ g.fillStyle='#020617'; g.fillRect(0,0,W,H); if(!G){ text('🌙',W/2,H/2,100,'#fff','center'); return; }
+  for(const s of G.stars){ g.fillStyle=`rgba(255,255,255,${.3+.5*s[2]*(.7+.3*Math.sin(G.t*2+s[0]))})`; g.fillRect(s[0],s[1],1.5,1.5); }
+  g.beginPath(); g.arc(W-90,90,40,0,7); g.fillStyle='#1d4ed8'; g.fill(); g.beginPath(); g.arc(W-102,80,14,0,7); g.arc(W-78,104,10,0,7); g.fillStyle='#22c55e'; g.fill();
+  g.beginPath(); g.moveTo(0,H); G.pts.forEach((y,i)=>g.lineTo(i*SEG,y)); g.lineTo(W,H); g.closePath(); const gr=g.createLinearGradient(0,H-300,0,H); gr.addColorStop(0,'#64748b'); gr.addColorStop(1,'#1e293b'); g.fillStyle=gr; g.fill(); g.strokeStyle='#cbd5e1'; g.lineWidth=2; g.stroke();
+  for(const p of G.pads){ const x0=p.s*SEG, x1=p.e*SEG; g.fillStyle='#facc15'; g.fillRect(x0,p.y-3,x1-x0,6); for(let x=x0+6;x<x1;x+=14){ g.fillStyle=Math.floor(G.t*3)%2?'#22c55e':'#86efac'; g.fillRect(x,p.y-6,4,3); } text('x'+p.mult,(x0+x1)/2,p.y+20,18,'#fde047','center'); }
+  if(G.state!=='boom') lander(g,G.s);
+  for(const f of G.fx){ g.globalAlpha=Math.min(1,f.t); g.fillStyle=f.c; g.fillRect(f.x-2,f.y-2,4,4); g.globalAlpha=1; }
+  // HUD
+  const s=G.s; rr(14,14,300,108,14); g.fillStyle='rgba(15,23,42,.8)'; g.fill();
+  text(`Level ${G.lvl}   ⭐ ${G.score.toLocaleString()}`,28,40,18,'#fff'); text('🚀'.repeat(Math.max(0,G.ships)),300,40,16,'#fff','right');
+  text('Fuel',28,68,15,'#cbd5e1'); rr(70,60,200,14,7); g.fillStyle='#334155'; g.fill(); rr(70,60,2*s.fuel,14,7); g.fillStyle=s.fuel<25?'#ef4444':'#22c55e'; g.fill();
+  const vOK=Math.abs(s.vy)<48, hOK=Math.abs(s.vx)<28, aOK=Math.abs(s.a)<.3;
+  text(`↓ ${Math.round(s.vy)}`,28,98,17,vOK?'#86efac':'#fca5a5'); text(`↔ ${Math.round(Math.abs(s.vx))}`,110,98,17,hOK?'#86efac':'#fca5a5'); text(`∠ ${Math.round(s.a*57)}°`,190,98,17,aOK?'#86efac':'#fca5a5');
+  if(G.wind){ text(`💨 Wind ${G.wind>0?'→':'←'} ${Math.abs(Math.round(G.wind))}`,W-24,H-20,16,'#bae6fd','right'); }
+  if(G.msg){ g.globalAlpha=Math.min(1,G.msg.t*2); rr(W/2-200,H/2-40,400,70,18); g.fillStyle='rgba(0,0,0,.65)'; g.fill(); text(G.msg.txt,W/2,H/2-4,24,'#fff','center'); g.globalAlpha=1; }
+  if(G.t<4&&G.lvl===1) text('Hold to thrust · steer toward your finger (or ←/→ and ↑)',W/2,H-20,16,'rgba(255,255,255,.7)','center'); }
+AK.init({ id:'moonlander', goals:[[1500,'Score 1,500',60],[5000,'Score 5,000',200],[12000,'Score 12,000',600]],
+  title:'Moon Lander', icon:'🌙', W, H, accent:'#facc15', sub:'Gentle on the pad. Watch your fuel!',
+  modes:[{k:'normal',n:'Normal',d:'3 landers · moon gravity'},{k:'hard',n:'Hard',d:'Heavier gravity, less fuel'}],
+  how:'Land on a yellow <b>pad</b>: you need to be <b>slow</b> (↓ under 48), <b>not sliding</b> (↔ under 28) and <b>upright</b>. The readouts turn green when you\'re safe. <b>Hold</b> the mouse or your finger to fire the engine; the lander tilts toward where you\'re pointing. Keyboard: <b>↑</b>/<b>Space</b> thrust, <b>←/→</b> tilt. Smaller pads pay more (x5!), and leftover fuel adds points. Wind blows from level 3.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; hold=null; },
+  onPointer:(type,pt)=>{ if(type==='down') hold={x:pt.x,y:pt.y}; else if(type==='move'&&hold){ hold.x=pt.x; hold.y=pt.y; } else if(type==='up') hold=null; } });
+AK.loop(dt=>{ if(G) update(Math.min(dt,1/30)); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__ML={ get G(){ return G; }, groundY, padAt };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
