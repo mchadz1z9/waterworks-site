@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Type Blaster</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Type Blaster: words drift down toward your base. Type a word to lock on and blast it before it lands.
+   Waves get faster and the words get longer. On a phone, tap the screen to bring up the keyboard. */
+(function(){
+const W=900, H=640, BASEY=H-70;
+const {rr,text,rand,clamp}=AK;
+const S='cat dog sun run hop map cup jet fox owl ice sky red box pen bus fan hat jam key log mud net pig ram sea toy van web zip yak bee ant elf gem hug kit'.split(' ');
+const M='apple tiger river cloud pizza robot candy ocean jelly lemon magic piano rocket happy snack storm tower water zebra grape music beach bunny puppy panda flame frost honey juice koala laser medal ninja otter plant queen radar shark skate spoon toast unity viper whale yacht basket castle dragon frozen galaxy hammer island jungle kitten ladder marble needle orange parrot rabbit saddle tablet violin wizard yellow'.split(' ');
+const L='airplane backpack birthday building butterfly campfire carnival champion chocolate dinosaur elephant fireworks football giraffe hamburger homework hurricane jellyfish keyboard lemonade lightning mountain notebook painting pancakes penguin pineapple playground popcorn pumpkin rainbow sandwich skeleton snowflake spaceship strawberry sunflower superhero telescope treasure triangle umbrella vacation volcano waterfall watermelon'.split(' ');
+let G=null, inp=null;
+function newGame(mode){ G={mode,words:[],shots:[],boom:[],score:0,lives:3,wave:1,spawned:0,t:0,next:.8,lock:null,typed:0,errs:0,chars:0,combo:0,best:0,over:false,time:mode==='sprint'?60:0,killed:0,stars:Array.from({length:70},()=>[Math.random()*W,Math.random()*H,Math.random()])}; }
+function pickWord(){ const w=G.wave, r=Math.random(); const pool=G.mode==='sprint'?(r<.4?S:r<.85?M:L):(w<3?(r<.7?S:M):w<6?(r<.3?S:r<.85?M:L):(r<.15?S:r<.6?M:L));
+  for(let k=0;k<20;k++){ const s=pool[Math.floor(Math.random()*pool.length)]; if(!G.words.some(o=>o.s[0]===s[0])) return s; } return pool[Math.floor(Math.random()*pool.length)]; }
+function spawn(){ const s=pickWord(); const sp=G.mode==='sprint'?42:26+G.wave*5.5; G.words.push({s,i:0,x:rand(80,W-80-s.length*8),y:-10,vy:sp*rand(.85,1.15),born:G.t}); G.spawned++; }
+function perWave(){ return 6+G.wave*2; }
+function key(ch){ if(!G||G.over) return; ch=ch.toLowerCase(); if(!/^[a-z]$/.test(ch)) return; G.typed++;
+  if(!G.lock){ const c=G.words.filter(o=>o.s[0]===ch).sort((a,b)=>b.y-a.y)[0]; if(!c){ miss(); return; } G.lock=c; }
+  const o=G.lock; if(o.s[o.i]===ch){ o.i++; G.chars++; G.shots.push({x:W/2,y:BASEY,tx:o.x+(o.i-.5)*13,ty:o.y,t:.12}); AK.tone(700+o.i*40,.04,'square',.04);
+    if(o.i>=o.s.length){ blast(o); G.lock=null; } }
+  else miss(); }
+function miss(){ G.errs++; G.combo=0; AK.tone(140,.08,'sawtooth',.06); G.shake=.15; }
+function blast(o){ G.words=G.words.filter(q=>q!==o); G.killed++; G.combo++; G.best=Math.max(G.best,G.combo); const pts=o.s.length*10*(1+Math.floor(G.combo/5));
+  G.score+=pts; G.boom.push({x:o.x+o.s.length*6.5,y:o.y,t:1,txt:'+'+pts}); AK.sfx('laser');
+  if(G.combo>0&&G.combo%10===0){ AK.toast(`🔥 ${G.combo} streak! Points x${1+Math.floor(G.combo/5)}`); AK.sfx('combo'); } }
+function end(title){ if(G.over) return; G.over=true; AK.sfx('lose'); const mins=Math.max(G.t,1)/60, wpm=Math.round(G.chars/5/mins), acc=G.typed?Math.round((G.typed-G.errs)/G.typed*100):100; const sc=G.score;
+  setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title,stats:[['Speed',wpm+' WPM'],['Accuracy',acc+'%'],['Words',G.killed],['Best streak',G.best]]}),700); }
+function update(dt){ G.t+=dt; G.shake=Math.max(0,(G.shake||0)-dt); for(const s of G.stars){ s[1]+=(10+s[2]*30)*dt; if(s[1]>H){ s[1]=0; s[0]=Math.random()*W; } }
+  for(const s of G.shots) s.t-=dt; G.shots=G.shots.filter(s=>s.t>0); for(const b of G.boom){ b.t-=dt*1.4; b.y-=30*dt; } G.boom=G.boom.filter(b=>b.t>0);
+  if(G.over) return;
+  if(G.mode==='sprint'){ G.time-=dt; if(G.time<=0){ G.time=0; end('Time\'s up!'); return; } }
+  G.next-=dt; const inWave=G.mode==='sprint'||G.spawned<perWave();
+  if(G.next<=0&&inWave){ spawn(); G.next=G.mode==='sprint'?1.1:Math.max(.9,2.6-G.wave*.18)+Math.random()*.6; }
+  if(G.mode!=='sprint'&&!inWave&&!G.words.length){ G.wave++; G.spawned=0; G.next=2; AK.toast(`🌊 Wave ${G.wave}!`,1400); AK.sfx('power'); G.lives=Math.min(5,G.lives+(G.wave%3===0?1:0)); }
+  for(const o of G.words){ o.y+=o.vy*dt; if(o.y>BASEY-12){ o.dead=true; if(G.lock===o) G.lock=null; G.combo=0; G.shake=.4; AK.sfx('hit');
+      if(G.mode==='sprint'){ G.score=Math.max(0,G.score-20); } else { G.lives--; if(G.lives<=0){ G.words=G.words.filter(q=>!q.dead); end(`Wave ${G.wave}: the base fell!`); return; } } } }
+  G.words=G.words.filter(o=>!o.dead); }
+function draw(g){ g.fillStyle='#020617'; g.fillRect(0,0,W,H); if(!G){ text('⌨️',W/2,H/2,100,'#fff','center'); return; }
+  for(const s of G.stars){ g.fillStyle=`rgba(255,255,255,${.3+s[2]*.6})`; g.fillRect(s[0],s[1],1+s[2]*2,1+s[2]*2); }
+  g.save(); if(G.shake>0) g.translate((Math.random()-.5)*10,(Math.random()-.5)*10);
+  // base
+  g.fillStyle='#1e293b'; g.fillRect(0,BASEY+20,W,H-BASEY); g.strokeStyle='#38bdf8'; g.lineWidth=3; g.beginPath(); g.moveTo(0,BASEY+20); g.lineTo(W,BASEY+20); g.stroke();
+  text('🛸',W/2,BASEY+4,46,'#fff','center',700,false);
+  for(const s of G.shots){ g.strokeStyle=`rgba(56,189,248,${s.t/.12})`; g.lineWidth=3; g.beginPath(); g.moveTo(s.x,s.y-20); g.lineTo(s.tx,s.ty); g.stroke(); }
+  g.font='700 24px Fredoka, system-ui'; g.textBaseline='middle';
+  for(const o of G.words){ const wpx=o.s.length*13+24, x=o.x-12, y=o.y-18, danger=o.y>BASEY-140, locked=G.lock===o;
+    rr(x,y,wpx,36,10); g.fillStyle=locked?'rgba(250,204,21,.22)':danger?'rgba(239,68,68,.25)':'rgba(30,41,59,.85)'; g.fill(); g.strokeStyle=locked?'#facc15':danger?'#ef4444':'#475569'; g.lineWidth=2; g.stroke();
+    for(let i=0;i<o.s.length;i++){ g.fillStyle=i<o.i?'#facc15':'#e2e8f0'; g.font=`700 22px ui-monospace, Menlo, monospace`; g.textAlign='center'; g.fillText(o.s[i],o.x+i*13+6.5,o.y+1); } }
+  for(const b of G.boom){ g.beginPath(); g.arc(b.x,b.y,40*(1-b.t)+6,0,7); g.strokeStyle=`rgba(250,204,21,${b.t})`; g.lineWidth=3; g.stroke(); text(b.txt,b.x,b.y-20,20,'#fde047','center'); }
+  g.restore();
+  g.fillStyle='rgba(2,6,23,.88)'; g.fillRect(0,0,W,58); g.fillStyle='rgba(56,189,248,.35)'; g.fillRect(0,58,W,2);
+  text(`⭐ ${G.score.toLocaleString()}`,20,36,26,'#fde047'); text(G.mode==='sprint'?`⏱ ${Math.ceil(G.time)}`:`Wave ${G.wave}`,W/2,36,24,'#fff','center');
+  if(G.mode!=='sprint') text('🛡️'.repeat(Math.max(0,G.lives)),W-20,36,24,'#fff','right'); if(G.combo>=5) text(`🔥 ${G.combo} streak · x${1+Math.floor(G.combo/5)}`,W/2+150,36,17,'#fdba74');
+  if(G.t<4) text(G.touch?'Tap anywhere to open the keyboard, then type the words!':'Type the falling words to blast them!',W/2,H/2,24,'rgba(255,255,255,.8)','center'); }
+/* phones: a hidden text box brings up the on-screen keyboard */
+function ensureInput(){ if(inp) return inp; inp=document.createElement('input'); inp.type='text'; inp.autocapitalize='off'; inp.autocomplete='off'; inp.spellcheck=false; inp.setAttribute('autocorrect','off');
+  inp.style.cssText='position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;font-size:16px;border:0;padding:0'; document.body.appendChild(inp);
+  inp.addEventListener('input',()=>{ const v=inp.value; inp.value=''; for(const ch of v) key(ch); }); return inp; }
+AK.init({ id:'typeblaster', typing:true, noRepeat:true, goals:[[1000,'Score 1,000',60],[4000,'Score 4,000',200],[10000,'Score 10,000',600]],
+  title:'Type Blaster', icon:'⌨️', W, H, accent:'#38bdf8', sub:'Type the words before they land!',
+  modes:[{k:'waves',n:'Waves',d:'3 shields · waves get faster'},{k:'sprint',n:'60-Second Sprint',d:'Type as many as you can'}],
+  how:'Words fall toward your base. <b>Type</b> a word to lock on (it turns yellow) and keep typing to blast it. Wrong keys break your streak, and every <b>5 in a row</b> raises your points multiplier. In Waves, each word that lands breaks a 🛡️ shield. On a phone or tablet, <b>tap the screen</b> to bring up the keyboard. You get your typing speed (WPM) at the end!',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>{ newGame(m); if(matchMedia('(pointer:coarse)').matches){ G.touch=true; setTimeout(()=>{ try{ ensureInput().focus(); }catch(e){} },50); } }, onQuit:()=>{ G=null; if(inp) inp.blur(); },
+  onKey:(c,down)=>{ if(!down||!G) return; if(inp&&document.activeElement===inp) return; const m=/^Key([A-Z])$/.exec(c); if(m) key(m[1]); },
+  onPointer:(type)=>{ if(type==='down'&&G&&!G.over){ G.touch=G.touch||matchMedia('(pointer:coarse)').matches; if(G.touch) ensureInput().focus(); } } });
+AK.loop(dt=>{ if(G) update(Math.min(dt,1/30)); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__TB={ get G(){ return G; }, key };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

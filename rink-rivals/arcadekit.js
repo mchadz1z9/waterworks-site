@@ -145,10 +145,12 @@
     document.getElementById('akPause').onclick=()=>AK.pause(); document.getElementById('akMute').onclick=()=>{ audio(); setMute(!muted); };
     document.getElementById('akFs').onclick=()=>{ try{ if(document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); }catch(e){} };
     addEventListener('resize',fit); fit(); setTimeout(fit,300);
+    if(c.typing) window.RRTYPING=()=>!!(AK.running&&!AK.paused); /* lets site hotkeys (like T for emotes) stand aside while typing */
     addEventListener('keydown',e=>{ const tg=e.target&&e.target.tagName; if(tg==='INPUT'||tg==='TEXTAREA') return;
       if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)&&!inMenu) e.preventDefault();
-      if(e.code==='KeyM'){ audio(); setMute(!muted); return; }
-      if((e.code==='KeyP'||e.code==='Escape')&&AK.running){ AK.pause(); return; }
+      const typing=c.typing&&AK.running&&!AK.paused; /* typing games need every letter, so only Esc pauses */
+      if(e.code==='KeyM'&&!typing){ audio(); setMute(!muted); return; }
+      if((e.code==='Escape'||(e.code==='KeyP'&&!typing))&&AK.running){ AK.pause(); return; }
       if(e.code==='Enter'&&inMenu&&ovEl){ const b=ovEl.querySelector('.akBtn'); if(b) b.click(); return; }
       if(e.repeat&&c.noRepeat) return; AK.keys.add(e.code); audio(); if(AK.running&&!AK.paused&&c.onKey) c.onKey(e.code,true,e); });
     addEventListener('keyup',e=>{ AK.keys.delete(e.code); if(AK.running&&!AK.paused&&c.onKey) c.onKey(e.code,false,e); });
