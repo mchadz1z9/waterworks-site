@@ -37,6 +37,7 @@ function fillRegions(){ const seen=new Uint8Array(ROWS*COLS); const st=[];
   let gained=0; for(let i=0;i<ROWS*COLS;i++) if(!G.f[i]&&!seen[i]&&!grow.has(i)){ G.f[i]=1; G.age[i]=0; gained++; }
   if(gained){ G.score+=gained*G.level; AK.sfx(gained>60?'combo':'pop'); }
   const before=G.pct; G.pct=pct(); if(G.pct>=.75&&!G.clear){ G.clear=true; G.clearT=0; const bonus=Math.round((G.pct-.75)*100)*50*G.level+G.lives*100*G.level; G.bonus=bonus; G.score+=bonus; AK.sfx('win'); } }
+function touches(b,hf){ for(const i of hf.cells){ const r=Math.floor(i/COLS), c=i%COLS; const cx=clamp(b.x,c*CS,c*CS+CS), cy=clamp(b.y,r*CS,r*CS+CS); if(Math.hypot(b.x-cx,b.y-cy)<BR) return true; } return false; }
 function update(dt){ if(!G||G.over) return; G.t+=dt; for(let i=0;i<G.age.length;i++) if(G.age[i]<1) G.age[i]+=dt*3; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1); G.flash=Math.max(0,G.flash-dt*3);
   if(G.clear){ G.clearT+=dt; if(G.clearT>2.2) nextLevel(); return; }
   const steps=4, h=dt/steps;
@@ -45,9 +46,9 @@ function update(dt){ if(!G||G.over) return; G.t+=dt; for(let i=0;i<G.age.length;
       const ny=b.y+b.vy*h; if(hitsFilled(b.x,ny)) { b.vy=-b.vy; } else b.y=ny; }
     const w=G.wall; if(w){ for(const hf of w.halves){ if(hf.done) continue; hf.len+=420*h; const want=Math.ceil(hf.len/CS);
         while(hf.cells.length<want){ const [r,c]=halfCell(w,hf,hf.cells.length); const i=idx(r,c); if(G.f[i]){ hf.done=true; break; } hf.cells.push(i); }
-        if(hf.done){ for(const i of hf.cells){ G.f[i]=1; G.age[i]=0; } hf.solid=true; fillRegions(); } }
+        if(hf.done){ if(G.balls.some(b=>touches(b,hf))){ hf.done=false; } else { for(const i of hf.cells){ G.f[i]=1; G.age[i]=0; } hf.solid=true; fillRegions(); } } }
       // a ball touching a growing half breaks it
-      for(const hf of w.halves){ if(hf.done) continue; for(const b of G.balls){ let hit=false; for(const i of hf.cells){ const r=Math.floor(i/COLS), c=i%COLS; const cx=clamp(b.x,c*CS,c*CS+CS), cy=clamp(b.y,r*CS,r*CS+CS); if(Math.hypot(b.x-cx,b.y-cy)<BR){ hit=true; break; } }
+      for(const hf of w.halves){ if(hf.done) continue; for(const b of G.balls){ const hit=touches(b,hf);
           if(hit){ hf.done=true; hf.broken=true; hf.cells=[]; G.lives--; G.flash=1; AK.sfx('boom'); G.fx.push({txt:'Wall broke! -1 ❤️',x:b.x+OX,y:b.y+OY,t:0}); if(G.lives<=0){ end(); return; } break; } } }
       if(w.halves.every(hf=>hf.done)) G.wall=null; } } }
 function end(){ G.over=true; AK.sfx('lose'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Out of lives!',stats:[['Level',G.level],['Field filled',Math.round(G.pct*100)+'%']]}),700); }
@@ -58,7 +59,7 @@ function draw(g){ g.fillStyle='#0f172a'; g.fillRect(0,0,W,H); if(!G) return;
   rr(W-224,68,200,24,12); g.fillStyle='#1e293b'; g.fill(); rr(W-224,68,200*Math.min(1,G.pct/.75),24,12); g.fillStyle=G.pct>=.75?'#22c55e':'#0ea5e9'; g.fill(); T(Math.round(G.pct*100)+'% / 75%',W-124,80,16,'#fff','center',700);
   g.save(); g.translate(OX,OY);
   g.fillStyle='#1e293b'; g.fillRect(0,0,COLS*CS,ROWS*CS); g.strokeStyle='rgba(148,163,184,.08)'; g.lineWidth=1; for(let c=0;c<=COLS;c++){ g.beginPath(); g.moveTo(c*CS,0); g.lineTo(c*CS,ROWS*CS); g.stroke(); } for(let r=0;r<=ROWS;r++){ g.beginPath(); g.moveTo(0,r*CS); g.lineTo(COLS*CS,r*CS); g.stroke(); }
-  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){ const i=idx(r,c); if(!G.f[i]) continue; const a=Math.min(1,G.age[i]); g.fillStyle=`hsl(${210+((r+c)%2)*8},${40+30*(1-a)}%,${32+30*(1-a)}%)`; g.fillRect(c*CS,r*CS,CS,CS); }
+  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){ const i=idx(r,c); if(!G.f[i]) continue; const a=Math.min(1,G.age[i]); g.fillStyle=`hsl(${190+((r+c)%2)*10},${55+30*(1-a)}%,${36+30*(1-a)}%)`; g.fillRect(c*CS,r*CS,CS,CS); }
   const w=G.wall; if(w) for(const hf of w.halves){ if(hf.done) continue; g.fillStyle=hf.dir<0?'#f43f5e':'#3b82f6'; for(const i of hf.cells){ const r=Math.floor(i/COLS), c=i%COLS; g.fillRect(c*CS+2,r*CS+2,CS-4,CS-4); } }
   for(const b of G.balls){ const gr=g.createRadialGradient(b.x-3,b.y-3,1,b.x,b.y,BR); gr.addColorStop(0,'#fff'); gr.addColorStop(1,`hsl(${b.hue},85%,55%)`); g.fillStyle=gr; g.beginPath(); g.arc(b.x,b.y,BR,0,7); g.fill(); }
   g.restore();
