@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Rail Switch</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Rail Switch: trains roll down a branching track. Tap the switches so every train reaches the station of its own color. */
+(function(){
+const W=640, H=860, {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const COLS=['#ef4444','#f59e0b','#eab308','#22c55e','#06b6d4','#3b82f6','#a855f7','#ec4899'];
+const NAMES=['Red','Orange','Yellow','Green','Teal','Blue','Purple','Pink'];
+const LEAVES=8, LY=[200,350,500], SY=680, TOPY=70;
+const leafX=i=>40+80*i;
+// nodes: junction id k at level l covers leaves [a,b)
+const J=[]; (function build(l,a,b){ const id=J.length; J.push({l,a,b,x:(leafX(a)+leafX(b-1))/2,y:LY[l],sw:0,kids:[]}); if(l<2){ const m=(a+b)/2; J[id].kids=[build(l+1,a,m),build(l+1,m,b)]; } else J[id].kids=[{leaf:a},{leaf:a+1}]; return id; })(0,0,LEAVES);
+function childPos(ch){ return typeof ch==='number'?{x:J[ch].x,y:J[ch].y}:{x:leafX(ch.leaf),y:SY}; }
+let G=null;
+function newGame(mode){ G={mode,score:0,lives:mode==='rush'?0:3,t:0,trains:[],spawnT:1.2,speed:70,ok:0,streak:0,best:0,over:false,fx:[],timeLeft:mode==='rush'?90:0,active:3}; for(const j of J) j.sw=Math.random()<.5?0:1; }
+function spawn(){ const c=Math.floor(Math.random()*G.active); // which leaf index shows color c: stations map 1:1 to leaves
+  G.trains.push({c,x:J[0].x,y:TOPY,from:{x:J[0].x,y:TOPY},to:{x:J[0].x,y:J[0].y},node:0,seg:0,len:J[0].y-TOPY,done:false}); }
+function stationColor(i){ return i; }
+function arrive(tr,leaf){ tr.done=true; const ok=stationColor(leaf)===tr.c;
+  if(ok){ G.ok++; G.streak++; G.best=Math.max(G.best,G.streak); const pts=10+Math.min(40,G.streak*2); G.score+=pts; AK.sfx(G.streak%10===0?'combo':'coin'); G.fx.push({x:leafX(leaf),y:SY-40,txt:'+'+pts,col:'#86efac',t:0}); }
+  else { G.streak=0; AK.sfx('hit'); G.fx.push({x:leafX(leaf),y:SY-40,txt:'✗',col:'#fca5a5',t:0}); if(G.mode==='rush') G.score=Math.max(0,G.score-25); else { G.lives--; if(G.lives<=0) end(); } } }
+function end(){ if(G.over) return; G.over=true; AK.sfx('lose'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:G.mode==='rush'?'Time!':'Derailed!',stats:[['Trains routed',G.ok],['Best streak',G.best],['Colors',G.active]]}),500); }
+function update(dt){ if(!G||G.over) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1);
+  if(G.mode==='rush'){ G.timeLeft-=dt; if(G.timeLeft<=0){ G.timeLeft=0; end(); return; } }
+  G.active=Math.min(8,3+Math.floor(G.ok/8)); G.speed=Math.min(240,70+G.ok*1.6); const gap=Math.max(.5,2.3-G.ok*.028);
+  G.spawnT-=dt; if(G.spawnT<=0){ spawn(); G.spawnT=gap; }
+  for(const tr of G.trains){ if(tr.done) continue; tr.seg+=G.speed*dt;
+    while(!tr.done&&tr.seg>=tr.len){ const extra=tr.seg-tr.len; // reached tr.to
+      if(tr.node==null){ break; }
+      const j=J[tr.node]; const ch=j.kids[j.sw]; const p=childPos(ch); tr.from={x:j.x,y:j.y}; tr.to=p; tr.len=Math.hypot(p.x-j.x,p.y-j.y); tr.seg=extra;
+      if(typeof ch==='number') tr.node=ch; else { tr.node=null; tr.leaf=ch.leaf; } }
+    if(tr.node==null&&tr.seg>=tr.len){ arrive(tr,tr.leaf); continue; }
+    const k=Math.min(1,tr.seg/tr.len); tr.x=tr.from.x+(tr.to.x-tr.from.x)*k; tr.y=tr.from.y+(tr.to.y-tr.from.y)*k; tr.ang=Math.atan2(tr.to.y-tr.from.y,tr.to.x-tr.from.x); }
+  G.trains=G.trains.filter(t=>!t.done); }
+function seg(g,a,b,col,w){ g.strokeStyle=col; g.lineWidth=w; g.beginPath(); g.moveTo(a.x,a.y); g.lineTo(b.x,b.y); g.stroke(); }
+function rails(g,a,b,on){ seg(g,a,b,on?'#78716c':'#3f3f46',on?16:12); seg(g,a,b,on?'#e7e5e4':'#71717a',on?4:3); }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#14532d'); bg.addColorStop(1,'#166534'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  g.lineCap='round'; rails(g,{x:J[0].x,y:TOPY-40},{x:J[0].x,y:J[0].y},true);
+  for(const j of J) j.kids.forEach((ch,i)=>{ if(i!==j.sw) rails(g,j,childPos(ch),false); });
+  for(const j of J) rails(g,j,childPos(j.kids[j.sw]),true);
+  // stations
+  for(let i=0;i<LEAVES;i++){ const on=i<G.active; rr(leafX(i)-34,SY,68,70,12); g.fillStyle=on?COLS[i]:'#3f3f46'; g.fill(); g.fillStyle='rgba(0,0,0,.25)'; g.fillRect(leafX(i)-34,SY+46,68,24);
+    g.fillStyle=on?'#fff':'#71717a'; g.beginPath(); g.moveTo(leafX(i)-38,SY+4); g.lineTo(leafX(i),SY-18); g.lineTo(leafX(i)+38,SY+4); g.fill(); if(!on) T('🔒',leafX(i),SY+30,22,'#a1a1aa','center',700); }
+  // switches
+  for(const j of J){ const ch=childPos(j.kids[j.sw]); const a=Math.atan2(ch.y-j.y,ch.x-j.x); g.fillStyle='#fbbf24'; g.strokeStyle='#78350f'; g.lineWidth=3; g.beginPath(); g.arc(j.x,j.y,22,0,7); g.fill(); g.stroke();
+    g.save(); g.translate(j.x,j.y); g.rotate(a); g.fillStyle='#78350f'; g.beginPath(); g.moveTo(14,0); g.lineTo(-6,-10); g.lineTo(-6,10); g.fill(); g.restore(); }
+  // trains
+  for(const tr of G.trains){ g.save(); g.translate(tr.x,tr.y); g.rotate((tr.ang||Math.PI/2)-Math.PI/2); rr(-15,-24,30,48,8); g.fillStyle=COLS[tr.c]; g.fill(); g.strokeStyle='#1c1917'; g.lineWidth=3; g.stroke(); g.fillStyle='rgba(255,255,255,.7)'; g.fillRect(-9,4,18,12); g.fillStyle='#1c1917'; g.beginPath(); g.arc(0,-12,5,0,7); g.fill(); g.restore(); }
+  for(const f of G.fx){ g.globalAlpha=1-f.t; T(f.txt,f.x,f.y-f.t*40,28,f.col,'center',700); g.globalAlpha=1; }
+  rr(0,0,W,52,0); g.fillStyle='rgba(0,0,0,.35)'; g.fill();
+  T(G.score.toLocaleString()+' pts',20,27,26,'#fde68a','left',700);
+  T(G.mode==='rush'?'⏱ '+Math.ceil(G.timeLeft)+'s':'❤️'.repeat(Math.max(0,G.lives)),W-20,27,24,'#fff','right',700);
+  T(G.streak>1?'Streak ×'+G.streak:'',W/2,27,22,'#86efac','center',700);
+  T('Tap a yellow switch to flip it (keys 1-7)',W/2,H-60,20,'rgba(255,255,255,.6)','center',600); }
+AK.init({ id:'railswitch', title:'Rail Switch', icon:'🚂', W, H, accent:'#22c55e', sub:'Flip switches, send every train home',
+  modes:[{k:'classic',n:'Classic',d:'3 lives, speeds up'},{k:'rush',n:'Rush',d:'90 seconds, misses cost points'}],
+  goals:[[400,'Score 400',50],[1200,'Score 1,200',200],[2500,'Score 2,500',600]],
+  how:'Trains roll down from the top. At each <b>yellow switch</b> they follow the arrow. <b>Tap a switch</b> to flip it. Get every train to the station of its own color. More stations unlock as you go, and trains speed up. Long streaks are worth more points.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; const k=/^Digit([1-7])$/.exec(c); if(k){ const ord=J.slice().sort((a,b)=>a.l-b.l||a.x-b.x); ord[k[1]-1].sw^=1; AK.sfx('click'); } },
+  onPointer:(type,pt)=>{ if(type!=='down'||!G||G.over) return; let best=null, bd=48; for(const j of J){ const d=Math.hypot(pt.x-j.x,pt.y-j.y); if(d<bd){ bd=d; best=j; } } if(best){ best.sw^=1; AK.sfx('click'); } } });
+AK.loop(dt=>update(Math.min(dt,1/20)),draw);
+if(/[?&]test\b/.test(location.search)) window.__RS={ get G(){ return G; }, J };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

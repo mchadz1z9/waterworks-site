@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Slide Tiles</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Slide Tiles: the classic sliding number puzzle. Tap any tile in line with the gap to slide the whole row. */
+(function(){
+const W=640, H=820, {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const CFG={easy:{n:3,base:1500,limit:90},classic:{n:4,base:4000,limit:240},big:{n:5,base:8000,limit:480}};
+let G=null;
+function seeded(seed){ let s=seed>>>0||1; return ()=>{ s^=s<<13; s>>>=0; s^=s>>17; s^=s<<5; s>>>=0; return s/4294967296; }; }
+function manhattan(b,n){ let d=0; b.forEach((v,i)=>{ if(v) { const g=v-1; d+=Math.abs(g%n-i%n)+Math.abs((g/n|0)-(i/n|0)); } }); return d; }
+function newGame(mode){ const c=CFG[mode==='daily'?'classic':mode]; const n=c.n; const rnd=mode==='daily'?seeded(AK.dailySeed?AK.dailySeed():Number(new Date().toISOString().slice(0,10).replace(/-/g,''))):Math.random;
+  const b=[]; for(let i=1;i<n*n;i++) b.push(i); b.push(0); let e=n*n-1, prev=-1;
+  for(let k=0;k<n*n*60;k++){ const opts=[]; const r=e/n|0, col=e%n; if(r>0) opts.push(e-n); if(r<n-1) opts.push(e+n); if(col>0) opts.push(e-1); if(col<n-1) opts.push(e+1); const o=opts.filter(x=>x!==prev); const t=o[Math.floor(rnd()*o.length)]; b[e]=b[t]; b[t]=0; prev=e; e=t; }
+  if(manhattan(b,n)<n*3) return newGame(mode);
+  const S=540, cs=S/n; G={mode,c,n,b,e,moves:0,t:0,started:false,won:false,over:false,S,cs,ox:(W-S)/2,oy:150,anim:{},par:n===3?bfs3(b)+4:Math.round(manhattan(b,n)*2.2),peek:false,startDist:manhattan(b,n)}; }
+function bfs3(b){ const goal='1,2,3,4,5,6,7,8,0', st=b.join(','); const seen=new Set([st]); let fr=[st], d=0;
+  while(fr.length){ if(fr.includes(goal)) return d; const nx=[]; for(const k of fr){ const a=k.split(',').map(Number), e=a.indexOf(0); for(const t of [e-3,e+3,e%3?e-1:-1,e%3<2?e+1:-1]){ if(t<0||t>8) continue; const c=a.slice(); c[e]=c[t]; c[t]=0; const kk=c.join(','); if(!seen.has(kk)){ seen.add(kk); nx.push(kk); } } } fr=nx; d++; } return 30; }
+function slideAt(i){ if(G.won) return false; const n=G.n, e=G.e; const r=i/n|0, c=i%n, er=e/n|0, ec=e%n; if(i===e) return false;
+  let step; if(r===er) step=c<ec?-1:1; else if(c===ec) step=r<er?-n:n; else return false;
+  let cur=e; while(cur!==i){ const nxt=cur+step; G.b[cur]=G.b[nxt]; G.anim[G.b[cur]]={from:nxt,t:0}; cur=nxt; G.moves++; } G.b[i]=0; G.e=i; G.started=true; AK.sfx('click');
+  if(G.b.every((v,k)=>k===G.b.length-1?v===0:v===k+1)) win(); return true; }
+function win(){ G.won=true; const eff=Math.min(1,G.par/Math.max(1,G.moves)); const tb=Math.max(0,Math.round((G.c.limit-G.t)*G.n*1.5)); const sc=Math.round(G.c.base*(.4+.6*eff))+tb; G.score=sc; AK.sfx('win');
+  setTimeout(()=>{ G.over=true; AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Solved!',win:true,stats:[['Moves',G.moves],['Time',fmtT(G.t)],['Target moves','≤ '+G.par]]}); },900); }
+function fmtT(t){ t=Math.floor(t); return Math.floor(t/60)+':'+String(t%60).padStart(2,'0'); }
+function key(c){ if(!G||G.won) return; const n=G.n, e=G.e, r=e/n|0, col=e%n;
+  // arrow = direction the tile moves (tile on the opposite side of the gap slides in)
+  if(c==='ArrowLeft'&&col<n-1) slideAt(e+1); else if(c==='ArrowRight'&&col>0) slideAt(e-1); else if(c==='ArrowUp'&&r<n-1) slideAt(e+n); else if(c==='ArrowDown'&&r>0) slideAt(e-n); }
+function update(dt){ if(!G) return; if(G.started&&!G.won) G.t+=dt; for(const k in G.anim){ G.anim[k].t+=dt*9; if(G.anim[k].t>=1) delete G.anim[k]; } }
+function hue(v){ const g=v-1, n=G.n; return 200+((g/n|0)*n+(g%n))/(n*n)*150; }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#1e1b4b'); bg.addColorStop(1,'#312e81'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  T('Moves '+G.moves,30,46,28,'#e0e7ff','left',700); T(fmtT(G.t),W-30,50,28,'#fde68a','right',700); T('Target ≤ '+G.par+' moves',30,88,20,'#a5b4fc','left',600);
+  T(G.n+' × '+G.n,W-30,88,20,'#a5b4fc','right',600);
+  const {n,cs,ox,oy,S}=G; rr(ox-10,oy-10,S+20,S+20,22); g.fillStyle='rgba(15,23,42,.6)'; g.fill();
+  const showGoal=G.peek; for(let i=0;i<n*n;i++){ const v=showGoal?(i<n*n-1?i+1:0):G.b[i]; if(!v) continue; let x=ox+(i%n)*cs, y=oy+(i/n|0)*cs; const a=G.anim[v];
+    if(a&&!showGoal){ const k=1-Math.pow(1-a.t,3); const fx=ox+(a.from%n)*cs, fy=oy+(a.from/n|0)*cs; x=fx+(x-fx)*k; y=fy+(y-fy)*k; }
+    const ok=!showGoal&&G.b[i]===i+1; rr(x+4,y+4,cs-8,cs-8,cs*.16); g.fillStyle=`hsl(${hue(v)},70%,${ok?58:46}%)`; g.fill(); rr(x+4,y+4,cs-8,(cs-8)*.45,cs*.16); g.fillStyle='rgba(255,255,255,.12)'; g.fill();
+    T(String(v),x+cs/2,y+cs/2+2,cs*.4,'#fff','center',700); }
+  if(G.won){ T('Solved! 🎉',W/2,oy+S+60,40,'#86efac','center',700); }
+  else { rr(W/2-120,H-96,240,60,16); g.fillStyle=G.peek?'#6366f1':'#4338ca'; g.fill(); T(G.peek?'Showing goal…':'👁 Hold to peek',W/2,H-66,22,'#fff','center',700); }
+}
+AK.init({ id:'slidetiles', title:'Slide Tiles', icon:'🔢', W, H, accent:'#6366f1', sub:'Slide the numbers back into order',
+  modes:[{k:'classic',n:'Classic',d:'4 × 4'},{k:'easy',n:'Easy',d:'3 × 3'},{k:'big',n:'Big',d:'5 × 5'}], daily:{mode:'classic'},
+  goals:[[3000,'Score 3,000',50],[5000,'Score 5,000',200],[9000,'Score 9,000 on Big',600]],
+  how:'Tap any tile in the same <b>row or column</b> as the gap and the whole line slides over. Arrow keys work too. Put the numbers back in order, <b>1</b> at the top-left and the gap at the bottom-right. Fewer moves and a faster time score more. Hold <b>Peek</b> to see the finished board.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(down) key(c); },
+  onPointer:(type,pt)=>{ if(!G||G.won) return; const inPeek=pt.x>W/2-120&&pt.x<W/2+120&&pt.y>H-96&&pt.y<H-36;
+    if(type==='down'){ if(inPeek){ G.peek=true; return; } const c=Math.floor((pt.x-G.ox)/G.cs), r=Math.floor((pt.y-G.oy)/G.cs); if(c>=0&&c<G.n&&r>=0&&r<G.n) slideAt(r*G.n+c); }
+    else if(type==='up') G.peek=false; } });
+AK.loop(update,draw);
+if(/[?&]test\b/.test(location.search)) window.__ST={ get G(){ return G; }, slideAt, manhattan };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
