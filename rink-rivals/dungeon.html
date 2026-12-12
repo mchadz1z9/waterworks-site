@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Tiny Dungeon</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Tiny Dungeon: a turn-based dungeon crawl. Every floor is randomly built. Each step you take, the monsters take one too.
+   Walk into a monster to bump-attack it, grab loot, and find the stairs down. How deep can you go? */
+(function(){
+const MW=21, MH=15, TS=40, W=MW*TS+40, H=MH*TS+130, OX=20, OY=100, VIS=5;
+const {rr,text,clamp,lerp}=AK;
+const MON=[ // emoji, name, hp, atk, xp, minFloor, behaviour
+ ['🟢','Slime',3,1,1,1,'slow'],['🦇','Bat',2,1,1,1,'flit'],['🕷️','Spider',4,2,2,2,'chase'],['🐍','Snake',5,2,2,3,'chase'],['👻','Ghost',6,3,3,4,'chase'],['🦂','Scorpion',8,3,4,6,'chase'],['🧟','Mummy',10,4,5,8,'slow']];
+const BOSS=['🐉','Dragon',18,5,20];
+let G=null;
+function R(a,b){ return a+Math.floor(Math.random()*(b-a+1)); }
+function newGame(mode){ G={mode,floor:0,gold:0,kills:0,hp:12,max:12,atk:2,def:0,over:false,t:0,fx:[],log:[],turns:0,shake:0}; nextFloor(); }
+function nextFloor(){ G.floor++; const m=Array.from({length:MH},()=>Array(MW).fill(1)); const rooms=[];
+  for(let k=0;k<80&&rooms.length<9;k++){ const w=R(3,6), h=R(3,4), x=R(1,MW-w-1), y=R(1,MH-h-1); if(rooms.some(r=>x<r.x+r.w+1&&x+w+1>r.x&&y<r.y+r.h+1&&y+h+1>r.y)) continue; rooms.push({x,y,w,h}); }
+  rooms.sort((a,b)=>a.x-b.x); for(const r of rooms) for(let y=r.y;y<r.y+r.h;y++) for(let x=r.x;x<r.x+r.w;x++) m[y][x]=0;
+  const cen=r=>[r.x+Math.floor(r.w/2),r.y+Math.floor(r.h/2)];
+  for(let i=1;i<rooms.length;i++){ let [x1,y1]=cen(rooms[i-1]); const [x2,y2]=cen(rooms[i]); const hf=Math.random()<.5;
+    if(hf){ while(x1!==x2){ m[y1][x1]=0; x1+=Math.sign(x2-x1); } while(y1!==y2){ m[y1][x1]=0; y1+=Math.sign(y2-y1); } } else { while(y1!==y2){ m[y1][x1]=0; y1+=Math.sign(y2-y1); } while(x1!==x2){ m[y1][x1]=0; x1+=Math.sign(x2-x1); } } m[y2][x2]=0; }
+  if(rooms.length>3&&Math.random()<.7){ const a=cen(rooms[0]), b=cen(rooms[rooms.length-1]); let [x,y]=[a[0],b[1]]; while(x!==b[0]){ m[y][x]=0; x+=Math.sign(b[0]-x); } } // a loop sometimes
+  G.map=m; G.seen=Array.from({length:MH},()=>Array(MW).fill(false)); G.rooms=rooms;
+  const start=cen(rooms[0]); G.px=start[0]; G.py=start[1]; G.dx=G.px; G.dy=G.py; const st=cen(rooms[rooms.length-1]); G.stairs=st;
+  const free=()=>{ for(let k=0;k<200;k++){ const r=rooms[R(1,rooms.length-1)], x=R(r.x,r.x+r.w-1), y=R(r.y,r.y+r.h-1); if((x!==st[0]||y!==st[1])&&!G.mons.some(o=>o.x===x&&o.y===y)&&!G.items.some(o=>o.x===x&&o.y===y)) return [x,y]; } return null; };
+  G.mons=[]; G.items=[];
+  const boss=G.floor%5===0; if(boss){ const f=free(); if(f){ const s=1+(G.floor/5-1)*.5; G.mons.push({x:f[0],y:f[1],dx:f[0],dy:f[1],e:BOSS[0],n:BOSS[1],hp:Math.round(BOSS[2]*s),max:Math.round(BOSS[2]*s),atk:Math.round(BOSS[3]*s),xp:BOSS[4],b:'chase',boss:true,awake:false}); } }
+  const pool=MON.filter(q=>q[5]<=G.floor), n=Math.min(12,3+Math.floor(G.floor*1.2));
+  for(let i=0;i<n;i++){ const q=pool[Math.floor(Math.random()*pool.length)], f=free(); if(!f) break; const bonus=Math.floor((G.floor-q[5])/3); G.mons.push({x:f[0],y:f[1],dx:f[0],dy:f[1],e:q[0],n:q[1],hp:q[2]+bonus,max:q[2]+bonus,atk:q[3]+Math.floor(bonus/2),xp:q[4],b:q[6],awake:false,skip:false}); }
+  const items=[['💰',5],['💰',5],['💰',4],['🧪',3],['🧪',2],['🗡️',1],['🛡️',1],['💎',1],['❤️',1]];
+  for(const [e,w] of items){ if(Math.random()<w/5){ const f=free(); if(f) G.items.push({x:f[0],y:f[1],e}); } }
+  reveal(); if(G.floor>1){ G.hp=Math.min(G.max,G.hp+3); say(`⬇️ Floor ${G.floor}${boss?' · 🐉 a dragon lives here!':''}`); AK.sfx('power'); } else say('Find the stairs ⬇️ to go deeper'); }
+function say(t){ G.log.unshift({t,a:3.5}); G.log=G.log.slice(0,3); }
+function walk(x,y){ return y>=0&&x>=0&&y<MH&&x<MW&&!G.map[y][x]; }
+function sight(x0,y0,x1,y1){ const n=Math.max(Math.abs(x1-x0),Math.abs(y1-y0)); for(let i=1;i<n;i++){ const x=Math.round(x0+(x1-x0)*i/n), y=Math.round(y0+(y1-y0)*i/n); if(G.map[y][x]) return false; } return true; }
+function reveal(){ for(let y=0;y<MH;y++) for(let x=0;x<MW;x++) if(Math.hypot(x-G.px,y-G.py)<=VIS&&sight(G.px,G.py,x,y)) G.seen[y][x]=true; }
+function visible(x,y){ return Math.hypot(x-G.px,y-G.py)<=VIS&&sight(G.px,G.py,x,y); }
+function fx(x,y,t,c){ G.fx.push({x:OX+x*TS+TS/2,y:OY+y*TS,t:1,txt:t,c}); }
+function hitMon(o){ const miss=Math.random()<.1; if(miss){ fx(o.x,o.y,'miss','#cbd5e1'); AK.sfx('swish'); return; } const d=G.atk+(Math.random()<.15?G.atk:0); o.hp-=d; fx(o.x,o.y,'-'+d,'#fde047'); AK.sfx('hit'); o.awake=true;
+  if(o.hp<=0){ G.mons=G.mons.filter(q=>q!==o); G.kills++; const g=o.boss?R(40,60):R(0,2)*o.xp; G.gold+=g+o.xp; say(`${o.e} ${o.n} defeated!${g?' +'+(g+o.xp)+' gold':''}`); AK.sfx(o.boss?'win':'coin');
+    if(o.boss){ G.max+=4; G.hp=G.max; G.atk++; say('🐉 Dragon down! +4 max HP, +1 attack'); } } }
+function step(dx,dy){ if(!G||G.over) return; const nx=G.px+dx, ny=G.py+dy;
+  if(dx||dy){ const o=G.mons.find(q=>q.x===nx&&q.y===ny); if(o) hitMon(o); else if(walk(nx,ny)){ G.px=nx; G.py=ny; AK.sfx('step'); pick(); if(nx===G.stairs[0]&&ny===G.stairs[1]){ nextFloor(); return; } } else return; }
+  else { if(G.hp<G.max&&Math.random()<.35){ G.hp++; fx(G.px,G.py,'+1','#4ade80'); } }
+  G.turns++; reveal(); monsters(); }
+function pick(){ const i=G.items.find(q=>q.x===G.px&&q.y===G.py); if(!i) return; G.items=G.items.filter(q=>q!==i);
+  const e=i.e; if(e==='💰'){ const g=R(3,8)+G.floor*2; G.gold+=g; say(`💰 +${g} gold`); AK.sfx('coin'); } else if(e==='💎'){ const g=25+G.floor*5; G.gold+=g; say(`💎 A gem! +${g} gold`); AK.sfx('coin'); }
+  else if(e==='🧪'){ const h=Math.min(G.max-G.hp,5); G.hp+=h; say(`🧪 Potion: +${h} HP`); AK.sfx('power'); } else if(e==='❤️'){ G.max+=2; G.hp+=2; say('❤️ Max HP +2'); AK.sfx('power'); }
+  else if(e==='🗡️'){ G.atk++; say(`🗡️ Sharper sword! Attack ${G.atk}`); AK.sfx('power'); } else if(e==='🛡️'){ G.def++; say(`🛡️ Better shield! Defense ${G.def}`); AK.sfx('power'); } }
+function monsters(){ for(const o of G.mons){ const see=visible(o.x,o.y); if(see) o.awake=true; if(!o.awake) continue;
+    if(o.b==='slow'){ o.skip=!o.skip; if(o.skip) continue; }
+    const dist=Math.abs(o.x-G.px)+Math.abs(o.y-G.py);
+    if(dist===1){ if(Math.random()<.15){ fx(G.px,G.py,'dodge','#cbd5e1'); continue; } const d=Math.max(1,o.atk-G.def); G.hp-=d; G.shake=.25; fx(G.px,G.py,'-'+d,'#f87171'); AK.sfx('hit');
+      if(G.hp<=0){ G.hp=0; die(o); return; } continue; }
+    let opts=[[1,0],[-1,0],[0,1],[0,-1]];
+    if(o.b==='flit'&&Math.random()<.5) opts.sort(()=>Math.random()-.5); else opts.sort((a,b)=>(Math.abs(o.x+a[0]-G.px)+Math.abs(o.y+a[1]-G.py))-(Math.abs(o.x+b[0]-G.px)+Math.abs(o.y+b[1]-G.py)));
+    for(const [ax,ay] of opts){ const x=o.x+ax, y=o.y+ay; if(walk(x,y)&&!(x===G.px&&y===G.py)&&!G.mons.some(q=>q!==o&&q.x===x&&q.y===y)){ if(o.b!=='flit'&&Math.abs(x-G.px)+Math.abs(y-G.py)>dist) break; o.x=x; o.y=y; break; } } } }
+function score(){ return G.gold+(G.floor-1)*100+G.kills*10; }
+function die(o){ G.over=true; AK.sfx('lose'); say(`💀 Knocked out by a ${o.n}`); const sc=score(); setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:`Knocked out on floor ${G.floor}`,stats:[['Floor',G.floor],['Gold',G.gold],['Monsters',G.kills],['Steps',G.turns]]}),1200); }
+function update(dt){ G.t+=dt; G.shake=Math.max(0,G.shake-dt); G.dx=lerp(G.dx,G.px,Math.min(1,dt*18)); G.dy=lerp(G.dy,G.py,Math.min(1,dt*18));
+  for(const o of G.mons){ o.dx=lerp(o.dx,o.x,Math.min(1,dt*14)); o.dy=lerp(o.dy,o.y,Math.min(1,dt*14)); } for(const f of G.fx){ f.t-=dt*1.2; f.y-=30*dt; } G.fx=G.fx.filter(f=>f.t>0); for(const l of G.log) l.a-=dt; }
+function draw(g){ g.fillStyle='#0c0a09'; g.fillRect(0,0,W,H);
+  if(!G){ text('🗝️',W/2,H/2,100,'#fff','center'); return; }
+  g.save(); if(G.shake>0) g.translate((Math.random()-.5)*8,(Math.random()-.5)*8);
+  for(let y=0;y<MH;y++) for(let x=0;x<MW;x++){ if(!G.seen[y][x]) continue; const v=visible(x,y), X=OX+x*TS, Y=OY+y*TS;
+    if(G.map[y][x]){ g.fillStyle=v?'#57534e':'#292524'; g.fillRect(X,Y,TS,TS); g.fillStyle=v?'#78716c':'#3f3a37'; g.fillRect(X,Y,TS,6); g.strokeStyle='rgba(0,0,0,.35)'; g.lineWidth=1; g.strokeRect(X+.5,Y+.5,TS-1,TS-1); }
+    else { g.fillStyle=v?((x+y)%2?'#a8a29e':'#9c958f'):'#3a3533'; g.fillRect(X,Y,TS,TS); } }
+  const [sx,sy]=G.stairs; if(G.seen[sy][sx]) text('🪜',OX+sx*TS+TS/2,OY+sy*TS+TS/2+2,26,'#fff','center',700,false);
+  for(const i of G.items) if(visible(i.x,i.y)) text(i.e,OX+i.x*TS+TS/2,OY+i.y*TS+TS/2+2+Math.sin(G.t*3+i.x)*2,24,'#fff','center',700,false);
+  for(const o of G.mons){ if(!visible(o.x,o.y)) continue; const X=OX+o.dx*TS+TS/2, Y=OY+o.dy*TS+TS/2;
+    text(o.e,X,Y+2,o.boss?34:28,'#fff','center',700,false); if(o.hp<o.max){ g.fillStyle='#450a0a'; g.fillRect(X-16,Y-22,32,5); g.fillStyle='#ef4444'; g.fillRect(X-16,Y-22,32*o.hp/o.max,5); } }
+  const PX=OX+G.dx*TS+TS/2, PY=OY+G.dy*TS+TS/2; g.beginPath(); g.arc(PX,PY,17,0,7); g.fillStyle='rgba(250,204,21,.25)'; g.fill(); text('🧝',PX,PY+2,28,'#fff','center',700,false);
+  for(const f of G.fx){ g.globalAlpha=Math.min(1,f.t*2); text(f.txt,f.x,f.y,20,f.c,'center'); g.globalAlpha=1; }
+  g.restore();
+  // HUD
+  rr(16,12,W-32,76,14); g.fillStyle='#1c1917'; g.fill();
+  text(`Floor ${G.floor}`,34,40,24,'#fde68a'); text(`💰 ${G.gold}`,34,72,18,'#fde047');
+  const bx=180; text('HP',bx,40,16,'#fca5a5'); rr(bx+30,30,200,18,9); g.fillStyle='#450a0a'; g.fill(); rr(bx+30,30,200*G.hp/G.max,18,9); g.fillStyle=G.hp/G.max<.35?'#ef4444':'#22c55e'; g.fill(); text(`${G.hp}/${G.max}`,bx+130,40,14,'#fff','center');
+  text(`🗡️ ${G.atk}   🛡️ ${G.def}   👾 ${G.kills}`,bx,72,17,'#e7e5e4');
+  text(`⭐ ${score().toLocaleString()}`,W-34,40,22,'#fde047','right');
+  const l=G.log[0]; if(l&&l.a>0){ g.globalAlpha=Math.min(1,l.a); text(l.t,W-34,72,16,'#e7e5e4','right'); g.globalAlpha=1; } }
+AK.init({ id:'dungeon', daily:'adventure', goals:[[300,'Reach 300 points',60],[800,'Reach 800 points',200],[2000,'Reach 2,000 points',600]],
+  title:'Tiny Dungeon', icon:'🗝️', W, H, accent:'#f59e0b', sub:'Every step you take, the monsters take one too.',
+  modes:[{k:'adventure',n:'Adventure',d:'New dungeon every run'}],
+  how:'Move with <b>arrow keys</b> / <b>WASD</b>, or <b>tap</b> next to your hero. Walk into a monster to attack it. Every time you move, the monsters move too, so think ahead! Grab 💰 gold, 🧪 potions, 🗡️ swords, 🛡️ shields and ❤️ hearts, then take the 🪜 stairs down. Press <b>Space</b> to wait a turn (you might heal a bit). A 🐉 dragon guards every 5th floor.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!G||!down) return; const d={ArrowUp:[0,-1],KeyW:[0,-1],ArrowDown:[0,1],KeyS:[0,1],ArrowLeft:[-1,0],KeyA:[-1,0],ArrowRight:[1,0],KeyD:[1,0],Space:[0,0],Period:[0,0]}[c]; if(d) step(d[0],d[1]); },
+  onPointer:(type,pt)=>{ if(type!=='down'||!G) return; const dx=pt.x-(OX+G.px*TS+TS/2), dy=pt.y-(OY+G.py*TS+TS/2); if(Math.abs(dx)<TS/2&&Math.abs(dy)<TS/2) return step(0,0);
+    if(Math.abs(dx)>Math.abs(dy)) step(Math.sign(dx),0); else step(0,Math.sign(dy)); } });
+AK.loop(dt=>{ if(G) update(Math.min(dt,1/30)); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__DG={ get G(){ return G; }, step };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
