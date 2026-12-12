@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Mill</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Mill: the old board game (also called nine men's morris). Place 9 pieces, then slide them. Line up 3 to make a mill and take a rival piece.
+   With only 3 pieces left you can fly anywhere. Drop to 2 pieces, or get boxed in, and you lose. */
+(function(){
+const W=640, H=860, CX=320, CY=470, PR=22;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const OFF=[[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0]];
+const PT=[]; for(let k=0;k<3;k++){ const s=260-k*88; for(let j=0;j<8;j++) PT.push({x:CX+OFF[j][0]*s,y:CY+OFF[j][1]*s}); }
+const ADJ=PT.map(()=>[]); const link=(a,b)=>{ ADJ[a].push(b); ADJ[b].push(a); };
+for(let k=0;k<3;k++) for(let j=0;j<8;j++) link(k*8+j,k*8+(j+1)%8); for(const j of [1,3,5,7]){ link(j,8+j); link(8+j,16+j); }
+const MILLS=[]; for(let k=0;k<3;k++) for(const j of [0,2,4,6]) MILLS.push([k*8+j,k*8+j+1,k*8+(j+2)%8]); for(const j of [1,3,5,7]) MILLS.push([j,8+j,16+j]);
+const MILLS_AT=PT.map((_,i)=>MILLS.filter(m=>m.includes(i)));
+let G=null;
+function inMill(b,i){ const p=b[i]; return p&&MILLS_AT[i].some(m=>m.every(x=>b[x]===p)); }
+function removable(b,p){ const opp=[]; for(let i=0;i<24;i++) if(b[i]===-p) opp.push(i); const free=opp.filter(i=>!inMill(b,i)); return free.length?free:opp; }
+function count(b,p){ let n=0; for(const v of b) if(v===p) n++; return n; }
+// state: {b, hand:{1:n,-1:n}}
+function gen(S,p){ const out=[]; const b=S.b; const hand=S.hand[p];
+  const add=(from,to)=>{ const nb=b.slice(); if(from>=0) nb[from]=0; nb[to]=p; if(MILLS_AT[to].some(m=>m.every(x=>nb[x]===p))) for(const r of removable(nb,p)) out.push({from,to,rem:r}); else out.push({from,to,rem:-1}); };
+  if(hand>0){ for(let i=0;i<24;i++) if(!b[i]) add(-1,i); return out; }
+  const fly=count(b,p)===3;
+  for(let i=0;i<24;i++){ if(b[i]!==p) continue; if(fly){ for(let j=0;j<24;j++) if(!b[j]) add(i,j); } else for(const j of ADJ[i]) if(!b[j]) add(i,j); }
+  return out; }
+function applyM(S,m,p){ const b=S.b.slice(); if(m.from>=0) b[m.from]=0; b[m.to]=p; if(m.rem>=0) b[m.rem]=0; const hand={1:S.hand[1],'-1':S.hand[-1]}; if(m.from<0) hand[p]--; return {b,hand}; }
+function lost(S,p){ return S.hand[p]===0&&(count(S.b,p)+S.hand[p]<3||gen(S,p).length===0); }
+function evalS(S,p){ const b=S.b; let s=(count(b,p)+S.hand[p]-count(b,-p)-S.hand[-p])*120;
+  for(const m of MILLS){ let a=0,c=0; for(const x of m){ if(b[x]===p)a++; else if(b[x]===-p)c++; } if(a===3)s+=25; else if(c===3)s-=25; else if(a===2&&!c)s+=12; else if(c===2&&!a)s-=12; }
+  if(!S.hand[p]&&!S.hand[-p]){ let mp=0, mo=0; for(let i=0;i<24;i++){ if(b[i]===p) for(const j of ADJ[i]) if(!b[j]) mp++; if(b[i]===-p) for(const j of ADJ[i]) if(!b[j]) mo++; } s+=(mp-mo)*3; }
+  return s; }
+function search(S,p,d,a,bt,dl){ if(lost(S,p)) return -100000-d; if(d===0||performance.now()>dl) return evalS(S,p);
+  const L=gen(S,p); L.sort((x,y)=>(y.rem>=0)-(x.rem>=0));
+  for(const m of L){ const v=-search(applyM(S,m,p),-p,d-1,-bt,-a,dl); if(v>a) a=v; if(a>=bt) break; } return a; }
+function cpuPick(S,p,mode){ const L=gen(S,p); if(!L.length) return null; if(mode==='easy'&&Math.random()<.35) return L[Math.floor(Math.random()*L.length)];
+  const depth=mode==='easy'?1:(S.hand[p]>0?3:4); const dl=performance.now()+650; let best=L[0], bv=-1e9;
+  for(const m of L){ const v=-search(applyM(S,m,p),-p,depth,-1e9,1e9,dl)+Math.random()*(mode==='easy'?40:3); if(v>bv){ bv=v; best=m; } } return best; }
+function newGame(mode){ G={mode,S:{b:new Array(24).fill(0),hand:{1:9,'-1':9}},turn:1,over:false,t:0,sel:-1,removing:false,pend:null,cpuT:0,quiet:0,moves:0,msg:'',msgT:9,last:null,taken:{1:0,'-1':0},flash:[]}; }
+const isCpu=p=>G.mode!=='2p'&&p===-1;
+function commit(m){ const p=G.turn; G.S=applyM(G.S,m,p); G.last=m; G.moves++; G.sel=-1; G.removing=false; G.pend=null;
+  if(m.rem>=0){ G.taken[p]++; G.quiet=0; AK.sfx('pop'); G.flash.push({i:m.rem,t:0}); } else { G.quiet++; AK.tone(p===1?520:360,.06,'triangle',.05); }
+  G.turn=-p; G.cpuT=0;
+  if(lost(G.S,G.turn)) end(p); else if(G.quiet>=60&&!G.S.hand[1]&&!G.S.hand[-1]) end(0); }
+function end(w){ G.over=true; const me=count(G.S.b,1)+G.S.hand[1]; let sc, title, win=false;
+  if(G.mode==='2p'){ win=true; sc=500+(w?Math.max(me,count(G.S.b,-1)+G.S.hand[-1])*60:0); title=w===0?'Draw!':(w>0?'White':'Black')+' wins!'; }
+  else if(w>0){ win=true; sc=(G.mode==='hard'?2000:800)+me*60; title='You win!'; } else if(w===0){ sc=300+G.taken[1]*30; title='Draw!'; } else { sc=G.taken[1]*40; title='CPU wins!'; }
+  AK.sfx(win?'win':'lose'); setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title,win,stats:[['Pieces taken',G.taken[1]],['Pieces lost',G.taken[-1]],['Moves',G.moves]]}),1200); }
+function update(dt){ if(!G) return; G.t+=dt; G.msgT+=dt; for(const f of G.flash) f.t+=dt; G.flash=G.flash.filter(f=>f.t<.6);
+  if(G.over) return; if(isCpu(G.turn)){ G.cpuT+=dt; if(G.cpuT>.6){ const m=cpuPick(G.S,-1,G.mode); if(m) commit(m); else end(1); } } }
+function stone(g,x,y,p,a,sel){ g.save(); g.globalAlpha=a==null?1:a; g.fillStyle='rgba(0,0,0,.4)'; g.beginPath(); g.arc(x+2,y+4,PR,0,7); g.fill();
+  const gr=g.createRadialGradient(x-6,y-7,2,x,y,PR); if(p===1){ gr.addColorStop(0,'#fff'); gr.addColorStop(1,'#d6d3d1'); } else { gr.addColorStop(0,'#57534e'); gr.addColorStop(1,'#0c0a09'); } g.fillStyle=gr; g.beginPath(); g.arc(x,y,PR,0,7); g.fill();
+  if(sel){ g.strokeStyle='#facc15'; g.lineWidth=4; g.beginPath(); g.arc(x,y,PR+5,0,7); g.stroke(); } g.restore(); }
+function draw(g){ g.fillStyle='#292524'; g.fillRect(0,0,W,H); if(!G) return; const S=G.S;
+  const names=G.mode==='2p'?['White','Black']:['You','CPU'];
+  for(let k=0;k<2;k++){ const p=k?-1:1, x=k?W-230:20, on=G.turn===p&&!G.over; rr(x,22,210,84,18); g.fillStyle=on?'#facc15':'#44403c'; g.fill(); stone(g,x+38,64,p);
+    T(names[k],x+124,48,24,on?'#1c1917':'#fafaf9','center',700); T('Hand '+S.hand[p]+' · Board '+count(S.b,p),x+124,84,16,on?'#292524':'#d6d3d1','center',600); }
+  const human=!G.over&&!isCpu(G.turn);
+  const msg=G.over?'':G.removing?'Mill! Tap a '+(G.turn===1?(G.mode==='2p'?'black':'CPU'):'white')+' piece to take it':isCpu(G.turn)?'CPU is thinking…':S.hand[G.turn]>0?'Place a piece ('+S.hand[G.turn]+' left)':count(S.b,G.turn)===3?'3 pieces left: you can fly anywhere!':'Move a piece along a line';
+  T(msg,W/2,140,21,G.removing?'#fca5a5':'#fde68a','center',700);
+  rr(CX-290,CY-290,580,580,26); g.fillStyle='#a16207'; g.fill(); rr(CX-280,CY-280,560,560,22); g.fillStyle='#ca8a04'; g.fill();
+  g.strokeStyle='#422006'; g.lineWidth=6; for(let k=0;k<3;k++){ const s=260-k*88; g.strokeRect(CX-s,CY-s,2*s,2*s); } for(const j of [1,3,5,7]){ g.beginPath(); g.moveTo(PT[j].x,PT[j].y); g.lineTo(PT[16+j].x,PT[16+j].y); g.stroke(); }
+  // completed mills glow
+  for(const m of MILLS){ const p=S.b[m[0]]; if(p&&m.every(x=>S.b[x]===p)){ g.strokeStyle=p===1?'rgba(255,255,255,.55)':'rgba(0,0,0,.5)'; g.lineWidth=12; g.beginPath(); g.moveTo(PT[m[0]].x,PT[m[0]].y); g.lineTo(PT[m[2]].x,PT[m[2]].y); g.stroke(); } }
+  const L=human&&!G.removing?gen(S,G.turn):[];
+  for(let i=0;i<24;i++){ const q=PT[i]; g.fillStyle='#422006'; g.beginPath(); g.arc(q.x,q.y,9,0,7); g.fill(); }
+  if(G.last){ for(const i of [G.last.from,G.last.to]) if(i>=0){ g.fillStyle='rgba(250,204,21,.35)'; g.beginPath(); g.arc(PT[i].x,PT[i].y,PR+9,0,7); g.fill(); } }
+  for(let i=0;i<24;i++){ if(S.b[i]) stone(g,PT[i].x,PT[i].y,S.b[i],1,i===G.sel); }
+  if(human&&!G.removing){ const tg=new Set(L.filter(m=>S.hand[G.turn]>0||m.from===G.sel).map(m=>m.to)); if(S.hand[G.turn]>0||G.sel>=0) for(const i of tg){ g.fillStyle='rgba(134,239,172,.75)'; g.beginPath(); g.arc(PT[i].x,PT[i].y,10,0,7); g.fill(); } }
+  if(G.removing){ for(const i of removable(G.pend.nb,G.turn)){ const a=.5+.5*Math.sin(G.t*8); g.strokeStyle=`rgba(248,113,113,${a})`; g.lineWidth=4; g.beginPath(); g.arc(PT[i].x,PT[i].y,PR+6,0,7); g.stroke(); } }
+  for(const f of G.flash){ g.fillStyle=`rgba(248,113,113,${1-f.t/.6})`; g.beginPath(); g.arc(PT[f.i].x,PT[f.i].y,PR+f.t*40,0,7); g.fill(); }
+  // pieces still in hand
+  for(let k=0;k<2;k++){ const p=k?-1:1; for(let n=0;n<S.hand[p];n++) stone(g,60+n*30+(k?280:0)-(k?0:0),CY+330,p,.9); }
+}
+AK.init({ id:'mill', goals:[[800,'Beat the Easy CPU',100],[2000,'Beat the Hard CPU',400],[2400,'Beat Hard with 7+ pieces',800]],
+  title:'Mill', icon:'⚪', W, H, accent:'#ca8a04', sub:'Line up three, take a piece',
+  modes:[{k:'easy',n:'vs Easy CPU',d:'Friendly'},{k:'hard',n:'vs Hard CPU',d:'Plans ahead'},{k:'2p',n:'2 players',d:'Pass and play'}],
+  how:'Each side has <b>9 pieces</b>. First, take turns <b>placing</b> them on the dots. Then take turns <b>sliding</b> a piece along a line to an empty dot next to it. Get <b>3 in a row</b> on a line (a mill) to take one of your rival\'s pieces. Pieces in a mill are safe unless there is nothing else to take. With only <b>3 pieces</b> left you can jump to any empty dot. Get your rival down to 2 pieces, or leave them with no moves, to win.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over||isCpu(G.turn)) return; let i=-1, bd=40; PT.forEach((q,k)=>{ const d=Math.hypot(q.x-pt.x,q.y-pt.y); if(d<bd){ bd=d; i=k; } }); if(i<0) return;
+    const S=G.S, p=G.turn;
+    if(G.removing){ if(removable(G.pend.nb,p).includes(i)) commit({from:G.pend.from,to:G.pend.to,rem:i}); else AK.tone(160,.05,'square',.03); return; }
+    const L=gen(S,p);
+    const tryTo=(from)=>{ const ms=L.filter(m=>m.from===from&&m.to===i); if(!ms.length) return false; if(ms[0].rem<0){ commit(ms[0]); return true; }
+      const nb=S.b.slice(); if(from>=0) nb[from]=0; nb[i]=p; G.removing=true; G.pend={from,to:i,nb}; G.sel=-1; AK.sfx('power'); return true; };
+    if(S.hand[p]>0){ if(!tryTo(-1)) AK.tone(160,.05,'square',.03); return; }
+    if(S.b[i]===p){ if(L.some(m=>m.from===i)){ G.sel=i; AK.sfx('click'); } else AK.tone(160,.05,'square',.03); return; }
+    if(G.sel>=0&&!S.b[i]){ if(!tryTo(G.sel)) AK.tone(160,.05,'square',.03); } } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__ML={ get G(){ return G; }, gen, applyM, cpuPick, lost, PT, removable, MILLS };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
