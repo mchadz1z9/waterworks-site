@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Untangle</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Untangle: drag the dots until no two strings cross. Every puzzle is built from random straight lines,
+   so a tangle-free layout always exists. */
+(function(){
+const W=640, H=860, NR=15, FY=150, FH=620;
+const {rr,text,clamp}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+let G=null, drag=null;
+function build(L){ // L random lines; nodes are their crossings; edges join neighbouring crossings on each line
+  for(let tries=0;tries<50;tries++){ const lines=[]; for(let i=0;i<L;i++){ const a=Math.random()*Math.PI; const px=Math.random()*2-1, py=Math.random()*2-1; lines.push({px,py,dx:Math.cos(a),dy:Math.sin(a)}); }
+    const nodes=[], onLine=lines.map(()=>[]); let bad=false;
+    for(let i=0;i<L;i++) for(let j=i+1;j<L;j++){ const A=lines[i], B=lines[j]; const den=A.dx*B.dy-A.dy*B.dx; if(Math.abs(den)<.05){ bad=true; break; }
+      const t=((B.px-A.px)*B.dy-(B.py-A.py)*B.dx)/den; const s=((B.px-A.px)*A.dy-(B.py-A.py)*A.dx)/den; const id=nodes.length; nodes.push({x:A.px+A.dx*t,y:A.py+A.dy*t}); onLine[i].push([t,id]); onLine[j].push([s,id]); }
+    if(bad) continue; const edges=[]; for(const ol of onLine){ ol.sort((a,b)=>a[0]-b[0]); for(let k=1;k<ol.length;k++) edges.push([ol[k-1][1],ol[k][1]]); }
+    return {n:nodes.length,edges,nodes}; }
+  return null; }
+function cross(a,b,c,d){ const o=(p,q,r)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x); const d1=o(c,d,a), d2=o(c,d,b), d3=o(a,b,c), d4=o(a,b,d); return ((d1>0&&d2<0)||(d1<0&&d2>0))&&((d3>0&&d4<0)||(d3<0&&d4>0)); }
+function crossings(){ const E=G.edges, P=G.pos; const bad=new Set(); let n=0;
+  for(let i=0;i<E.length;i++) for(let j=i+1;j<E.length;j++){ const [a,b]=E[i], [c,d]=E[j]; if(a===c||a===d||b===c||b===d) continue; if(cross(P[a],P[b],P[c],P[d])){ n++; bad.add(i); bad.add(j); } }
+  return {n,bad}; }
+function newGame(mode){ G={mode,level:0,score:0,over:false,t:0,lvN:mode==='relax'?8:7}; nextLevel(); }
+function nextLevel(){ G.level++; const L=Math.min(10,3+G.level); const g=build(L); G.edges=g.edges; G.n=g.n; G.sol=g.nodes;
+  // scramble onto a circle in random order, with a check that it starts tangled
+  const R=Math.min(260,FH/2-30), cx=W/2, cy=FY+FH/2; let tries=0;
+  do { const order=[...Array(g.n).keys()].sort(()=>Math.random()-.5); G.pos=[]; order.forEach((id,k)=>{ const a=k/g.n*Math.PI*2; G.pos[id]={x:cx+Math.cos(a)*R,y:cy+Math.sin(a)*R}; }); tries++; } while(crossings().n<g.n/2&&tries<30);
+  G.cr=crossings(); G.start=G.cr.n; G.moves=0; G.lt=0; G.done=false; G.doneT=0; }
+function solved(){ G.done=true; G.doneT=0; const par=20+G.n*4; const tb=G.mode==='relax'?0:Math.max(0,Math.round((par-G.lt)*8)); const pts=G.level*150+tb; G.lastPts=pts; G.score+=pts; AK.sfx('win'); }
+function next(){ if(G.level>=G.lvN){ G.over=true; const sc=G.score; AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'All untangled!',win:true,stats:[['Puzzles',G.lvN],['Biggest',G.n+' dots']]}); return; } nextLevel(); }
+function update(dt){ if(!G) return; G.t+=dt; if(!G.done) G.lt+=dt; else G.doneT+=dt; }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0c0a09'); bg.addColorStop(1,'#1c1917'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  T('Puzzle '+G.level+' / '+G.lvN,24,40,26,'#fafaf9','left',700); T(G.score.toLocaleString()+' pts',W-24,40,26,'#fbbf24','right',700);
+  T(G.done?'Untangled! ✨':'Crossings: '+G.cr.n,24,90,24,G.done?'#86efac':G.cr.n?'#fca5a5':'#86efac','left',700);
+  if(G.mode!=='relax') T('⏱ '+Math.floor(G.lt)+'s',W-24,90,22,'#d6d3d1','right',600);
+  rr(20,FY-10,W-40,FH+20,22); g.fillStyle='rgba(255,255,255,.03)'; g.fill();
+  const P=G.pos; g.lineCap='round';
+  G.edges.forEach(([a,b],i)=>{ const bad=G.cr.bad.has(i); g.strokeStyle=G.done?'#4ade80':bad?'#f87171':'#a8a29e'; g.lineWidth=bad?3.5:4; g.beginPath(); g.moveTo(P[a].x,P[a].y); g.lineTo(P[b].x,P[b].y); g.stroke(); });
+  for(let i=0;i<G.n;i++){ const p=P[i], on=drag&&drag.i===i; g.fillStyle='rgba(0,0,0,.4)'; g.beginPath(); g.arc(p.x+2,p.y+3,NR,0,7); g.fill();
+    const gr=g.createRadialGradient(p.x-4,p.y-4,2,p.x,p.y,NR); gr.addColorStop(0,'#fff'); gr.addColorStop(1,G.done?'#22c55e':on?'#facc15':'#3b82f6'); g.fillStyle=gr; g.beginPath(); g.arc(p.x,p.y,on?NR+3:NR,0,7); g.fill(); }
+  if(G.done){ g.globalAlpha=Math.min(1,G.doneT*3); rr(W/2-150,H-110,300,70,18); g.fillStyle='#16a34a'; g.fill(); T(G.level>=G.lvN?'Finish  (+'+G.lastPts+')':'Next  (+'+G.lastPts+') →',W/2,H-75,26,'#fff','center',700); g.globalAlpha=1; }
+  else T('Drag the dots so no lines cross',W/2,H-70,20,'#78716c','center',600); }
+AK.init({ id:'untangle', title:'Untangle', icon:'🕸️', W, H, accent:'#3b82f6', sub:'Drag the dots until no lines cross',
+  modes:[{k:'classic',n:'Classic',d:'7 puzzles, beat the clock'},{k:'relax',n:'Relax',d:'8 puzzles, no timer'}],
+  goals:[[3000,'Score 3,000',50],[5000,'Score 5,000',200],[6500,'Score 6,500',600]],
+  how:'<b>Drag</b> the dots around. Lines that cross another line glow <b>red</b>. Move things until there are no crossings left. Every puzzle can be solved. Each one adds more dots, and in Classic a quick solve earns a time bonus.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>{ newGame(m); drag=null; }, onQuit:()=>{ G=null; drag=null; },
+  onKey:(c,down)=>{ if(down&&G&&G.done&&(c==='Enter'||c==='Space')) next(); },
+  onPointer:(type,pt)=>{ if(!G||G.over) return;
+    if(type==='down'){ if(G.done){ if(G.doneT>.3&&pt.y>H-120) next(); return; } let best=-1, bd=34; G.pos.forEach((p,i)=>{ const d=Math.hypot(p.x-pt.x,p.y-pt.y); if(d<bd){ bd=d; best=i; } }); if(best>=0){ drag={i:best,ox:G.pos[best].x-pt.x,oy:G.pos[best].y-pt.y}; AK.sfx('click'); } return; }
+    if(type==='move'&&drag){ G.pos[drag.i]={x:clamp(pt.x+drag.ox,30,W-30),y:clamp(pt.y+drag.oy,FY,FY+FH)}; G.cr=crossings(); return; }
+    if(type==='up'&&drag){ drag=null; G.moves++; G.cr=crossings(); if(G.cr.n===0) solved(); else AK.tone(300+Math.max(0,20-G.cr.n)*20,.04,'sine',.03); } } });
+AK.loop(update,draw);
+if(/[?&]test\b/.test(location.search)) window.__UT={ get G(){ return G; }, crossings, build, solved, next };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

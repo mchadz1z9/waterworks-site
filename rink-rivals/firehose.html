@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Fire Hose</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Fire Hose: hold to spray water at the burning windows. Fires grow and spread, so keep the building from burning down.
+   Rescue the pets that pop up in windows for bonus points. */
+(function(){
+const W=640, H=860, {rr,text,clamp}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const COLS=4, ROWS=5, BX=90, BY=110, WW=92, WH=86, GX=24, GY=24, GROUND=760, GRAV=520, SPD=820;
+let G=null;
+const win=(r,c)=>G.wins[r*COLS+c];
+const wx=c=>BX+c*(WW+GX), wy=r=>BY+r*(WH+GY);
+function newGame(mode){ G={mode,score:0,t:0,over:false,damage:0,tank:1,spray:false,aim:{x:W/2,y:300},truckX:W/2,drops:[],steam:[],fx:[],put:0,saved:0,spawnT:2,petT:8,wave:1,
+  wins:Array.from({length:COLS*ROWS},()=>({fire:0,pet:null,char:0}))}; }
+function rate(){ return G.mode==='hard'?1.5:1; }
+function ignite(i){ const w=G.wins[i]; if(w.fire<=0){ w.fire=.15; AK.tone(120,.15,'sawtooth',.03); } }
+function update(dt){ if(!G||G.over) return; G.t+=dt; G.wave=1+Math.floor(G.t/30);
+  for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1.2);
+  // truck follows the aim slowly
+  G.truckX+=clamp(G.aim.x-G.truckX,-220*dt,220*dt); G.truckX=clamp(G.truckX,70,W-70);
+  // spawn fires
+  G.spawnT-=dt*rate(); if(G.spawnT<=0){ const cold=G.wins.map((w,i)=>w.fire<=0?i:-1).filter(i=>i>=0); if(cold.length) ignite(cold[Math.floor(Math.random()*cold.length)]); G.spawnT=Math.max(1.1,4.2-G.wave*.45)*(.7+Math.random()*.6); }
+  G.petT-=dt; if(G.petT<=0){ const ok=G.wins.map((w,i)=>!w.pet?i:-1).filter(i=>i>=0); if(ok.length){ const i=ok[Math.floor(Math.random()*ok.length)]; G.wins[i].pet={k:['🐱','🐶','🐹','🐰'][Math.floor(Math.random()*4)],t:0}; ignite(i); } G.petT=9+Math.random()*6; }
+  // fire growth and spread
+  let burning=0;
+  G.wins.forEach((w,i)=>{ if(w.fire>0){ w.fire=Math.min(1,w.fire+dt*(.05+G.wave*.012)*rate()); burning+=w.fire; w.char=Math.min(1,w.char+dt*.02*w.fire);
+      if(w.fire>=1&&Math.random()<dt*.25*rate()){ const r=i/COLS|0, c=i%COLS; const nb=[[r-1,c],[r+1,c],[r,c-1],[r,c+1]].filter(([a,b])=>a>=0&&b>=0&&a<ROWS&&b<COLS); const [a,b]=nb[Math.floor(Math.random()*nb.length)]; ignite(a*COLS+b); }
+      if(w.pet){ w.pet.t+=dt*w.fire; if(w.pet.t>9){ w.pet=null; G.fx.push({txt:'Pet escaped the back way',x:wx(i%COLS)+WW/2,y:wy(i/COLS|0),t:0,col:'#fde68a'}); } } }
+    else if(w.pet){ G.saved++; const pts=150*G.wave; G.score+=pts; AK.sfx('coin'); G.fx.push({txt:w.pet.k+' saved! +'+pts,x:wx(i%COLS)+WW/2,y:wy(i/COLS|0)+20,t:0,col:'#86efac'}); w.pet=null; } });
+  G.damage+=burning*dt*.012*rate(); G.damage=Math.max(0,G.damage-dt*.002);
+  if(G.damage>=1){ G.damage=1; end(); return; }
+  G.score+=dt*5*G.wave;
+  // spraying
+  if(G.spray&&G.tank>0){ G.tank=Math.max(0,G.tank-dt*.22); const nx=G.truckX, ny=GROUND-150; for(let k=0;k<3;k++){ const a=aimAngle(nx,ny,G.aim.x,G.aim.y)+(Math.random()-.5)*.05; const v=SPD*(.96+Math.random()*.08); G.drops.push({x:nx,y:ny,vx:Math.cos(a)*v,vy:Math.sin(a)*v,t:0}); }
+    if(Math.random()<dt*20) AK.noise(.04,.015,1800); }
+  else if(!G.spray) G.tank=Math.min(1,G.tank+dt*.16); else if(G.tank<=0&&Math.random()<dt*3) AK.tone(200,.05,'square',.02);
+  for(const d of G.drops){ d.t+=dt; d.vy+=GRAV*dt; d.x+=d.vx*dt; d.y+=d.vy*dt;
+    const c=Math.floor((d.x-BX)/(WW+GX)), r=Math.floor((d.y-BY)/(WH+GY));
+    if(c>=0&&c<COLS&&r>=0&&r<ROWS&&d.x-wx(c)<WW&&d.y-wy(r)<WH){ const w=win(r,c); if(w.fire>0){ w.fire-=.012; d.dead=true; if(Math.random()<.3) G.steam.push({x:d.x,y:d.y,t:0}); if(w.fire<=0){ w.fire=0; G.put++; const pts=50*G.wave; G.score+=pts; AK.sfx('swish'); G.fx.push({txt:'+'+pts,x:wx(c)+WW/2,y:wy(r)+WH/2,t:0,col:'#bae6fd'}); } } }
+    if(d.y>GROUND||d.x<-20||d.x>W+20||d.t>2.5) d.dead=true; }
+  G.drops=G.drops.filter(d=>!d.dead); for(const s of G.steam) s.t+=dt; G.steam=G.steam.filter(s=>s.t<.8); }
+function aimAngle(x0,y0,x1,y1){ const dx=x1-x0, dy=-(y1-y0), v=SPD, g=GRAV; const disc=v**4-g*(g*dx*dx+2*dy*v*v); if(disc<0) return Math.atan2(y1-y0,x1-x0);
+  const ang=Math.atan((v*v-Math.sqrt(disc))/(g*Math.abs(dx)||1)); return dx>=0?-ang:Math.PI+ang; }
+function end(){ G.over=true; AK.sfx('lose'); const sc=Math.round(G.score); setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'The building burned down!',stats:[['Fires out',G.put],['Pets saved',G.saved],['Time',Math.floor(G.t)+'s']]}),700); }
+function flame(g,x,y,s,t){ for(let k=0;k<3;k++){ const ph=t*8+k*2; const h=s*(1-k*.25)*(1+Math.sin(ph)*.1); g.fillStyle=['#ef4444','#f97316','#fde047'][k]; g.beginPath(); g.moveTo(x-h*.45,y); g.quadraticCurveTo(x-h*.5,y-h*.6,x+Math.sin(ph)*h*.1,y-h); g.quadraticCurveTo(x+h*.5,y-h*.6,x+h*.45,y); g.closePath(); g.fill(); } }
+function draw(g){ const sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#1e1b4b'); sky.addColorStop(1,'#7c2d12'); g.fillStyle=sky; g.fillRect(0,0,W,H); if(!G) return;
+  // building
+  g.fillStyle='#7f1d1d'; g.fillRect(BX-30,BY-40,COLS*(WW+GX)-GX+60,GROUND-BY+40); g.fillStyle='#991b1b'; for(let y=BY-40;y<GROUND;y+=18) for(let x=BX-30+((y/18|0)%2)*20;x<BX+COLS*(WW+GX)+20;x+=40) g.fillRect(x,y,36,14);
+  g.fillStyle='#450a0a'; g.fillRect(BX-40,BY-52,COLS*(WW+GX)-GX+80,16);
+  G.wins.forEach((w,i)=>{ const c=i%COLS, r=i/COLS|0, x=wx(c), y=wy(r);
+    g.fillStyle=w.fire>0?`rgb(${80+w.fire*120},${40+w.fire*40},20)`:`rgb(${30+40*(1-w.char)},${50+60*(1-w.char)},${70+90*(1-w.char)})`; g.fillRect(x,y,WW,WH);
+    g.strokeStyle='#e7e5e4'; g.lineWidth=5; g.strokeRect(x,y,WW,WH); g.lineWidth=3; g.beginPath(); g.moveTo(x+WW/2,y); g.lineTo(x+WW/2,y+WH); g.moveTo(x,y+WH/2); g.lineTo(x+WW,y+WH/2); g.stroke();
+    if(w.pet) T(w.pet.k,x+WW/2,y+WH/2+4,40,'#fff','center',700);
+    if(w.fire>0) flame(g,x+WW/2,y+WH-2,20+w.fire*70,G.t+i);
+    if(w.pet&&w.fire>0){ T('HELP!',x+WW/2,y-8,16,'#fef08a','center',700); } });
+  // smoke
+  g.fillStyle='rgba(80,80,80,.25)'; G.wins.forEach((w,i)=>{ if(w.fire>.5){ const x=wx(i%COLS)+WW/2, y=wy(i/COLS|0); for(let k=0;k<3;k++){ const s=(G.t*.6+k/3+i*.13)%1; g.beginPath(); g.arc(x+Math.sin(s*6+i)*12,y-s*80,10+s*22,0,7); g.fill(); } } });
+  g.fillStyle='#374151'; g.fillRect(0,GROUND,W,H-GROUND); g.fillStyle='#4b5563'; g.fillRect(0,GROUND,W,8);
+  // water
+  g.fillStyle='#7dd3fc'; for(const d of G.drops) g.fillRect(d.x-2.5,d.y-2.5,5,5);
+  for(const s of G.steam){ g.fillStyle=`rgba(226,232,240,${.5*(1-s.t/.8)})`; g.beginPath(); g.arc(s.x,s.y-s.t*40,6+s.t*14,0,7); g.fill(); }
+  // truck
+  const tx=G.truckX; g.fillStyle='#dc2626'; rr(tx-70,GROUND-70,140,56,10); g.fill(); g.fillStyle='#fef3c7'; g.fillRect(tx-58,GROUND-62,36,22); g.fillStyle='#111'; for(const o of [-42,42]){ g.beginPath(); g.arc(tx+o,GROUND-12,15,0,7); g.fill(); }
+  g.fillStyle='#fde047'; g.fillRect(tx-70,GROUND-36,140,6);
+  const a=aimAngle(tx,GROUND-150,G.aim.x,G.aim.y); g.strokeStyle='#9ca3af'; g.lineWidth=10; g.beginPath(); g.moveTo(tx+20,GROUND-70); g.lineTo(tx,GROUND-150); g.stroke();
+  g.save(); g.translate(tx,GROUND-150); g.rotate(a); g.fillStyle='#fbbf24'; g.fillRect(-6,-7,40,14); g.restore();
+  // aim marker
+  g.strokeStyle='rgba(186,230,253,.7)'; g.lineWidth=2; g.beginPath(); g.arc(G.aim.x,G.aim.y,14,0,7); g.stroke();
+  // hud
+  rr(16,20,240,30,15); g.fillStyle='rgba(0,0,0,.4)'; g.fill(); rr(20,24,232*(1-G.damage),22,11); g.fillStyle=G.damage>.7?'#ef4444':'#22c55e'; g.fill(); T('🏢 '+Math.round((1-G.damage)*100)+'%',136,35,16,'#fff','center',700);
+  rr(W-256,20,240,30,15); g.fillStyle='rgba(0,0,0,.4)'; g.fill(); if(G.tank>0){ rr(W-252,24,232*G.tank,22,11); g.fillStyle='#0ea5e9'; g.fill(); } T('💧 Tank',W-136,35,16,'#fff','center',700);
+  T(Math.round(G.score).toLocaleString(),W/2,35,28,'#fde68a','center',700); T('Wave '+G.wave,W/2,72,18,'#fecaca','center',700);
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.2); T(f.txt,f.x,f.y-f.t*40,22,f.col,'center',700); g.globalAlpha=1; }
+  if(G.t<5) T('Hold to spray, let go to refill',W/2,GROUND+50,22,'#fff','center',700); }
+AK.init({ id:'firehose', title:'Fire Hose', icon:'🚒', W, H, accent:'#ef4444', sub:'Spray the fires, save the pets',
+  modes:[{k:'classic',n:'Classic',d:'Fires speed up every wave'},{k:'hard',n:'Hard',d:'Fires spread faster'}],
+  goals:[[2000,'Score 2,000',50],[6000,'Score 6,000',200],[12000,'Score 12,000',600]],
+  how:'<b>Hold</b> anywhere to spray water at that spot. The truck drives to follow you. Water arcs, so aim a little high for the top floors. Let go to <b>refill the tank</b>. Fires grow and spread to the windows next to them. If the building health hits 0, it is game over. Put out windows with <b>pets</b> in them to rescue them for big bonuses.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!G) return; if(c==='Space') G.spray=down; const step=40; if(down){ if(c==='ArrowLeft') G.aim.x-=step; if(c==='ArrowRight') G.aim.x+=step; if(c==='ArrowUp') G.aim.y-=step; if(c==='ArrowDown') G.aim.y+=step; G.aim.x=clamp(G.aim.x,0,W); G.aim.y=clamp(G.aim.y,60,GROUND-160); } },
+  onPointer:(type,pt)=>{ if(!G) return; G.aim.x=pt.x; G.aim.y=Math.min(pt.y,GROUND-160); if(type==='down') G.spray=true; else if(type==='up') G.spray=false; } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__FH={ get G(){ return G; }, aimAngle };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
