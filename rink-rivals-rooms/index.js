@@ -429,6 +429,40 @@ export default {
           if(out.state==='post') ttl=86400; }
         r=new Response(JSON.stringify(out),{headers:{'content-type':'application/json','cache-control':'max-age='+ttl}}); await c.put(ck,r.clone()); }
       const h=new Headers(r.headers); for(const k in CORS) h.set(k,CORS[k]); return new Response(r.body,{headers:h}); }
+    if(url.pathname==='/mlb/day'||url.pathname==='/mlb/replay'){ /* Watch real MLB games in Arcade Rivals baseball: MLB's free public schedule and pitch-by-pitch feed, trimmed */
+      const P=url.pathname, q=url.searchParams, UA={headers:{'user-agent':'ArcadeRivals/1.0'}};
+      let key, src, ttl=8;
+      if(P==='/mlb/day'){ const d=/^\d{4}-\d{2}-\d{2}$/.test(q.get('d')||'')?q.get('d'):new Date(Date.now()-7*3600e3).toISOString().slice(0,10); key='day/'+d; src='https://statsapi.mlb.com/api/v1/schedule?sportId=1&hydrate=team&date='+d; ttl=30; }
+      else { const id=String(q.get('id')||'').replace(/\D/g,'').slice(0,9); if(id.length<5) return J({err:'bad'},400); key='rp/'+id; src='https://statsapi.mlb.com/api/v1.1/game/'+id+'/feed/live'; }
+      const c=caches.default, ck=new Request('https://mlb.cache/w1/'+key); let r=await c.match(ck);
+      if(!r){ const up=await fetch(src,UA).catch(()=>null); if(!up||!up.ok) return J({err:'mlb'},502); const d=await up.json(); let out;
+        const st=s=>{ s=(s||{}).abstractGameState; return s==='Live'?'in':s==='Final'?'post':'pre'; };
+        if(P==='/mlb/day'){ const gs=[]; for(const dt of d.dates||[]) for(const g of dt.games||[]){ const A=g.teams.away, H=g.teams.home; gs.push({id:g.gamePk,state:st(g.status),det:(g.status||{}).detailedState,start:g.gameDate,away:{ab:(A.team||{}).abbreviation,score:A.score},home:{ab:(H.team||{}).abbreviation,score:H.score}}); }
+          out={date:q.get('d')||'',games:gs}; }
+        else { const gd=d.gameData||{}, ld=d.liveData||{}, bx=(ld.boxscore||{}).teams||{}, T=gd.teams||{};
+          const ros=[], lu=[[],[]], sp=[0,0];
+          ['away','home'].forEach((k,s)=>{ const t=bx[k]||{}; for(const pid in t.players||{}){ const p=t.players[pid]; ros.push([p.person.id,s,+p.jerseyNumber||0,(p.position||{}).abbreviation||'',p.person.fullName||'']); } lu[s]=(t.battingOrder||[]).slice(0,9); sp[s]=(t.pitchers||[])[0]||0; });
+          const B={'1B':0,'2B':1,'3B':2}, TY={FF:0,FA:0,FT:4,SI:4,CU:1,KC:1,CS:1,SV:3,EP:1,KN:2,CH:2,SC:2,FO:5,FS:5,SL:3,ST:3,FC:6};
+          const r2=v=>v==null?null:Math.round(v*100)/100;
+          let prevOn=[0,0,0], prevKey='';
+          const pas=((ld.plays||{}).allPlays||[]).map(p=>{ const ab=p.about||{}, m=p.matchup||{}, ev=p.playEvents||[], res=p.result||{}, k=ab.inning+(ab.isTopInning?'t':'b');
+            const pre=k===prevKey?prevOn.slice():[0,0,0]; let fin=-1; for(let i=ev.length-1;i>=0;i--) if(ev[i].isPitch){ fin=ev[i].index; break; }
+            const runs=(p.runners||[]).slice().sort((a,b)=>(a.details.playIndex||0)-(b.details.playIndex||0));
+            if(k!==prevKey) for(const x of runs){ const ob=x.movement.originBase; if(ob&&B[ob]!=null&&x.details.runner.id!==m.batter.id&&!pre.includes(x.details.runner.id)) pre[B[ob]]=x.details.runner.id; }
+            for(const x of runs){ if((x.details.playIndex??99)>=fin&&fin>=0) continue; const mv=x.movement, id=x.details.runner.id; if(mv.start&&B[mv.start]!=null&&pre[B[mv.start]]===id) pre[B[mv.start]]=0; if(!mv.isOut&&mv.end&&B[mv.end]!=null) pre[B[mv.end]]=id; }
+            const on=[m.postOnFirst,m.postOnSecond,m.postOnThird].map(x=>x?x.id:0);
+            const ps=[], acts=[]; let hit=null;
+            for(const e of ev){ const dt=e.details||{};
+              if(e.isPitch){ const pd=e.pitchData||{}, co=pd.coordinates||{}, cn=e.count||{};
+                ps.push([(dt.call||{}).code||dt.code||'',r2(co.pX),r2(co.pZ),r2(pd.strikeZoneTop),r2(pd.strikeZoneBottom),Math.round(pd.startSpeed||0),TY[(dt.type||{}).code]??0,cn.balls||0,cn.strikes||0]);
+                if(e.hitData){ const h=e.hitData, hc=h.coordinates||{}; hit={ls:h.launchSpeed||null,la:h.launchAngle??null,x:hc.coordX??null,y:hc.coordY??null,tr:h.trajectory||'',d:h.totalDistance||null}; } }
+              else if(dt.description&&e.type!=='pitch') acts.push([ps.length,dt.description,dt.eventType||'']); }
+            if(k!==prevKey) prevKey=k; prevOn=on;
+            return {i:ab.inning,h:ab.isTopInning?0:1,c:ab.isComplete?1:0,b:m.batter.id,pt:m.pitcher.id,ev:res.eventType||'',e:res.event||'',tx:res.description||'',o:(p.count||{}).outs||0,a:res.awayScore||0,hm:res.homeScore||0,pre,on,ps,hit,acts}; });
+          out={id:q.get('id'),state:st(gd.status),det:(gd.status||{}).detailedState,away:{ab:(T.away||{}).abbreviation,name:(T.away||{}).name},home:{ab:(T.home||{}).abbreviation,name:(T.home||{}).name},ros,lu,sp,pas};
+          if(out.state==='post') ttl=86400; }
+        r=new Response(JSON.stringify(out),{headers:{'content-type':'application/json','cache-control':'max-age='+ttl}}); await c.put(ck,r.clone()); }
+      const h=new Headers(r.headers); for(const k in CORS) h.set(k,CORS[k]); return new Response(r.body,{headers:h}); }
     if(url.pathname==='/nhl/day'||url.pathname==='/nhl/replay'){ /* Watch real NHL games in Arcade Rivals hockey: a day's games and one game's full public play-by-play */
       const P=url.pathname, q=url.searchParams, UA={headers:{'user-agent':'ArcadeRivals/1.0'}};
       let key, src, ttl=60;

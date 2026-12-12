@@ -802,7 +802,7 @@ function bestDerby(){ try{ return +localStorage.getItem('rinkRivalsDerbyBest')||
 function renderMenu(){
   const fsv=readSave(FKEY), csv=readSave(CKEY);
   let h=`<h1>Arcade Rivals: Baseball</h1><p>All 30 MLB teams, real stars, 26-man rosters, bullpens, box scores and a full franchise mode.</p>
-  <div class="pills">${pill('m',1,menuMode===1,'Vs CPU','1')}${pill('m',2,menuMode===2,'2 Players','2')}${pill('m',3,menuMode===3,'Franchise','3')}${pill('m',4,menuMode===4,'Career','4')}<button data-act="online" tabindex="-1">🌐 Online <kbd>N</kbd></button>${pill('m',5,menuMode===5,'Home Run Derby','5')}<a href="./" tabindex="-1">Home</a><a href="hockey" tabindex="-1">Hockey <kbd>H</kbd></a><a href="football" tabindex="-1">Football</a></div>`;
+  <div class="pills">${pill('m',1,menuMode===1,'Vs CPU','1')}${pill('m',2,menuMode===2,'2 Players','2')}${pill('m',3,menuMode===3,'Franchise','3')}${pill('m',4,menuMode===4,'Career','4')}<button data-act="online" tabindex="-1">🌐 Online <kbd>N</kbd></button><button data-act="watch" tabindex="-1">📺 Watch a real MLB game</button>${pill('m',5,menuMode===5,'Home Run Derby','5')}<a href="./" tabindex="-1">Home</a><a href="hockey" tabindex="-1">Hockey <kbd>H</kbd></a><a href="football" tabindex="-1">Football</a></div>`;
   if(menuMode<=2) h+=`<div class="pills"><span class="lbl">Innings</span>${[3,6,9].map(n=>pill('i',n,innSel===n,n+' innings','')).join('')}<kbd style="color:#93a0bd">I</kbd></div>`;
   if(menuMode===1||menuMode===5) h+=`<div class="pills"><span class="lbl">${menuMode===5?'Pitcher':'CPU level'}</span>${[0,1,2].map(d=>pill('d',d,diff===d,DIFF_NAMES[d],'')).join('')}</div>`;
   if(menuMode<=3) h+=`<div class="pills"><span class="lbl">Fielding</span>${pill('fm',1,fieldManual,'I control the fielders','')}${pill('fm',0,!fieldManual,'Automatic','')}</div>`;
@@ -838,6 +838,7 @@ $('menuIn').addEventListener('click',e=>{
   else if(d.pk) stepTeam(+d.pk,+d.d);
   else if(d.d!==undefined){ diff=+d.d; renderMenu(); }
   else if(d.act==='start') startGame();
+  else if(d.act==='watch'){ wPickOpen(); }
   else if(d.act==='online'){ if(menuMode!==2){ menuMode=2; renderMenu(); } NETP&&NETP.open(); }
   else if(d.fm!==undefined){ fieldManual=d.fm==='1'; renderMenu(); }
   else if(d.act==='cont') continueFr(menuMode===4?'car':'fr');
@@ -918,9 +919,194 @@ function beginGame(o,ctrl,league,career){
   banner(G.derby?'Home run derby':'Play ball!',G.derby?`${batterOf(0).name}: 10 outs`:`${TEAMS[o.t[0]].full} at ${TEAMS[o.t[1]].full}${' · '+PARK[0]}${G.day?' · Day game':' · Night game'}`,TEAMS[o.t[0]].c1,1.6);
   renderKeysHelp(); updateBoard();
 }
+/* ---------- watch a real MLB game: every real pitch from the real spot, every real swing and batted ball, real runners and score ---------- */
+const W_SRV='https://rink-rivals-rooms.mitchellchad2026.workers.dev', W_AL={az:'ari',oak:'ath'};
+let wReal=(()=>{ try{ return localStorage.getItem('rrWatchReal')!=='0'; }catch(e){ return true; } })();
+let wSpd=(()=>{ try{ return +localStorage.getItem('rrMWatchSpd')||2; }catch(e){ return 2; } })();
+const W_SWING=/^(S|W|F|T|L|M|X|D|E|Q|R|O)$/, W_INPLAY=/^(X|D|E)$/, W_FOUL=/^(F|L|R)$/;
+function wTeamId(ab,not){ let id=String(ab||'').toLowerCase(); id=W_AL[id]||id; if(!TEAMS[id]||id===not) id=LEAGUE_IDS.find(x=>x!==not); return id; }
+function wFakeNm(id){ const pool=NAMES[(+id)%3?'US':'LAT']; return pool[0][(+id)%pool[0].length]+' '+pool[1][Math.floor(+id/7)%pool[1].length]; }
+function wPl(id){
+  const W=G.watch; if(!id) return null; if(W.pm[id]) return W.pm[id];
+  const r=W.ros[id]||[id,G.half,0,'DH','Player'], s=r[1], pit=r[3]==='P';
+  const pool=(W.tpl[s]||[]).filter(p=>isP(p)===pit), t=pool.length?pool[(W.tc[s+(pit?'p':'h')]=(W.tc[s+(pit?'p':'h')]||0)+1)%pool.length]:genPlayer(pit?'RP':'DH',70,28);
+  const pos=pit?(id===W.d.sp[s]?'SP':'RP'):(r[3]==='TWP'?'DH':POS_NAME[r[3]]?r[3]:'DH');
+  const p=Object.assign({},t,{id:'w'+id,wid:id,num:r[2]||t.num,pos,real:false,realName:r[4],fakeName:wFakeNm(id),ars:null,st:null});
+  p.name=wReal?p.realName:p.fakeName; W.pm[id]=p; return p;
+}
+function wBatter(id){
+  const s=G.half, L=G.lu[s], W=G.watch; let i=L.findIndex(x=>x.p.wid===id);
+  if(i<0){ i=G.ord[s]%L.length; const r=W.ros[id]; L[i]={p:wPl(id),pos:r&&POS_NAME[r[3]]&&r[3]!=='P'?r[3]:'PH'}; bx(G,L[i].p,s); }
+  G.ord[s]=i;
+}
+function wUV(ps){ const [c,px,pz,top,bot]=ps; if(px==null||pz==null) return {u:c==='B'?1.4:0,v:0};
+  const t=top||3.4, b=bot||1.6, mid=(t+b)/2, hh=(t-b)/2+.12; return {u:clamp(px/.95*1.08,-2.2,2.2),v:clamp((pz-mid)/hh*1.08,-2.4,2.4)}; }
+function wHR(ev,la,sp){ const v=ev*1.467, d=sp*Math.PI/180, l=la*Math.PI/180, b={x:0,y:2,z:3,vx:v*Math.cos(l)*Math.sin(d),vy:v*Math.cos(l)*Math.cos(d),vz:v*Math.sin(l),bounced:false,gone:false};
+  for(let k=0;k<720;k++){ if(ballStep(b,1/60)==='hr') return true; if(b.bounced) return false; } return false; }
+function wHit(pa){
+  const h=pa.hit||{}, tr=h.tr||'';
+  let ev=h.ls||(tr==='ground_ball'?78:tr==='popup'?70:tr==='line_drive'?92:85), la=h.la!=null?h.la:(tr==='ground_ball'?-4:tr==='popup'?55:tr==='line_drive'?14:30);
+  let sp=0; if(h.x!=null&&h.y!=null) sp=Math.atan2(h.x-125.42,198.27-h.y)*180/Math.PI; sp=clamp(sp,-43,43);
+  if(/bunt/.test(pa.ev)||/bunt/i.test(tr)){ ev=Math.min(ev,32); la=Math.min(la,-8); }
+  const hr=pa.ev==='home_run';
+  if(hr&&!wHR(ev,la,sp)){ if(la<20||la>38) la=clamp(la,22,34); for(let k=0;k<30&&!wHR(ev,la,sp);k++) ev+=2; }
+  if(!hr&&wHR(ev,la,sp)){ for(let k=0;k<30&&wHR(ev,la,sp);k++) ev-=2; }
+  return {ev,la,spray:sp,q:.8,foul:false};
+}
+function wTx(t){ if(wReal||!t) return t||''; const W=G.watch; for(const r of W.d.ros){ const p=W.pm[r[0]]; if(r[4]) t=t.split(r[4]).join(p?p.fakeName:wFakeNm(r[0])); } return t; }
+function wNote(t){ const W=G.watch; W.note=`<b>${G.half?'Bot':'Top'} ${ORD(G.inn)}</b> ${esc(wTx(t))}`; wBar(); }
+/* next real pitch (or a plate appearance with no pitches, like an intentional walk) */
+function wAim(){
+  const W=G.watch; if(W.busy) return;
+  const pa=W.d.pas[W.i];
+  if(!pa||(!pa.c&&W.j>=pa.ps.length)){ if(W.live){ W.wait=true; return; } wFinish(); return; }
+  W.wait=false;
+  if(W.j===0&&!W.set){ W.set=true;
+    if(pa.i!==G.inn||pa.h!==G.half){ G.inn=pa.i; G.half=pa.h; G.outs=0; G.halfRuns=0; G.balls=G.strikes=0; if(!G.ffast){ const bt=TEAMS[G.t[G.half]]; banner(`${G.half?'Bottom':'Top'} of the ${ORD(G.inn)}`,`${bt.full} at bat`,bt.c1,1.2); } }
+    const fs=1-G.half, np=wPl(pa.pt); if(np&&G.pit[fs]!==np){ const first=!G.used[fs].includes(np); G.pit[fs]=np; G.pc[fs]=0; if(first){ G.used[fs].push(np); bxP(G,np,fs); if(W.i>0) toast(`Pitching change: ${np.name}`,'#60a5fa'); } }
+    wBatter(pa.b); G.bases=pa.pre.map(id=>id?wPl(id):null); G.balls=G.strikes=0;
+    W.s0=G.score.slice(); W.o0=G.outs; W.hr0=G.halfRuns; walkUp(); }
+  for(const a of pa.acts) if(a[0]===W.j&&!a.shown&&/stolen|caught|pickoff|wild|passed|balk|error|defensive|advance/i.test(a[2]+a[1])){ a.shown=1; toast(wTx(a[1]),'#fbbf24'); wNote(a[1]); }
+  if(W.j>=pa.ps.length){ wEnd(pa); return; }
+  const ps=pa.ps[W.j], uv=wUV(ps); G.pending={u:uv.u,v:uv.v,type:ps[6]||0}; phase='wind'; phT=0;
+}
+/* after throwPitch: put the real location, speed and swing on the pitch */
+function wPitch(){
+  const W=G.watch, pa=W.d.pas[W.i], ps=pa.ps[W.j], uv=wUV(ps); W.cur=ps; W.j++;
+  P.fu=uv.u; P.fv=uv.v; if(ps[5]){ P.mph=ps[5]; P.T=.47*(94/ps[5]); }
+  hud.pitchTxt=`${P.mph} mph ${PITCHES[P.type].n}`;
+  P.cpuSw=W_SWING.test(ps[0])?{t:P.T-.01,u:P.fu,v:P.fv}:null; G.steal=false;
+}
+function wRes(){ const W=G.watch, c=(W.cur||[''])[0], pa=W.d.pas[W.i];
+  if(W_INPLAY.test(c)) return wHit(pa); if(W_FOUL.test(c)) return {foul:1,q:.3}; return {miss:1}; }
+/* a pitch that did not end up in play */
+function wCall(){
+  const W=G.watch, pa=W.d.pas[W.i], ps=W.cur||['B',0,0,0,0,0,0,G.balls,G.strikes], c=ps[0];
+  trackPitch(c==='B'||c==='*B'||c==='I'||c==='P'||c==='V'||c==='H'?'b':W_FOUL.test(c)?'f':'s');
+  if(W.j>=pa.ps.length&&pa.c){ wEnd(pa); return; }
+  G.balls=Math.min(3,ps[7]); G.strikes=Math.min(2,ps[8]);
+  const t=c==='C'?'Called strike':/^(S|W|M|Q)$/.test(c)?'Swinging strike':c==='T'?'Foul tip':W_FOUL.test(c)?'Foul ball':c==='H'?'Hit by pitch':c==='I'?'Intentional ball':'Ball';
+  toast(`${t} · ${G.balls}-${G.strikes}`,/Ball/.test(t)?'#60a5fa':W_FOUL.test(c)?'#fbbf24':'#f87171');
+  nextPitch(.7);
+}
+const W_CODE={strikeout:'K',strikeout_double_play:'K',walk:'BB',intent_walk:'BB',hit_by_pitch:'BB',single:'1B',double:'2B',triple:'3B',home_run:'HR',sac_fly:'SF',sac_fly_double_play:'SF',grounded_into_double_play:'DP',double_play:'DP',triple_play:'DP',fielders_choice:'FC',fielders_choice_out:'FC',force_out:'GO',field_error:'FC',sac_bunt:'GO',catcher_interf:'BB'};
+/* the real result of the plate appearance: real outs, runners and score */
+function wEnd(pa){
+  const W=G.watch, bs=G.half; if(W.done===W.i) return; W.done=W.i;
+  G.score=W.s0.slice(); G.outs=W.o0; G.halfRuns=W.hr0; G.balls=G.strikes=0;
+  const real=[pa.a,pa.hm], runs=Math.max(0,real[bs]-W.s0[bs]);
+  for(let k=0;k<runs;k++) scoreRun(G,null);
+  G.score=real.slice(); G.outs=Math.min(3,pa.o); G.bases=pa.on.map(id=>id?wPl(id):null);
+  let code=W_CODE[pa.ev]; if(pa.ev==='field_out') code=/fly|line|popup/.test((pa.hit||{}).tr||'')?'FO':'GO';
+  if(code) recPA(G,code,code==='DP'?0:runs);
+  const col=/^(1B|2B|3B|HR|BB)$/.test(code)?'#34d399':runs?'#34d399':'#f87171';
+  toast(`${pa.e||'Play'}${runs?` · ${runs} run${runs>1?'s':''}`:''}`,col);
+  if(code==='HR'){ cheer(.6); banner(runs>=4?'GRAND SLAM!':'HOME RUN!',wTx(pa.tx).slice(0,80),TEAMS[G.t[bs]].c1,1.6); }
+  else if(runs) cheer(.3);
+  wNote(pa.tx);
+  W.i++; W.j=0; W.set=false;
+  if(W.live&&W.i>=W.d.pas.length&&!pa.c) W.i--;
+  endPA(code==='HR'?1.6:1.2);
+}
+function wFinish(){
+  const W=G.watch; if(G.over) return;
+  if(W.live&&W.d.state!=='post'){ W.wait=true; return; }
+  clearInterval(W.poll); const L=W.d.pas[W.d.pas.length-1]; if(L){ G.score=[L.a,L.hm]; }
+  if(G.line[G.half][G.inn-1]===undefined) G.line[G.half][G.inn-1]=G.halfRuns;
+  gameOver();
+}
+async function wPoll(W){
+  if(!G||G.watch!==W){ clearInterval(W.poll); return; }
+  const d=await fetch(W_SRV+'/mlb/replay?id='+W.id+'&_='+Date.now()).then(r=>r.json()).catch(()=>null);
+  if(!d||!d.pas||!G||G.watch!==W) return;
+  for(const r of d.ros) W.ros[r[0]]=r;
+  const cur=W.d.pas[W.i]; if(cur&&d.pas[W.i]){ d.pas[W.i].acts.forEach((a,k)=>{ if(cur.acts[k]&&cur.acts[k].shown) a.shown=1; }); }
+  W.d=d; W.live=d.state==='in';
+}
+function wBar(){
+  let b=$('wBar');
+  if(!b){
+    b=document.createElement('div'); b.id='wBar';
+    b.style.cssText='position:fixed;left:50%;bottom:74px;transform:translateX(-50%);z-index:60;background:rgba(8,14,30,.9);border:1px solid #f97316;border-radius:14px;padding:8px 12px;color:#e2e8f0;font:600 13px system-ui;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 32px);box-shadow:0 6px 24px #0008';
+    b.addEventListener('click',ev=>{
+      if(ev.target.closest('[data-wn]')){ wReal=!wReal; try{ localStorage.setItem('rrWatchReal',wReal?'1':'0'); }catch(e){} if(G&&G.watch) for(const k in G.watch.pm){ const q=G.watch.pm[k]; q.name=wReal?q.realName:q.fakeName; } lastBoard=''; wBar(); return; }
+      const x=ev.target.closest('[data-ws]'); if(x){ wSpd=+x.dataset.ws; if(G&&G.watch) G.watch.spd=wSpd; try{ localStorage.setItem('rrMWatchSpd',wSpd); }catch(e){} wBar(); } });
+    document.body.appendChild(b);
+  }
+  const W=G&&G.watch;
+  if(!W||phase==='menu'||phase==='over'){ b.style.display='none'; return; }
+  b.style.display='flex';
+  const bt=(a,on,t)=>`<button ${a} style="border:0;border-radius:8px;padding:3px 8px;font:700 12px system-ui;cursor:pointer;background:${on?'#f97316':'#1e293b'};color:#fff">${t}</button>`;
+  b.innerHTML=`<span style="color:#fb923c">📺 ${W.liveNow?'⚡ LIVE NOW':W.live?'LIVE':'REAL'} GAME</span><span>${esc(W.d.away.ab)} @ ${esc(W.d.home.ab)}</span><span style="opacity:.92">${W.wait?'⏳ Caught up, waiting for the next real pitch…':(W.note||'Every real pitch from the real spot, every real swing and batted ball.')}</span><span style="display:flex;gap:4px">${[1,2,4].map(v=>bt(`data-ws="${v}"`,v===wSpd,v+'×')).join('')}${bt('data-wn="1"',false,wReal?'👤 Real names':'🎭 Made-up names')}</span>`;
+}
+setInterval(()=>{ try{ if(G&&G.watch) wBar(); else { const b=$('wBar'); if(b) b.style.display='none'; } }catch(e){} },700);
+async function startWatch(id,goLive){
+  wPickMsg('Loading the real game…');
+  const d=await fetch(W_SRV+'/mlb/replay?id='+encodeURIComponent(id)).then(r=>r.json()).catch(()=>null);
+  if(!d||!d.pas||!d.home){ wPickMsg('Could not load that game. Try another one.'); return; }
+  if(!d.pas.length){ wPickMsg('That game has not started yet. Pick one that is live or finished.'); return; }
+  wPickClose(); audio();
+  const a=wTeamId(d.away.ab), h=wTeamId(d.home.ab,a), ros={}; for(const r of d.ros) ros[r[0]]=r;
+  const R0=DEF[a].roster, R1=DEF[h].roster;
+  G={t:[a,h]}; G.watch={pm:{},ros,d,tpl:[R0,R1],tc:{}};
+  const lus=[0,1].map(s=>d.lu[s].length?d.lu[s].map(pid=>({p:wPl(pid),pos:(ros[pid]&&ros[pid][3]!=='P'&&POS_NAME[ros[pid][3]])?ros[pid][3]:'DH'})):null);
+  const sp=[0,1].map(s=>wPl(d.sp[s]||(d.pas.find(p=>p.h!==s)||{}).pt)||rotation([R0,R1][s])[0]);
+  const pm=G.watch.pm;
+  beginGame({kind:'watch',t:[a,h],ros:[R0,R1],sp,innings:9,lu0:lus[0]||undefined},[null,null],false);
+  if(lus[1]){ G.lu[1]=lus[1]; lus[1].forEach(x=>bx(G,x.p,1)); }
+  G.league=true; G.wind={s:0,x:0,y:0,a:0}; G.abs=[0,0];
+  G.watch={id,d,ros,pm,tpl:[R0,R1],tc:{},i:0,j:0,set:false,spd:wSpd,live:d.state==='in',note:''};
+  const W=G.watch;
+  if(W.live&&goLive){ let k=d.pas.length-1; while(k>0&&d.pas[k].i===d.pas[d.pas.length-1].i&&d.pas[k-1].i===d.pas[k].i&&d.pas[k-1].h===d.pas[k].h) k--;
+    const prev=d.pas[k-1]; W.i=k; G.inn=d.pas[k].i; G.half=d.pas[k].h; if(prev){ G.score=[prev.a,prev.hm]; G.outs=prev.i===G.inn&&prev.h===G.half?prev.o:0; }
+    W.spd=wSpd=1; W.liveNow=true; }
+  if(W.live) W.poll=setInterval(()=>wPoll(W),8000);
+  toast(`Watching the real ${d.away.ab} at ${d.home.ab} game. Speed and names are at the bottom.`,'#fb923c');
+  wBar(); updateBoard();
+}
+let wDay=0;
+function wPickMsg(t){ const m=$('wPickMsg'); if(m) m.textContent=t; }
+function wPickClose(){ const p=$('wPick'); if(p) p.remove(); }
+function wPickOpen(){
+  wPickClose();
+  const p=document.createElement('div'); p.id='wPick';
+  p.style.cssText='position:fixed;inset:0;z-index:9500;background:rgba(2,6,18,.78);display:flex;align-items:center;justify-content:center;padding:16px';
+  const nb='background:#1e293b;color:#fff;border:0;border-radius:8px;padding:4px 10px;cursor:pointer';
+  p.innerHTML=`<div style="background:#0f172a;border:1px solid #334155;border-radius:16px;padding:16px;width:min(520px,100%);max-height:86vh;overflow:auto;color:#e2e8f0;font:14px system-ui">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:18px">📺 Watch a real MLB game</b><button data-wx style="${nb}">✕</button></div>
+    <div style="opacity:.8;margin:6px 0 10px">Every real pitch from the real spot at the real speed, every real swing, and every batted ball at its real exit speed, angle and direction. Runners and the score always match.</div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><button data-wd="-1" style="${nb}">◀</button><b id="wDayT" style="flex:1;text-align:center"></b><button data-wd="1" style="${nb}">▶</button></div>
+    <div id="wList">Loading…</div><div id="wPickMsg" style="margin-top:8px;color:#fbbf24"></div></div>`;
+  document.body.appendChild(p);
+  p.addEventListener('click',ev=>{
+    if(ev.target===p||ev.target.closest('[data-wx]')){ wPickClose(); return; }
+    const d=ev.target.closest('[data-wd]'); if(d){ wDay=Math.min(0,wDay+(+d.dataset.wd)); wPickList(); return; }
+    const g=ev.target.closest('[data-wg]'); if(g&&!g.disabled) startWatch(g.dataset.wg,!!g.dataset.live);
+  });
+  wPickList();
+}
+async function wPickList(){
+  const dt=new Date(Date.now()+wDay*864e5).toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+  const T=$('wDayT'); if(!T) return;
+  T.textContent=wDay===0?'Today':wDay===-1?'Yesterday':new Date(dt+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+  $('wList').textContent='Loading…';
+  const r=await fetch(W_SRV+'/mlb/day?d='+dt).then(x=>x.json()).catch(()=>null);
+  const L=$('wList'); if(!L) return;
+  const gs=(r&&r.games)||[];
+  if(!gs.length){ L.innerHTML='No MLB games on this day. It may be the offseason: tap ◀ to go back, or try the <button data-wg="849799" style="background:#1e293b;color:#fff;border:0;border-radius:8px;padding:3px 8px;cursor:pointer">World Series opener</button>.'; return; }
+  L.innerHTML=gs.map(g=>{
+    const live=g.state==='in', done=g.state==='post', ok=live||done;
+    const st=live?'<span style="color:#f87171">● LIVE</span>':done?esc(g.det||'Final'):new Date(g.start).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+    return `<button data-wg="${g.id}" ${ok?'':'disabled'} style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;margin:4px 0;padding:10px 12px;border-radius:10px;border:1px solid #334155;background:${ok?'#1e293b':'#111827'};color:${ok?'#fff':'#64748b'};cursor:${ok?'pointer':'default'};font:600 14px system-ui"><span>${esc(g.away.ab)} ${ok?g.away.score??'':''} @ ${esc(g.home.ab)} ${ok?g.home.score??'':''}</span><span>${st} ${ok?'▶':''}</span></button>`
+      +(live?`<button data-wg="${g.id}" data-live="1" style="display:block;width:100%;margin:-2px 0 8px;padding:7px;border-radius:10px;border:1px solid #f87171;background:#3b0d0d;color:#fecaca;cursor:pointer;font:700 13px system-ui">⚡ Jump to live (right now, real speed)</button>`:'');
+  }).join('');
+}
+try{ const q=new URLSearchParams(location.search), wid=q.get('watch'); if(wid&&/^\d{5,9}$/.test(wid)) setTimeout(()=>startWatch(wid),400); else if(q.get('watchpick')) setTimeout(wPickOpen,400); else if(q.get('watchd')){ const N=x=>({CHW:'CWS',ARI:'AZ',OAK:'ATH',WAS:'WSH'})[String(x||'').toUpperCase()]||String(x||'').toUpperCase(), aa=N(q.get('a')), hh=N(q.get('h'));
+  fetch(W_SRV+'/mlb/day?d='+encodeURIComponent(q.get('watchd'))).then(r=>r.json()).then(r=>{ const gs=(r.games||[]).filter(g=>g.state!=='pre'), g=gs.find(g=>N(g.away.ab)===aa&&N(g.home.ab)===hh)||gs.find(g=>N(g.away.ab)===aa||N(g.home.ab)===hh); if(g) startWatch(g.id,g.state==='in'); else wPickOpen(); }).catch(()=>wPickOpen()); } }catch(e){}
+
 function startAim(){
   phase='aim'; phT=0; P=null; F=null; if(G) G.meter=null;
-  if(!G.derby){ const fs=fieldSide(), ch=pitcherCheck(G,fs,!!ctrlOf(fs)); if(ch&&!G.ffast) toast(`Pitching change: ${ch.name}`,'#60a5fa'); }
+  if(!G.derby&&!G.watch){ const fs=fieldSide(), ch=pitcherCheck(G,fs,!!ctrlOf(fs)); if(ch&&!G.ffast) toast(`Pitching change: ${ch.name}`,'#60a5fa'); }
   if(G.career){ const fs=fieldSide();
     if(fs===G.career.side){ const m=G.pen[fs].find(p=>p.id===G.career.pid); if(m&&m.pos==='RP'&&G.inn>=7&&!G.ffast){ changePitcher(G,fs,m); G.skip=false; banner('You are in!','Coming in from the bullpen','#ffd166',1.4); } }
     if(G.skip&&(ctrlOf(batSide())||ctrlOf(fieldSide()))){ G.skip=false; toast(ctrlOf(batSide())?'You are up to bat!':'You are pitching!','#ffd166'); } }
@@ -974,6 +1160,7 @@ function throwPitch(target,type){
   if(!ctrlOf(bs)) planCpuSwing(bs);
   hud.pitchTxt=`${P.mph} mph ${pt.n}`; hud.pitchT=0;
   phase='pitch'; phT=0; swingAnim=-1;
+  if(G.watch) wPitch();
   tone(180,.08,'triangle',.03);
 }
 function cpuPitchTarget(){
@@ -1017,6 +1204,7 @@ const zoneIdx=(u,v)=>Math.abs(u)>1.08||Math.abs(v)>1.08?-1:clamp(Math.floor((1-v
 function doSwing(u,v){
   if(!P||P.swung||P.done) return;
   P.swung=true; P.sw={t:P.t,u,v}; swingAnim=0;
+  if(G.watch){ P.res=wRes(); return; }
   const bs=batSide(), b=batterOf(bs), human=!!ctrlOf(bs);
   const win=human?[.13,.11,.1][G.kind==='2p'?1:diff]:.11;
   const dt=P.t-P.T;
@@ -1046,6 +1234,7 @@ const pickL=a=>a[Math.floor(Math.random()*a.length)];
 function trackPitch(r){ if(!G||G.derby||!P) return; (G.trk=G.trk||[]).push({u:P.fu,v:P.fv,r}); }
 function callPitch(){
   P.done=true;
+  if(G.watch){ sfx.pop(); wCall(); return; }
   if(G.steal){ G.steal=false; if(stealTry()==='end'){ G.balls=G.strikes=0; after(1.2,()=>endHalf()); return; } }
   const inZ=Math.abs(P.fu)<=1.08&&Math.abs(P.fv)<=1.08;
   sfx.pop();
@@ -1082,6 +1271,7 @@ function addBall(){
 }
 function foul(){
   if(TEST) LOG.push({txt:'foul'});
+  if(G.watch){ wCall(); return; }
   if(G.derby){ derbyOut('Foul ball'); return; }
   if(G.strikes<2) G.strikes++;
   toast('Foul ball','#fbbf24'); nextPitch(.8);
@@ -1127,7 +1317,7 @@ function boxHTML(S){
 const LBG=((location.pathname.split('/').pop()||'').replace(/\.html$/,'')||'game').toLowerCase(), lbPost=(id,s,t)=>{ try{ window.RRL&&RRL.post(id,s,t); }catch(e){} };
 try{ window.RRL&&RRL.boards(LBG,[{id:'wins',name:'Wins vs CPU',mode:'sum'},{id:'margin',name:'Biggest win vs CPU',mode:'max'}]); }catch(e){}
 function gameOver(){
-  try{ if(!G.over&&menuMode===1&&!G.derby){ const m=G.score[0]-G.score[1]; if(m>0){ lbPost('wins',1); lbPost('margin',m,G.score[0]+'-'+G.score[1]); } } }catch(e){}
+  try{ if(!G.over&&menuMode===1&&!G.derby&&!G.watch){ const m=G.score[0]-G.score[1]; if(m>0){ lbPost('wins',1); lbPost('margin',m,G.score[0]+'-'+G.score[1]); } } }catch(e){}
   phase='over'; G.over=true; finishGame(G);
   const r=$('result'), ri=$('resultIn');
   if(G.derby){
@@ -1399,6 +1589,7 @@ function finishPlay(){
   const res=F;
   if((res.hr||res.diveCatch)&&!res.replayed&&!G.ffast&&!G.derby){ res.replayed=true; startReplayB(()=>finishPlay()); return; }
   if(res.foulBall){ for(let i=0;i<3;i++) G.bases[i]=res.orig[i]; phase='wait'; foul(); return; }
+  if(G.watch){ phase='wait'; wEnd(G.watch.d.pas[G.watch.i]); return; }
   if(G.derby){
     if(res.hr){ toast(`${res.hrDist} ft! That's ${G.derby.hr}`,'#ffd166'); after(1,()=>startAim()); }
     else derbyOut(`${res.ball.bounced?'In play':'Caught'}, no home run`);
@@ -1518,7 +1709,7 @@ function moveCursors(dt){
 }
 
 /* ---------- update ---------- */
-function step(dt){ crowdTick(dt);
+function step(dt){ if(G&&G.watch&&!paused) dt*=G.watch.spd||1; crowdTick(dt);
   time+=dt;
   if(toastT>0){ toastT-=dt; if(toastT<=0) $('toast').classList.remove('on'); }
   if(bannerT>0&&!paused){ bannerT-=dt; if(bannerT<=0) $('banner').classList.remove('on'); }
@@ -1526,7 +1717,8 @@ function step(dt){ crowdTick(dt);
   phT+=dt; hud.pitchT+=dt;
   moveCursors(dt);
   if(swingAnim>=0){ swingAnim+=dt; if(swingAnim>.45) swingAnim=-1; }
-  if(phase==='aim'&&G.ffast){ for(let i=0;i<90&&phase==='aim'&&G&&!G.over;i++) quickPA(); }
+  if(phase==='aim'&&G.watch){ if(phT>1.1) wAim(); }
+  else if(phase==='aim'&&G.ffast){ for(let i=0;i<90&&phase==='aim'&&G&&!G.over;i++) quickPA(); }
   else if(phase==='aim'&&G.career&&!ctrlOf(batSide())&&!ctrlOf(fieldSide())){ if(G.skip){ for(let i=0;i<90&&phase==='aim'&&G&&!G.over&&G.skip&&!ctrlOf(batSide())&&!ctrlOf(fieldSide());i++) quickPA(); } else if(phT>.55) quickPA(); }
   else if(phase==='aim'){
     const fs=fieldSide();
