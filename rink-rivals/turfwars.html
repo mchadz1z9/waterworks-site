@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Turf Wars</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Turf Wars: leave your home turf to draw a trail, then loop back to claim everything inside it.
+   If anyone touches your trail while you're out, you're done, and you can cut other players' trails too. */
+(function(){
+const GW=60, GH=40, CS=14, TOPB=56, W=GW*CS, H=GH*CS+TOPB, N=GW*GH, STEP=1/8;
+const {rr,text,clamp}=AK;
+const COLS=[['#22c55e','#86efac'],['#ef4444','#fca5a5'],['#3b82f6','#93c5fd'],['#f59e0b','#fcd34d'],['#a855f7','#d8b4fe'],['#ec4899','#f9a8d4']];
+const NAMES=['You','Blaze','Splash','Sunny','Violet','Rosie'];
+const D=[[1,0],[0,1],[-1,0],[0,-1]];
+let G=null;
+const idx=(x,y)=>y*GW+x;
+function newGame(mode){ G={mode,own:new Int8Array(N).fill(-1),trail:new Int8Array(N).fill(-1),ps:[],acc:0,t:0,over:false,time:mode==='timed'?150:0,kills:0,fx:[],best:0};
+  for(let i=0;i<6;i++){ const p={id:i,bot:i>0,alive:false,dir:0,next:0,tr:[],ai:{},respawn:0,kills:0}; G.ps.push(p); spawn(p); } }
+function spawn(p){ let x,y; for(let k=0;k<300;k++){ x=3+Math.floor(Math.random()*(GW-6)); y=3+Math.floor(Math.random()*(GH-6)); let ok=true;
+    for(let dy=-2;dy<=2&&ok;dy++) for(let dx=-2;dx<=2;dx++){ const j=idx(x+dx,y+dy); if(G.own[j]!==-1||G.trail[j]!==-1){ ok=false; break; } } if(ok) break; }
+  for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) G.own[idx(x+dx,y+dy)]=p.id;
+  Object.assign(p,{x,y,alive:true,tr:[],dir:Math.floor(Math.random()*4),ai:{phase:0,n:0}}); p.next=p.dir; }
+function kill(p,by){ if(!p.alive) return; p.alive=false; for(const j of p.tr) if(G.trail[j]===p.id) G.trail[j]=-1; p.tr=[]; for(let j=0;j<N;j++) if(G.own[j]===p.id) G.own[j]=-1;
+  G.fx.push({x:p.x,y:p.y,t:1,c:COLS[p.id][0]}); if(by&&by!==p){ by.kills++; if(!by.bot){ G.kills++; AK.toast(`💥 You cut ${NAMES[p.id]}'s trail!`); AK.sfx('combo'); } }
+  if(!p.bot){ AK.sfx('boom'); end(by&&by!==p?`${NAMES[by.id]} cut your trail!`:'You crashed!'); } else p.respawn=3; }
+function claim(p){ for(const j of p.tr){ G.own[j]=p.id; if(G.trail[j]===p.id) G.trail[j]=-1; } p.tr=[];
+  const seen=new Uint8Array(N), q=[]; const push=j=>{ if(!seen[j]&&G.own[j]!==p.id){ seen[j]=1; q.push(j); } };
+  for(let x=0;x<GW;x++){ push(idx(x,0)); push(idx(x,GH-1)); } for(let y=0;y<GH;y++){ push(idx(0,y)); push(idx(GW-1,y)); }
+  while(q.length){ const j=q.pop(), x=j%GW, y=(j-x)/GW; if(x>0) push(j-1); if(x<GW-1) push(j+1); if(y>0) push(j-GW); if(y<GH-1) push(j+GW); }
+  let gained=0; for(let j=0;j<N;j++) if(!seen[j]&&G.own[j]!==p.id){ const o=G.trail[j]; if(o>=0&&o!==p.id) kill(G.ps[o],p); G.own[j]=p.id; gained++; }
+  for(const o of G.ps) if(o!==p&&o.alive&&G.own[idx(o.x,o.y)]===p.id&&o.tr.length) kill(o,p);
+  if(!p.bot){ AK.tone(520,.1,'triangle',.1); AK.tone(780,.12,'triangle',.1,0,.08); } }
+function safe(p,d){ const x=p.x+D[d][0], y=p.y+D[d][1]; if(x<0||y<0||x>=GW||y>=GH) return false; return G.trail[idx(x,y)]!==p.id; }
+function botThink(p){ const a=p.ai, home=G.own[idx(p.x,p.y)]===p.id;
+  const opts=[p.dir,(p.dir+1)%4,(p.dir+3)%4].filter(d=>safe(p,d));
+  const threat=G.ps.some(o=>o!==p&&o.alive&&p.tr.some(j=>Math.abs(j%GW-o.x)+Math.abs(((j-j%GW)/GW)-o.y)<5));
+  if(home&&a.phase!==0){ a.phase=0; a.n=0; }
+  if(a.phase===0){ if(!home){ a.phase=1; a.len=3+Math.floor(Math.random()*8); a.wid=3+Math.floor(Math.random()*7); a.turn=Math.random()<.5?1:3; a.n=0; } else if(Math.random()<.15&&opts.length) p.next=opts[Math.floor(Math.random()*opts.length)]; }
+  if(a.phase===1){ a.n++; if(a.n>=a.len||threat){ p.next=(p.dir+a.turn)%4; a.phase=2; a.n=0; } }
+  else if(a.phase===2){ a.n++; if(a.n>=a.wid||threat){ p.next=(p.dir+a.turn)%4; a.phase=3; } }
+  else if(a.phase===3){ // head home: pick the safe direction that gets closest to any owned cell
+    let best=null, bd=1e9; for(const d of opts){ const x=p.x+D[d][0], y=p.y+D[d][1]; let md=1e9; for(let r=0;r<GH;r+=2) for(let c=0;c<GW;c+=2){ if(G.own[idx(c,r)]===p.id){ const dd=Math.abs(c-x)+Math.abs(r-y); if(dd<md) md=dd; } } if(md<bd){ bd=md; best=d; } } if(best!=null) p.next=best; }
+  if(!safe(p,p.next)&&opts.length) p.next=opts[0]; }
+function tick(){ for(const p of G.ps){ if(!p.alive) continue; if(p.bot) botThink(p); if((p.next+2)%4!==p.dir) p.dir=p.next; }
+  for(const p of G.ps){ if(!p.alive) continue; const x=p.x+D[p.dir][0], y=p.y+D[p.dir][1];
+    if(x<0||y<0||x>=GW||y>=GH){ kill(p,null); continue; } p.x=x; p.y=y; const j=idx(x,y), t=G.trail[j];
+    if(t===p.id){ kill(p,null); continue; } if(t>=0) kill(G.ps[t],p);
+    if(G.own[j]===p.id){ if(p.tr.length) claim(p); } else { G.trail[j]=p.id; p.tr.push(j); } }
+  // head-on bumps: two heads on one cell, the one with the shorter trail survives
+  for(const a of G.ps) for(const b of G.ps) if(a.id<b.id&&a.alive&&b.alive&&a.x===b.x&&a.y===b.y){ if(a.tr.length>=b.tr.length) kill(a,b); else kill(b,a); } }
+function share(id){ let n=0; for(let j=0;j<N;j++) if(G.own[j]===id) n++; return n/N*100; }
+function end(title){ if(G.over) return; G.over=true; const sc=Math.round(G.best*100)+G.kills*150; const rank=G.ps.map(p=>({id:p.id,s:share(p.id)})).sort((a,b)=>b.s-a.s).findIndex(r=>r.id===0)+1;
+  setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',win:title.startsWith('Time'),title,stats:[['Best turf',G.best.toFixed(1)+'%'],['Trails cut',G.kills],...(G.mode==='timed'&&G.ps[0].alive?[['Place','#'+rank]]:[])]}),900); }
+function update(dt){ G.t+=dt; for(const f of G.fx) f.t-=dt; G.fx=G.fx.filter(f=>f.t>0); if(G.over) return;
+  if(G.mode==='timed'){ G.time-=dt; if(G.time<=0){ G.time=0; G.best=Math.max(G.best,share(0)); end('Time\'s up!'); return; } }
+  for(const p of G.ps) if(!p.alive&&p.bot){ p.respawn-=dt; if(p.respawn<=0) spawn(p); }
+  G.acc+=dt; while(G.acc>=STEP&&!G.over){ G.acc-=STEP; tick(); } if(G.ps[0].alive){ G.best=Math.max(G.best,share(0)); } }
+function draw(g){ g.fillStyle='#0f172a'; g.fillRect(0,0,W,H); if(!G){ text('🗺️',W/2,H/2,100,'#fff','center'); return; }
+  const oy=TOPB; g.fillStyle='#1e293b'; g.fillRect(0,oy,W,H-oy); g.strokeStyle='rgba(255,255,255,.04)'; g.lineWidth=1;
+  for(let x=0;x<=GW;x+=4){ g.beginPath(); g.moveTo(x*CS,oy); g.lineTo(x*CS,H); g.stroke(); } for(let y=0;y<=GH;y+=4){ g.beginPath(); g.moveTo(0,oy+y*CS); g.lineTo(W,oy+y*CS); g.stroke(); }
+  for(let j=0;j<N;j++){ const o=G.own[j], t=G.trail[j]; if(o<0&&t<0) continue; const x=j%GW, y=(j-x)/GW;
+    if(o>=0){ g.fillStyle=COLS[o][0]; g.globalAlpha=.75; g.fillRect(x*CS,oy+y*CS,CS,CS); g.globalAlpha=1; }
+    if(t>=0){ g.fillStyle=COLS[t][1]; g.globalAlpha=.8+.2*Math.sin(G.t*8); g.fillRect(x*CS+2,oy+y*CS+2,CS-4,CS-4); g.globalAlpha=1; } }
+  for(const p of G.ps){ if(!p.alive) continue; const X=p.x*CS+CS/2, Y=oy+p.y*CS+CS/2; rr(X-CS*.7,Y-CS*.7,CS*1.4,CS*1.4,5); g.fillStyle=COLS[p.id][0]; g.fill(); g.lineWidth=2; g.strokeStyle='#fff'; g.stroke();
+    g.fillStyle='#fff'; const ex=D[p.dir][0]*3, ey=D[p.dir][1]*3; g.fillRect(X-4+ex,Y-3+ey,3,3); g.fillRect(X+1+ex,Y-3+ey,3,3);
+    if(!p.bot){ g.strokeStyle='#fff'; g.lineWidth=2; g.beginPath(); g.arc(X,Y,CS*1.3+Math.sin(G.t*6)*2,0,7); g.stroke(); } }
+  for(const f of G.fx){ g.strokeStyle=f.c; g.globalAlpha=f.t; g.lineWidth=4; g.beginPath(); g.arc(f.x*CS+CS/2,oy+f.y*CS+CS/2,(1-f.t)*60+5,0,7); g.stroke(); g.globalAlpha=1; }
+  // HUD: everyone's share
+  g.fillStyle='#020617'; g.fillRect(0,0,W,oy); const sh=G.ps.map(p=>({p,s:share(p.id)})).sort((a,b)=>b.s-a.s);
+  sh.slice(0,6).forEach((r,i)=>{ const x=10+i*118; rr(x,10,110,36,10); g.fillStyle=r.p.id===0?'rgba(255,255,255,.16)':'rgba(255,255,255,.06)'; g.fill(); g.fillStyle=COLS[r.p.id][0]; g.fillRect(x+8,20,14,14);
+    text(`${NAMES[r.p.id]} ${r.s.toFixed(1)}%`,x+28,28,14,r.p.alive?'#fff':'#64748b'); });
+  if(G.mode==='timed') text(`⏱ ${Math.ceil(G.time)}`,W-14,28,20,G.time<15?'#fca5a5':'#fff','right');
+  if(G.t<4) text('Leave your turf, loop around, and come back to claim it!',W/2,oy+40,20,'rgba(255,255,255,.85)','center'); }
+let sw=null;
+function turn(d){ if(!G||G.over||!G.ps[0].alive) return; G.ps[0].next=d; }
+AK.init({ id:'turfwars', goals:[[1500,'Score 1,500',60],[3000,'Score 3,000',200],[6000,'Score 6,000',600]],
+  title:'Turf Wars', icon:'🗺️', W, H, accent:'#22c55e', sub:'Draw loops, claim land, cut their trails!',
+  modes:[{k:'timed',n:'Battle (2½ min)',d:'Own the most turf when time runs out'},{k:'endless',n:'Endless',d:'Grow as big as you can'}],
+  how:'You always keep moving. Steer with the <b>arrow keys</b>, <b>WASD</b>, or <b>swipe</b>. When you leave your colour you draw a <b>trail</b>. Get back to your turf and everything inside the loop becomes yours! But if anyone touches your trail before you get home, you\'re out. Hit someone else\'s trail to knock <b>them</b> out. Don\'t cross your own trail or the walls.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down) return; const d={ArrowRight:0,KeyD:0,ArrowDown:1,KeyS:1,ArrowLeft:2,KeyA:2,ArrowUp:3,KeyW:3}[c]; if(d!=null) turn(d); },
+  onPointer:(type,pt)=>{ if(!G) return; if(type==='down') sw={x:pt.x,y:pt.y,done:false};
+    else if(type==='move'&&sw&&!sw.done){ const dx=pt.x-sw.x, dy=pt.y-sw.y; if(Math.hypot(dx,dy)>24){ turn(Math.abs(dx)>Math.abs(dy)?(dx>0?0:2):(dy>0?1:3)); sw={x:pt.x,y:pt.y,done:false}; } }
+    else if(type==='up'&&sw){ const dx=pt.x-sw.x, dy=pt.y-sw.y; if(Math.hypot(dx,dy)<10&&G.ps[0].alive){ const p=G.ps[0], hx=pt.x-(p.x*CS+CS/2), hy=pt.y-(TOPB+p.y*CS+CS/2); turn(Math.abs(hx)>Math.abs(hy)?(hx>0?0:2):(hy>0?1:3)); } sw=null; } } });
+AK.loop(dt=>{ if(G) update(Math.min(dt,1/20)); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__TW={ get G(){ return G; }, turn, share };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
