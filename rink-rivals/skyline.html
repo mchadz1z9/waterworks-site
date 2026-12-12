@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Skyline</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Skyline: fill the grid with buildings of height 1 to N. Each row and column has every height once.
+   The numbers around the edge say how many buildings you can see from that side (tall ones hide short ones behind them).
+   Each puzzle is checked by a solver to have exactly one answer. */
+(function(){
+const W=640, H=860, {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const CFG={easy:{n:4,base:800},classic:{n:5,base:1800},hard:{n:6,base:3500}};
+let G=null;
+function seeded(seed){ let s=seed>>>0||1; return ()=>{ s^=s<<13; s>>>=0; s^=s>>17; s^=s<<5; s>>>=0; return s/4294967296; }; }
+function vis(arr){ let m=0, c=0; for(const v of arr){ if(v>m){ m=v; c++; } } return c; }
+function latin(n,rnd){ const g=new Array(n*n).fill(0);
+  const rec=i=>{ if(i===n*n) return true; const r=i/n|0, c=i%n; const opts=[]; for(let v=1;v<=n;v++){ let ok=true; for(let k=0;k<c;k++) if(g[r*n+k]===v){ ok=false; break; } if(ok) for(let k=0;k<r;k++) if(g[k*n+c]===v){ ok=false; break; } if(ok) opts.push(v); }
+    for(let k=opts.length-1;k>0;k--){ const j=Math.floor(rnd()*(k+1)); [opts[k],opts[j]]=[opts[j],opts[k]]; }
+    for(const v of opts){ g[i]=v; if(rec(i+1)) return true; } g[i]=0; return false; };
+  rec(0); return g; }
+function cluesOf(g,n){ const top=[],bot=[],left=[],right=[]; for(let k=0;k<n;k++){ const col=[],row=[]; for(let j=0;j<n;j++){ col.push(g[j*n+k]); row.push(g[k*n+j]); } top.push(vis(col)); bot.push(vis(col.slice().reverse())); left.push(vis(row)); right.push(vis(row.slice().reverse())); } return {top,bot,left,right}; }
+// counts solutions (stops at 2); clue value 0 means no clue; givens fixed
+function solveCount(n,C,givens,limit,nodeCap){ const g=new Array(n*n).fill(0); let count=0, nodes=0; const rowU=new Array(n).fill(0), colU=new Array(n).fill(0);
+  const partialOK=(arr,clue,full)=>{ if(!clue) return true; let m=0,c=0,hasN=false; for(const v of arr){ if(v>m){ m=v; c++; } if(v===n) hasN=true; } if(c>clue) return false; if(hasN||full) return c===clue; // not enough room left to reach the clue
+    return c+(n-arr.length)>=clue; };
+  const rec=i=>{ if(count>=limit||nodes>nodeCap) return; nodes++; if(i===n*n){ count++; return; } const r=i/n|0, c=i%n;
+    const cand=givens[i]?[givens[i]]:Array.from({length:n},(_,k)=>k+1);
+    for(const v of cand){ const bit=1<<v; if(rowU[r]&bit||colU[c]&bit) continue; g[i]=v; rowU[r]|=bit; colU[c]|=bit;
+      const row=g.slice(r*n,r*n+c+1); const col=[]; for(let k=0;k<=r;k++) col.push(g[k*n+c]);
+      let ok=partialOK(row,C.left[r],c===n-1)&&partialOK(col,C.top[c],r===n-1);
+      if(ok&&c===n-1&&C.right[r]) ok=vis(row.slice().reverse())===C.right[r];
+      if(ok&&r===n-1&&C.bot[c]) ok=vis(col.slice().reverse())===C.bot[c];
+      if(ok) rec(i+1); rowU[r]&=~bit; colU[c]&=~bit; g[i]=0; if(count>=limit) return; } };
+  rec(0); return nodes>nodeCap?-1:count; }
+function makePuzzle(n,rnd){ for(let tries=0;tries<20;tries++){ const sol=latin(n,rnd); const full=cluesOf(sol,n); const C={top:full.top.slice(),bot:full.bot.slice(),left:full.left.slice(),right:full.right.slice()}; const givens=new Array(n*n).fill(0);
+    if(solveCount(n,C,givens,2,400000)!==1){ // add givens until unique
+      const order=[...Array(n*n).keys()].sort(()=>rnd()-.5); let ok=false; for(const i of order){ givens[i]=sol[i]; if(solveCount(n,C,givens,2,400000)===1){ ok=true; break; } } if(!ok) continue; }
+    // remove clues while it stays unique
+    const keys=[]; for(const side of ['top','bot','left','right']) for(let k=0;k<n;k++) keys.push([side,k]); keys.sort(()=>rnd()-.5);
+    for(const [side,k] of keys){ const v=C[side][k]; C[side][k]=0; if(solveCount(n,C,givens,2,150000)!==1) C[side][k]=v; }
+    return {sol,C,givens}; }
+  return null; }
+function newGame(mode){ const c=CFG[mode==='daily'?'classic':mode]; const rnd=mode==='daily'?seeded(Number(new Date().toISOString().slice(0,10).replace(/-/g,''))*31):Math.random; const P=makePuzzle(c.n,rnd);
+  G={mode,c,n:c.n,P,g:P.givens.slice(),sel:-1,t:0,over:false,won:false,hints:0,mistakes:0,fx:[]}; }
+function geo(){ const n=G.n; const cs=Math.floor(Math.min(440/n,92)); const S=cs*n; return {n,cs,ox:(W-S)/2,oy:200}; }
+function conflicts(){ const n=G.n, bad=new Set(); for(let i=0;i<n*n;i++){ const v=G.g[i]; if(!v) continue; const r=i/n|0, c=i%n; for(let k=0;k<n;k++){ if(k!==c&&G.g[r*n+k]===v) bad.add(i); if(k!==r&&G.g[k*n+c]===v) bad.add(i); } } return bad; }
+function clueState(side,k){ const n=G.n; const line=[]; for(let j=0;j<n;j++) line.push(side==='top'||side==='bot'?G.g[j*n+k]:G.g[k*n+j]); if(line.some(v=>!v)) return 0; const arr=side==='bot'||side==='right'?line.reverse():line; return vis(arr)===G.P.C[side][k]?1:-1; }
+function setVal(v){ if(G.sel<0||G.won||G.P.givens[G.sel]) return; G.g[G.sel]=G.g[G.sel]===v?0:v; AK.sfx('click'); check(); }
+function check(){ if(G.g.every((v,i)=>v===G.P.sol[i])){ G.won=true; const tb=Math.max(0,Math.round((G.n*G.n*8-G.t)*G.n*2)); const sc=Math.max(100,G.c.base+tb-G.hints*G.c.base/6|0); G.score=sc; AK.sfx('win'); setTimeout(()=>{ G.over=true; AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'City planned!',win:true,stats:[['Time',Math.floor(G.t)+'s'],['Hints',G.hints]]}); },1000); }
+  else if(G.g.every(v=>v)){ G.fx.push({txt:'Not quite, check the red clues',t:0}); AK.tone(200,.1,'square',.03); } }
+function hint(){ if(G.won) return; const wrong=[]; const empty=[]; G.g.forEach((v,i)=>{ if(v&&v!==G.P.sol[i]) wrong.push(i); else if(!v) empty.push(i); }); const pool=wrong.length?wrong:empty; if(!pool.length) return; const i=pool[Math.floor(Math.random()*pool.length)]; G.g[i]=G.P.sol[i]; G.sel=i; G.hints++; G.flash={i,t:0}; AK.sfx('power'); check(); }
+function update(dt){ if(!G) return; if(!G.won) G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<2); if(G.flash){ G.flash.t+=dt; if(G.flash.t>1) G.flash=null; } }
+function padRects(){ const n=G.n, bw=Math.min(84,(W-40-(n-1)*10)/n); const tot=n*bw+(n-1)*10, x0=(W-tot)/2; const R=[]; for(let v=1;v<=n;v++) R.push({v,x:x0+(v-1)*(bw+10),y:H-200,w:bw,h:80}); R.push({k:'clear',x:W/2-230,y:H-100,w:140,h:60,l:'Erase'}); R.push({k:'hint',x:W/2-70,y:H-100,w:140,h:60,l:'💡 Hint'}); R.push({k:'check',x:W/2+90,y:H-100,w:140,h:60,l:'✔ Check'}); return R; }
+const HUE=v=>200+(v-1)*(140/Math.max(1,G.n-1));
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0c4a6e'); bg.addColorStop(1,'#082f49'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  T(G.n+' × '+G.n+' Skyline',24,40,26,'#e0f2fe','left',700); T('⏱ '+Math.floor(G.t)+'s',W-24,40,24,'#fde68a','right',700); T('Each row & column: heights 1–'+G.n+' once. Edge numbers = buildings you can see.',W/2,96,16,'#7dd3fc','center',600);
+  const {n,cs,ox,oy}=geo(); const bad=conflicts(); const C=G.P.C;
+  const clue=(v,x,y,st)=>{ if(!v) return; g.fillStyle=st===1?'#16a34a':st===-1?'#dc2626':'#075985'; g.beginPath(); g.arc(x,y,cs*.28,0,7); g.fill(); T(String(v),x,y+1,cs*.32,'#fff','center',700); };
+  for(let k=0;k<n;k++){ clue(C.top[k],ox+(k+.5)*cs,oy-cs*.45,clueState('top',k)); clue(C.bot[k],ox+(k+.5)*cs,oy+n*cs+cs*.45,clueState('bot',k)); clue(C.left[k],ox-cs*.45,oy+(k+.5)*cs,clueState('left',k)); clue(C.right[k],ox+n*cs+cs*.45,oy+(k+.5)*cs,clueState('right',k)); }
+  const selR=G.sel>=0?G.sel/n|0:-1, selC=G.sel>=0?G.sel%n:-1;
+  for(let i=0;i<n*n;i++){ const r=i/n|0, c=i%n, x=ox+c*cs, y=oy+r*cs, v=G.g[i]; g.fillStyle=i===G.sel?'#fde68a':(r===selR||c===selC)?'#bae6fd':'#e0f2fe'; g.fillRect(x+2,y+2,cs-4,cs-4);
+    if(v){ const hgt=(cs-14)*v/n; g.fillStyle=`hsl(${HUE(v)},70%,${bad.has(i)?45:55}%)`; g.fillRect(x+cs*.22,y+cs-7-hgt,cs*.56,hgt); g.fillStyle='rgba(255,255,255,.55)'; for(let wy=y+cs-7-hgt+5;wy<y+cs-12;wy+=9) for(const wx of [x+cs*.3,x+cs*.55]) g.fillRect(wx,wy,cs*.1,4);
+      T(String(v),x+cs-10,y+14,cs*.26,bad.has(i)?'#dc2626':G.P.givens[i]?'#0f172a':'#1d4ed8','right',700); }
+    if(G.flash&&G.flash.i===i){ g.strokeStyle=`rgba(250,204,21,${1-G.flash.t})`; g.lineWidth=5; g.strokeRect(x+3,y+3,cs-6,cs-6); } }
+  for(const b of padRects()){ rr(b.x,b.y,b.w,b.h,14); g.fillStyle=b.v?`hsl(${HUE(b.v)},60%,40%)`:'#0369a1'; g.fill(); T(b.v?String(b.v):b.l,b.x+b.w/2,b.y+b.h/2,b.v?34:20,'#fff','center',700); }
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/2); T(f.txt,W/2,H-230,20,'#fecaca','center',700); g.globalAlpha=1; }
+  if(G.won) T('Solved! 🏙️',W/2,oy+n*cs+cs*1.2,34,'#86efac','center',700); }
+AK.init({ id:'skyline', title:'Skyline', icon:'🏙️', W, H, accent:'#0ea5e9', sub:'Place the towers so the views match',
+  modes:[{k:'classic',n:'Classic',d:'5 × 5'},{k:'easy',n:'Easy',d:'4 × 4'},{k:'hard',n:'Hard',d:'6 × 6'}], daily:{mode:'classic'},
+  goals:[[1500,'Solve a 5 × 5',50],[3000,'Score 3,000',200],[5000,'Score 5,000 on Hard',600]],
+  how:'Every row and column holds one building of each height, from 1 up to the grid size. A number on the edge tells you <b>how many buildings you can see</b> looking in from that side. Taller buildings hide shorter ones behind them. Tap a square, then tap a height. A clue turns <b>green</b> when its line is right. Every puzzle has exactly one answer.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; const m=/^Digit([1-9])$/.exec(c); if(m&&+m[1]<=G.n){ setVal(+m[1]); return; } const n=G.n; if(G.sel<0) G.sel=0; else if(c==='ArrowRight') G.sel=Math.min(n*n-1,G.sel+1); else if(c==='ArrowLeft') G.sel=Math.max(0,G.sel-1); else if(c==='ArrowDown'&&G.sel+n<n*n) G.sel+=n; else if(c==='ArrowUp'&&G.sel-n>=0) G.sel-=n; else if(c==='Backspace'||c==='Digit0'){ if(!G.P.givens[G.sel]){ G.g[G.sel]=0; } } },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.won) return; const {n,cs,ox,oy}=geo(); const c=Math.floor((pt.x-ox)/cs), r=Math.floor((pt.y-oy)/cs);
+    if(c>=0&&r>=0&&c<n&&r<n){ G.sel=r*n+c; AK.sfx('click'); return; }
+    for(const b of padRects()) if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h){ if(b.v) setVal(b.v); else if(b.k==='clear'){ if(G.sel>=0&&!G.P.givens[G.sel]) G.g[G.sel]=0; } else if(b.k==='hint') hint(); else { const wrong=G.g.filter((v,i)=>v&&v!==G.P.sol[i]).length; G.fx.push({txt:wrong?wrong+' square'+(wrong>1?'s are':' is')+' wrong':'All good so far!',t:0}); } return; } } });
+AK.loop(update,draw);
+if(/[?&]test\b/.test(location.search)) window.__SK={ get G(){ return G; }, makePuzzle, solveCount, setVal };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
