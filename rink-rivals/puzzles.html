@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Chess Puzzles</title>
+<link rel="stylesheet" href="apps.css">
+<style>
+body{background:radial-gradient(900px 600px at 80% 0,#78350f44,transparent),radial-gradient(700px 500px at 0 60%,#1e3a8a33,transparent),#07070c}
+.lay{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:16px;align-items:start}
+#bd{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);aspect-ratio:1;border-radius:14px;overflow:hidden;border:3px solid #3f2a14;box-shadow:0 14px 40px #0009;user-select:none;touch-action:manipulation}
+.sq{position:relative;display:grid;min-height:0;overflow:hidden;place-items:center;cursor:pointer;font-size:min(9vw,52px);line-height:1}
+.sq.l{background:#f0d9b5}.sq.d{background:#b58863}
+.sq.lm::after{content:'';position:absolute;inset:0;background:#facc1555}
+.sq.sel::after{content:'';position:absolute;inset:0;background:#22c55e66}
+.sq.hint::after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 4px #3b82f6}
+.sq .dot{position:absolute;width:28%;height:28%;border-radius:50%;background:#0003}
+.sq .cap{position:absolute;inset:6%;border-radius:50%;box-shadow:inset 0 0 0 5px #0003}
+.pc{position:relative;z-index:1;filter:drop-shadow(0 2px 1px #0006)}
+.pc.w{color:#fff;-webkit-text-stroke:1.2px #222}.pc.b{color:#111;-webkit-text-stroke:.6px #555}
+.co{position:absolute;font:800 10px system-ui;opacity:.7}.co.r{left:3px;top:2px}.co.f{right:3px;bottom:1px}
+.sq.l .co{color:#b58863}.sq.d .co{color:#f0d9b5}
+.info .card{margin-bottom:12px}
+.big{font:900 24px system-ui}
+.stat{display:flex;gap:10px;flex-wrap:wrap}.stat div{background:var(--p2);border-radius:12px;padding:8px 12px}.stat b{display:block;font:900 20px system-ui}
+.flash{animation:fl .5s}@keyframes fl{0%{box-shadow:0 0 0 0 #ef4444}50%{box-shadow:0 0 0 8px #ef4444aa}}
+@media(max-width:860px){.lay{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<script src="apps.js"></script>
+<script>APP.header('Chess Puzzles','♟️')</script>
+<main>
+  <div class="lay">
+    <div><div id="bd"></div></div>
+    <div class="info">
+      <div class="card"><div class="big" id="turn">Loading…</div><div class="muted" id="msg">Find the best move!</div></div>
+      <div class="card"><div class="row" id="lv"></div><div class="row" style="margin-top:10px"><button class="btn g" id="hint">💡 Hint</button><button class="btn g" id="show">👀 Show answer</button><button class="btn" id="next">➡️ Next puzzle</button></div></div>
+      <div class="card"><div class="stat"><div>🔥 Streak<b id="st">0</b></div><div>✅ Solved<b id="sv">0</b></div><div>⭐ Puzzle rating<b id="rt">-</b></div></div><div class="muted small" id="th" style="margin-top:8px"></div></div>
+      <div class="muted small">Tap a piece, then tap where it should go. Puzzles come from real games played on Lichess.</div>
+    </div>
+  </div>
+  <div class="credit">Puzzles: Lichess.org (free and open source). Rules engine: chess.js.</div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script>
+const {$,esc,get,toast,LSg,LSs,coins,daily}=APP;
+const GLY={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'};
+const LV=[['easiest','🐣 Easy'],['easier','🙂 Medium'],['normal','😎 Hard'],['harder','🧠 Expert']];
+let lv=LSg('pzLv','easiest'), game=null, pz=null, step=0, me='w', sel=null, last=null, hintSq=null, failed=false, done=false, busy=false;
+const T={mateIn1:'Checkmate in 1',mateIn2:'Checkmate in 2',mateIn3:'Checkmate in 3',fork:'Fork',pin:'Pin',skewer:'Skewer',hangingPiece:'Free piece',discoveredAttack:'Discovered attack',promotion:'Promotion',sacrifice:'Sacrifice',endgame:'Endgame',middlegame:'Middle game',opening:'Opening',short:'Short',oneMove:'One move',crushing:'Big win',advantage:'Advantage',backRankMate:'Back rank mate',deflection:'Deflection',trappedPiece:'Trapped piece',kingsideAttack:'Kingside attack',defensiveMove:'Defence',quietMove:'Quiet move'};
+function lvBtns(){ $('#lv').innerHTML=LV.map(l=>`<button class="chip ${l[0]===lv?'on':''}" data-k="${l[0]}">${l[1]}</button>`).join(''); $('#lv').querySelectorAll('button').forEach(b=>b.onclick=()=>{ lv=b.dataset.k; LSs('pzLv',lv); lvBtns(); load(); }); }
+function stats(){ $('#st').textContent=LSg('pzStreak',0); $('#sv').textContent=LSg('pzSolved',0); }
+function draw(){ const B=$('#bd'); const files=me==='w'?'abcdefgh':'hgfedcba', ranks=me==='w'?'87654321':'12345678'; let h='';
+  const moves=sel?game.moves({square:sel,verbose:true}):[];
+  for(let r=0;r<8;r++) for(let f=0;f<8;f++){ const sq=files[f]+ranks[r], p=game.get(sq), light=(f+r)%2===0, mv=moves.find(m=>m.to===sq);
+    h+=`<div class="sq ${light?'l':'d'} ${last&&(last.from===sq||last.to===sq)?'lm':''} ${sel===sq?'sel':''} ${hintSq===sq?'hint':''}" data-s="${sq}">${f===0?`<span class="co r">${ranks[r]}</span>`:''}${r===7?`<span class="co f">${files[f]}</span>`:''}${p?`<span class="pc ${p.color}">${GLY[p.type]}</span>`:''}${mv?(p?'<span class="cap"></span>':'<span class="dot"></span>'):''}</div>`; }
+  B.innerHTML=h; B.querySelectorAll('.sq').forEach(el=>el.onclick=()=>tap(el.dataset.s)); }
+function uci(m){ return {from:m.slice(0,2),to:m.slice(2,4),promotion:m[4]}; }
+function tap(sq){ if(!game||done||busy||game.turn()!==me) return; const p=game.get(sq);
+  if(sel&&sel!==sq){ const legal=game.moves({square:sel,verbose:true}).find(m=>m.to===sq); if(legal){ return tryMove(sel,sq); } }
+  sel=p&&p.color===me?(sel===sq?null:sq):null; hintSq=null; draw(); }
+function tryMove(from,to){ const want=uci(pz.solution[step]); const promo=(want.from===from&&want.to===to&&want.promotion)||'q';
+  const m=game.move({from,to,promotion:promo}); sel=null; if(!m) return draw();
+  const right=(from===want.from&&to===want.to)||game.in_checkmate();
+  if(!right){ game.undo(); failed=true; LSs('pzStreak',0); stats(); draw(); $('#bd').classList.remove('flash'); void $('#bd').offsetWidth; $('#bd').classList.add('flash'); $('#msg').innerHTML='❌ Not that one. Try again!'; return; }
+  last={from,to}; step++; hintSq=null; draw();
+  if(step>=pz.solution.length||game.in_checkmate()) return win();
+  $('#msg').innerHTML='✅ Good move! Keep going…'; busy=true;
+  setTimeout(()=>{ const r=uci(pz.solution[step]); game.move({from:r.from,to:r.to,promotion:r.promotion||'q'}); last=r; step++; busy=false; draw(); },600); }
+function win(){ done=true; const s=LSg('pzStreak',0)+(failed?0:1); if(!failed) LSs('pzStreak',s); LSs('pzSolved',LSg('pzSolved',0)+1); stats();
+  $('#turn').textContent=failed?'🙂 Solved!':'🎉 Solved!'; $('#msg').innerHTML=failed?'You got there! Next time, try first time for a streak.':`Perfect! Streak: <b>${s}</b>`;
+  const day=new Date().toDateString(), pc=LSg('pzCoins',{d:'',n:0}); if(pc.d!==day){ pc.d=day; pc.n=0; } if(pc.n<15&&!failed){ pc.n++; LSs('pzCoins',pc); coins({easiest:8,easier:12,normal:18,harder:25}[lv]||8,'Chess puzzle'); }
+  if(s===5) daily('pz5',60,'5 puzzle streak!'); try{ RRL.post('streak',Math.max(s,0),s+' in a row'); }catch(e){} }
+async function load(){ done=false; failed=false; step=0; sel=null; last=null; hintSq=null; busy=false; $('#turn').textContent='Loading…'; $('#msg').textContent='Getting a puzzle…';
+  try{ const d=await get('https://lichess.org/api/puzzle/next?difficulty='+lv+'&_='+Date.now(),{ttl:0,timeout:15000}); pz=d.puzzle; game=new Chess(pz.fen); me=game.turn();
+    if(pz.lastMove){ last=uci(pz.lastMove); }
+    $('#turn').textContent=(me==='w'?'⚪ White':'⚫ Black')+' to move'; $('#msg').textContent=pz.themes.includes('mateIn1')?'Find checkmate in one move!':pz.themes.includes('mateIn2')?'Find checkmate in two moves!':'Find the best move!';
+    $('#rt').textContent=pz.rating; $('#th').textContent='Ideas: '+pz.themes.map(t=>T[t]).filter(Boolean).join(' · '); draw();
+  }catch(e){ $('#turn').textContent='😕 Could not load'; $('#msg').innerHTML='Check your internet and tap Next puzzle.'; } }
+$('#hint').onclick=()=>{ if(!pz||done) return; hintSq=uci(pz.solution[step]).from; failed=true; draw(); $('#msg').textContent='The blue square shows which piece to move.'; };
+$('#show').onclick=()=>{ if(!pz||done||busy) return; failed=true; LSs('pzStreak',0); stats(); const w=uci(pz.solution[step]); tryMove(w.from,w.to); };
+$('#next').onclick=load;
+addEventListener('load',()=>{ try{ RRL.boards('puzzles',[{id:'streak',name:'Best streak',mode:'max'}]); }catch(e){} });
+lvBtns(); stats(); if(window.Chess) load(); else { $('#turn').textContent='😕 Could not load'; }
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

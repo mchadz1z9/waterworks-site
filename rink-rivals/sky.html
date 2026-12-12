@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Star Map</title>
+<link rel="stylesheet" href="apps.css">
+<style>
+body{background:radial-gradient(1000px 700px at 50% -10%,#1e1b4b,transparent),#02030a}
+.lay{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+#wrap{position:relative;max-width:760px;margin:0 auto;width:100%}
+#sky{width:100%;aspect-ratio:1;display:block;cursor:crosshair;touch-action:manipulation}
+#tip{position:absolute;pointer-events:none;background:#07070cee;border:1px solid var(--line);border-radius:12px;padding:8px 10px;font:700 13px system-ui;display:none;white-space:nowrap}
+.tl{display:flex;gap:10px;align-items:center;margin:10px 0}.tl input{flex:1;accent-color:#a855f7}.tl b{min-width:120px;text-align:right}
+.pl{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.pl:last-child{border:0}
+@media(max-width:900px){.lay{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<script src="apps.js"></script>
+<script>APP.header('Star Map','🌌')</script>
+<main>
+  <p class="sub">This is the real sky above you right now. Hold it over your head with the top pointing north. Tap a star or planet to learn its name, and slide the time to see the stars move!</p>
+  <div class="lay">
+    <div>
+      <div id="wrap"><canvas id="sky" width="1400" height="1400"></canvas><div id="tip"></div></div>
+      <div class="tl"><button class="chip" id="now">🕐 Now</button><input type="range" id="tm" min="-720" max="720" step="10" value="0"><b id="tml"></b></div>
+      <div class="row"><button class="chip on" id="lines">✨ Star pictures (constellations)</button><button class="chip on" id="names">🏷️ Names</button><button class="chip" id="red">🔴 Night vision</button></div>
+    </div>
+    <div>
+      <div class="card"><b>📍 <span id="where">…</span></b><div class="row" style="margin-top:8px"><button class="chip" id="loc">Use my location</button></div></div>
+      <div class="card" style="margin-top:12px"><b>🪐 What's up</b><div id="up" class="small" style="margin-top:6px"></div></div>
+      <div class="card" style="margin-top:12px"><b>🌙 Sun and Moon</b><div id="sm" class="small" style="margin-top:6px"></div></div>
+    </div>
+  </div>
+  <div class="credit">Stars and constellation lines: d3-celestial data (Olaf Frohn) from the Hipparcos catalogue. Planet positions are worked out in your browser (accurate to about a degree).</div>
+</main>
+<script>
+const {$,esc,get,toast,LSg,LSs,daily}=APP;
+const R=Math.PI/180, cv=$('#sky'), x=cv.getContext('2d'), S=cv.width, C=S/2, RAD=S/2-60;
+let loc=LSg('dgCity',null)||{n:'New York (example)',la:40.7,lo:-74}, off=0, stars=[], lines=[], cons=[], showL=true, showN=true, red=false, objs=[];
+const NAMED=[['Sirius',101.287,-16.716],['Canopus',95.988,-52.696],['Arcturus',213.915,19.182],['Vega',279.234,38.784],['Capella',79.172,45.998],['Rigel',78.634,-8.202],['Procyon',114.825,5.225],['Betelgeuse',88.793,7.407],['Achernar',24.429,-57.237],['Altair',297.696,8.868],['Aldebaran',68.98,16.509],['Antares',247.352,-26.432],['Spica',201.298,-11.161],['Pollux',116.329,28.026],['Fomalhaut',344.413,-29.622],['Deneb',310.358,45.28],['Regulus',152.093,11.967],['Castor',113.65,31.888],['Polaris (North Star)',37.955,89.264],['Bellatrix',81.283,6.35],['Mizar',200.981,54.925],['Dubhe',165.932,61.751],['Alpha Centauri',219.902,-60.834],['Acrux',186.65,-63.099],['Algol',47.042,40.956]];
+const jd=t=>t/864e5+2440587.5;
+function sunPos(d){ const w=282.9404+4.70935e-5*d, e=.016709-1.151e-9*d, M=(356.047+.9856002585*d)%360; const E=M+e/R*Math.sin(M*R)*(1+e*Math.cos(M*R)); const xv=Math.cos(E*R)-e, yv=Math.sqrt(1-e*e)*Math.sin(E*R); const v=Math.atan2(yv,xv)/R, r=Math.hypot(xv,yv), l=v+w; return {xs:r*Math.cos(l*R),ys:r*Math.sin(l*R)}; }
+const EL={Mercury:[48.3313,3.24587e-5,7.0047,5e-8,29.1241,1.01444e-5,.387098,.205635,5.59e-10,168.6562,4.0923344368,'#d6d3d1',-.5],Venus:[76.6799,2.4659e-5,3.3946,2.75e-8,54.891,1.38374e-5,.72333,.006773,-1.302e-9,48.0052,1.6021302244,'#fef9c3',-4.2],Mars:[49.5574,2.11081e-5,1.8497,-1.78e-8,286.5016,2.92961e-5,1.523688,.093405,2.516e-9,18.6021,.5240207766,'#f87171',.5],Jupiter:[100.4542,2.76854e-5,1.303,-1.557e-7,273.8777,1.64505e-5,5.20256,.048498,4.469e-9,19.895,.0830853001,'#fde68a',-2.3],Saturn:[113.6634,2.3898e-5,2.4886,-1.081e-7,339.3939,2.97661e-5,9.55475,.055546,-9.499e-9,316.967,.0334442282,'#fcd34d',.6]};
+function kep(M,e){ let E=M+e/R*Math.sin(M*R)*(1+e*Math.cos(M*R)); for(let k=0;k<5;k++) E=E-(E-e/R*Math.sin(E*R)-M)/(1-e*Math.cos(E*R)); return E; }
+function toEq(xg,yg,zg,d){ const ec=(23.4393-3.563e-7*d)*R, xe=xg, ye=yg*Math.cos(ec)-zg*Math.sin(ec), ze=yg*Math.sin(ec)+zg*Math.cos(ec); return [Math.atan2(ye,xe)/R, Math.atan2(ze,Math.hypot(xe,ye))/R]; }
+function bodies(t){ const d=jd(t)-2451543.5, s=sunPos(d), out=[{n:'Sun',e:'☀️',c:'#fde047',m:-26,rd:toEq(s.xs,s.ys,0,d)}];
+  for(const [n,a] of Object.entries(EL)){ const N=a[0]+a[1]*d, i=a[2]+a[3]*d, w=a[4]+a[5]*d, A=a[6], e=a[7]+a[8]*d, M=((a[9]+a[10]*d)%360+360)%360; const E=kep(M,e);
+    const xv=A*(Math.cos(E*R)-e), yv=A*Math.sqrt(1-e*e)*Math.sin(E*R), v=Math.atan2(yv,xv)/R, r=Math.hypot(xv,yv);
+    const xh=r*(Math.cos(N*R)*Math.cos((v+w)*R)-Math.sin(N*R)*Math.sin((v+w)*R)*Math.cos(i*R)), yh=r*(Math.sin(N*R)*Math.cos((v+w)*R)+Math.cos(N*R)*Math.sin((v+w)*R)*Math.cos(i*R)), zh=r*Math.sin((v+w)*R)*Math.sin(i*R);
+    out.push({n,e:'🪐',c:a[11],m:a[12],rd:toEq(xh+s.xs,yh+s.ys,zh,d)}); }
+  const N=125.1228-.0529538083*d, i=5.1454, w=318.0634+.1643573223*d, e=.0549, M=((115.3654+13.0649929509*d)%360+360)%360, E=kep(M,e);
+  const xv=Math.cos(E*R)-e, yv=Math.sqrt(1-e*e)*Math.sin(E*R), v=Math.atan2(yv,xv)/R;
+  const xm=Math.cos(N*R)*Math.cos((v+w)*R)-Math.sin(N*R)*Math.sin((v+w)*R)*Math.cos(i*R), ym=Math.sin(N*R)*Math.cos((v+w)*R)+Math.cos(N*R)*Math.sin((v+w)*R)*Math.cos(i*R), zm=Math.sin((v+w)*R)*Math.sin(i*R);
+  const moon={n:'Moon',e:'🌙',c:'#f1f5f9',m:-12,rd:toEq(xm,ym,zm,d)}; const sl=Math.atan2(s.ys,s.xs)/R, ml=Math.atan2(ym,xm)/R; moon.ph=(1-Math.cos(((ml-sl+180)%360-180)*R))/2; moon.el=((ml-sl)%360+360)%360; out.push(moon); return out; }
+function altaz(ra,dec,t){ const lst=(280.46061837+360.98564736629*(jd(t)-2451545)+loc.lo)%360, H=(lst-ra)*R, la=loc.la*R, dc=dec*R;
+  const sa=Math.sin(dc)*Math.sin(la)+Math.cos(dc)*Math.cos(la)*Math.cos(H), alt=Math.asin(sa);
+  const az=Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(la)-Math.tan(dc)*Math.cos(la))+Math.PI; return [alt/R,az/R]; }
+function proj(alt,az){ const r=(90-alt)/90*RAD; return [C-r*Math.sin(az*R), C-r*Math.cos(az*R)]; }
+function bvCol(bv){ bv=+bv||.6; return bv<0?'#aecbff':bv<.3?'#dbe6ff':bv<.6?'#fff8f0':bv<1?'#ffe4b5':bv<1.4?'#ffc58a':'#ff9f7a'; }
+const dirOf=az=>['N','NE','E','SE','S','SW','W','NW'][Math.round(az/45)%8], DIRW={N:'north',NE:'north-east',E:'east',SE:'south-east',S:'south',SW:'south-west',W:'west',NW:'north-west'};
+function draw(){ const t=Date.now()+off*6e4, B=bodies(t), sun=B[0], [sAlt]=altaz(sun.rd[0],sun.rd[1],t);
+  const night=Math.max(0,Math.min(1,(-sAlt-0)/14)); x.clearRect(0,0,S,S);
+  const g=x.createRadialGradient(C,C,0,C,C,RAD); const top=night>.5?'#070a1f':sAlt>0?'#3b82f6':'#1e1b4b'; g.addColorStop(0,red?'#140404':top); g.addColorStop(1,red?'#200606':night>.5?'#111a3a':sAlt>0?'#93c5fd':'#4c1d95'); x.fillStyle=g; x.beginPath(); x.arc(C,C,RAD,0,7); x.fill();
+  x.save(); x.beginPath(); x.arc(C,C,RAD,0,7); x.clip(); objs=[]; const sA=Math.max(.15,night);
+  x.strokeStyle=red?'#ff000020':'#ffffff14'; x.lineWidth=1.5; for(const a of [30,60]){ x.beginPath(); x.arc(C,C,(90-a)/90*RAD,0,7); x.stroke(); }
+  if(showL&&lines.length){ x.strokeStyle=red?'#ff404055':`rgba(147,197,253,${.35*sA})`; x.lineWidth=2; x.beginPath(); for(const L of lines){ let pen=false; for(const [ra,dec] of L){ const [al,az]=altaz(ra,dec,t); if(al<-2){ pen=false; continue; } const [px,py]=proj(al,az); pen?x.lineTo(px,py):x.moveTo(px,py); pen=true; } } x.stroke(); }
+  for(const s of stars){ const [al,az]=altaz(s[0],s[1],t); if(al<0) continue; const [px,py]=proj(al,az), r=Math.max(1,(6.2-s[2])*1.25); x.globalAlpha=Math.min(1,sA*(1.2-s[2]/7)); x.fillStyle=red?'#ff7070':bvCol(s[3]); x.beginPath(); x.arc(px,py,r,0,7); x.fill(); if(s[2]<2.2) objs.push({px,py,n:null,al,az,mag:s[2],ra:s[0],dec:s[1]}); }
+  x.globalAlpha=1;
+  if(showN){ x.font='600 22px system-ui'; x.textAlign='center'; x.fillStyle=red?'#ff606099':`rgba(196,181,253,${.75*sA})`; for(const c of cons){ const [al,az]=altaz(c[1],c[2],t); if(al<8) continue; const [px,py]=proj(al,az); x.fillText(c[0],px,py); }
+    x.font='700 20px system-ui'; x.textAlign='left'; x.fillStyle=red?'#ff8080':`rgba(255,255,255,${.85*sA})`; for(const [n,ra,dec] of NAMED){ const [al,az]=altaz(ra,dec,t); if(al<2) continue; const [px,py]=proj(al,az); x.fillText(n,px+10,py-8); objs.push({px,py,n,al,az,star:1}); } }
+  const up=[];
+  for(const b of B){ const [al,az]=altaz(b.rd[0],b.rd[1],t); b.al=al; b.az=az; if(al<-1) continue; const [px,py]=proj(Math.max(al,0),az);
+    if(b.n==='Sun'){ const gg=x.createRadialGradient(px,py,0,px,py,70); gg.addColorStop(0,'#fff7'); gg.addColorStop(1,'#fff0'); x.fillStyle=gg; x.beginPath(); x.arc(px,py,70,0,7); x.fill(); x.fillStyle='#fde047'; x.beginPath(); x.arc(px,py,22,0,7); x.fill(); }
+    else if(b.n==='Moon'){ x.fillStyle='#334155'; x.beginPath(); x.arc(px,py,20,0,7); x.fill(); x.save(); x.beginPath(); x.arc(px,py,20,0,7); x.clip(); x.fillStyle='#f1f5f9'; const k=1-2*b.ph, wax=b.el<180; x.beginPath(); x.arc(px,py,20,-Math.PI/2,Math.PI/2,!wax); x.ellipse(px,py,Math.abs(k)*20,20,0,Math.PI/2,-Math.PI/2,k>0?wax:!wax); x.fill(); x.restore(); }
+    else { x.fillStyle=red?'#ff8080':b.c; x.shadowColor=b.c; x.shadowBlur=18; x.beginPath(); x.arc(px,py,Math.max(5,9-b.m),0,7); x.fill(); x.shadowBlur=0; }
+    x.font='800 24px system-ui'; x.textAlign='left'; x.fillStyle=red?'#ff9090':'#fff'; x.fillText(b.n,px+16,py+6); objs.push({px,py,n:b.n,al,az,body:b}); up.push(b); }
+  x.restore();
+  x.strokeStyle=red?'#ff404080':'#a855f7'; x.lineWidth=4; x.beginPath(); x.arc(C,C,RAD,0,7); x.stroke();
+  x.font='900 34px system-ui'; x.textAlign='center'; x.textBaseline='middle'; x.fillStyle=red?'#ff6060':'#f0abfc'; [['N',0],['E',90],['S',180],['W',270]].forEach(([l,a])=>{ const [px,py]=proj(-14,a); x.fillText(l,px,py); }); x.textBaseline='alphabetic';
+  const T=new Date(t); $('#tml').textContent=off===0?'Right now':T.toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'});
+  const vis=B.filter(b=>b.n!=='Sun'&&b.n!=='Moon').sort((a,b)=>b.al-a.al);
+  $('#up').innerHTML=vis.map(b=>`<div class="pl"><span>${b.n==='Venus'||b.n==='Jupiter'?'✨':'🪐'} <b>${b.n}</b></span><span class="muted">${b.al>0?`${Math.round(b.al)}° up, look ${DIRW[dirOf(b.az)]}`:'below the horizon'}</span></div>`).join('')+(sAlt>-6?'<div class="muted" style="margin-top:6px">☀️ It is light out, so planets are hard to see. Try the time slider for tonight!</div>':'');
+  const mo=B.find(b=>b.n==='Moon'), pct=Math.round(mo.ph*100), nm=pct<3?'New Moon':pct>97?'Full Moon':(mo.el<180?(pct<50?'Waxing crescent':'Waxing gibbous'):(pct<50?'Waning crescent':'Waning gibbous'));
+  $('#sm').innerHTML=`<div class="pl"><span>☀️ Sun</span><span class="muted">${sun.al>0?`${Math.round(sun.al)}° up`:'set (night time!)'}</span></div><div class="pl"><span>🌙 ${nm}</span><span class="muted">${pct}% lit · ${mo.al>0?`look ${DIRW[dirOf(mo.az)]}`:'not up'}</span></div>`; }
+function pick(e){ const r=cv.getBoundingClientRect(), px=(e.clientX-r.left)/r.width*S, py=(e.clientY-r.top)/r.height*S; let best=null,bd=60*60;
+  for(const o of objs){ const d=(o.px-px)**2+(o.py-py)**2; if(d<bd&&(o.n||!best)){ bd=d; best=o; } } const tip=$('#tip'); if(!best){ tip.style.display='none'; return; }
+  const name=best.n||'A bright star'; const extra=best.body?(best.n==='Moon'?'Our Moon':best.n==='Sun'?'Never look straight at the Sun!':'A planet: it shines with reflected sunlight'):best.star?'A star':'A star';
+  tip.innerHTML=`<b>${esc(name)}</b><br><span class="muted">${extra} · ${Math.round(best.al)}° up, ${DIRW[dirOf(best.az)]}</span>`; tip.style.display='block'; tip.style.left=Math.min(r.width-230,Math.max(4,e.clientX-r.left+12))+'px'; tip.style.top=Math.max(4,e.clientY-r.top-50)+'px'; }
+cv.addEventListener('click',pick); cv.addEventListener('mousemove',e=>{ if(e.buttons===0) pick(e); }); cv.addEventListener('mouseleave',()=>$('#tip').style.display='none');
+$('#tm').oninput=e=>{ off=+e.target.value; draw(); }; $('#now').onclick=()=>{ off=0; $('#tm').value=0; draw(); };
+$('#lines').onclick=e=>{ showL=!showL; e.target.classList.toggle('on',showL); draw(); }; $('#names').onclick=e=>{ showN=!showN; e.target.classList.toggle('on',showN); draw(); };
+$('#red').onclick=e=>{ red=!red; e.target.classList.toggle('on',red); draw(); };
+function setWhere(){ $('#where').textContent=`${loc.n} (${Math.abs(loc.la).toFixed(1)}°${loc.la>=0?'N':'S'})`; }
+$('#loc').onclick=()=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>{ loc={n:'Your location',la:+p.coords.latitude.toFixed(2),lo:+p.coords.longitude.toFixed(2)}; LSs('dgCity',loc); setWhere(); draw(); },()=>toast('Location was not allowed.')):toast('Location is not available.');
+setWhere(); draw();
+(async()=>{ const base='https://cdn.jsdelivr.net/npm/d3-celestial@0.7.35/data/';
+  try{ const [st,li,co]=await Promise.all([fetch(base+'stars.6.json').then(r=>r.json()),fetch(base+'constellations.lines.json').then(r=>r.json()),fetch(base+'constellations.json').then(r=>r.json())]);
+    stars=st.features.filter(f=>f.properties.mag<=5.6).map(f=>[f.geometry.coordinates[0],f.geometry.coordinates[1],f.properties.mag,f.properties.bv]);
+    lines=li.features.flatMap(f=>f.geometry.coordinates); cons=co.features.filter(f=>+f.properties.rank<=2).map(f=>[f.properties.en||f.properties.name,f.geometry.coordinates[0],f.geometry.coordinates[1]]);
+    draw(); daily('sky',10,'Stargazer');
+  }catch(e){ toast('Star catalogue could not load. Planets still work!'); } })();
+setInterval(()=>{ if(off===0&&!document.hidden) draw(); },30000);
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
