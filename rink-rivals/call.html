@@ -65,6 +65,7 @@ h1{font:900 54px/1 'Big Shoulders Display',system-ui!important;letter-spacing:.0
 .vgrid:empty::before{content:'📹  No one is in the group call yet — be the first to join!';color:#94a3b8;font:700 16px system-ui;text-align:center;padding:20px}
 body.playing .vgrid:empty{display:none}
 .tile{border-radius:18px!important;box-shadow:0 0 0 2px color-mix(in srgb,var(--v2,#8b5cf6) 55%,transparent),0 12px 30px rgba(0,0,0,.5)}
+.tile{cursor:pointer;transition:box-shadow .15s}.tile.talk{box-shadow:0 0 0 3px #22c55e,0 0 26px rgba(34,197,94,.55)!important}.tile.big{grid-column:1/-1;aspect-ratio:16/9!important}.tile .hint{position:absolute;right:8px;top:8px;background:rgba(2,6,23,.6);border-radius:999px;padding:3px 9px;font:700 11px system-ui;color:#cbd5e1;opacity:0;transition:opacity .15s}.tile:hover .hint{opacity:1}
 .tile .lbl{background:rgba(2,6,23,.65)!important;backdrop-filter:blur(6px);padding:5px 12px!important;font-size:13px!important}
 .gpick button{border-radius:14px!important;padding:11px 15px!important;background:rgba(15,23,42,.8)!important;transition:transform .12s,border-color .12s}
 .gpick button:hover{transform:translateY(-2px);border-color:var(--v2,#8b5cf6)!important}
@@ -117,11 +118,15 @@ let gPeer=null, gLocal=null, gIn=false, gT=null; const gCalls=new Map();
 const PCFG={ iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},
   {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}] };
 function loadPeer(){ return new Promise((ok,bad)=>{ if(window.Peer) return ok(); const s=document.createElement('script'); s.src='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'; s.onload=()=>ok(); s.onerror=()=>bad(new Error('peerjs')); document.head.appendChild(s); }); }
-function tile(id,name,stream,me){ let t=document.querySelector(`.tile[data-id="${id}"]`); if(!t){ t=document.createElement('div'); t.className='tile'+(me?' me':''); t.dataset.id=id; t.innerHTML=`<video autoplay playsinline ${me?'muted':''}></video><span class="lbl">${esc(name)}${me?' (you)':''}</span>`; $('vgrid').appendChild(t); }
-  const v=t.querySelector('video'); if(v.srcObject!==stream){ v.srcObject=stream; v.play&&v.play().catch(()=>{}); } }
+function tile(id,name,stream,me){ let t=document.querySelector(`.tile[data-id="${id}"]`); if(!t){ t=document.createElement('div'); t.className='tile'+(me?' me':''); t.dataset.id=id; t.innerHTML=`<video autoplay playsinline ${me?'muted':''}></video><span class="lbl">${esc(name)}${me?' (you)':''}</span><span class="hint">⛶ tap to enlarge</span>`; t.onclick=()=>{ const on=!t.classList.contains('big'); document.querySelectorAll('.tile.big').forEach(x=>x.classList.remove('big')); t.classList.toggle('big',on); }; $('vgrid').appendChild(t); }
+  const v=t.querySelector('video'); if(v.srcObject!==stream){ v.srcObject=stream; v.play&&v.play().catch(()=>{}); talkWatch(t,stream); } }
+/* green glow on whoever is talking */
+let tAC=null; function talkWatch(t,st){ try{ if(!st||!st.getAudioTracks().length) return; tAC=tAC||new (window.AudioContext||window.webkitAudioContext)(); if(tAC.state==='suspended') tAC.resume().catch(()=>{}); const an=tAC.createAnalyser(); an.fftSize=512; tAC.createMediaStreamSource(st).connect(an); const b=new Uint8Array(512);
+  const loop=()=>{ if(!t.isConnected) return; const a=st.getAudioTracks()[0]; let m=0; if(a&&a.enabled){ an.getByteTimeDomainData(b); for(let i=0;i<b.length;i+=4){ const v=Math.abs(b[i]-128); if(v>m) m=v; } } t.classList.toggle('talk',m>14); setTimeout(loop,120); }; loop(); }catch(e){} }
+let gAt=0; setInterval(()=>{ if(typeof gIn!=='undefined'&&gIn) count(); },1000);
 function untile(id){ const t=document.querySelector(`.tile[data-id="${id}"]`); if(t) t.remove(); }
 function wire(c,name){ gCalls.set(c.peer,c); c.on('stream',s=>{ tile(c.peer,name,s); s.getTracks().forEach(t=>t.addEventListener('ended',()=>{ if(gCalls.get(c.peer)===c&&s.getTracks().every(x=>x.readyState==='ended')){ gCalls.delete(c.peer); untile(c.peer); count(); } })); }); c.on('close',()=>{ gCalls.delete(c.peer); untile(c.peer); count(); }); c.on('error',()=>{ gCalls.delete(c.peer); untile(c.peer); count(); }); count(); }
-function count(){ if(gIn) $('gInfo').textContent=`You're in the group call · ${1+gCalls.size} ${gCalls.size?'people':'person (waiting for others to join)'}`; }
+function count(){ if(gIn&&!gAt) gAt=Date.now(); if(!gIn) gAt=0; const sec=gAt?Math.floor((Date.now()-gAt)/1000):0; if(gIn) $('gInfo').textContent=`⏱ ${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')} · You're in the group call · ${1+gCalls.size} ${gCalls.size?'people':'person (waiting for others to join)'}`; }
 async function gJoin(){ $('gErr').textContent=''; if(!A) return; $('gJoin').disabled=true;
   try{ await loadPeer(); gLocal=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:320},height:{ideal:240},frameRate:{ideal:15,max:20}},audio:{echoCancellation:true,noiseSuppression:true}}); }
   catch(e){ $('gJoin').disabled=false; $('gErr').textContent=e&&e.message==='peerjs'?'Could not load the video-call library.':'Camera blocked — allow camera and microphone for this site, then try again.'; return; }
