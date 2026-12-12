@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Lava Leap</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Lava Leap: an original auto-runner. Your runner sprints on their own across a volcano.
+   Tap / Space to jump (hold for a higher jump), tap again in the air to double jump.
+   Jump the lava pits and spikes, bounce on springs, grab coins and gems, and see how far you get as it speeds up. */
+(function(){
+const W=960, H=540, GY=430, GRAV=2600;
+const {rr,text,rand,clamp,lerp}=AK;
+let G=null, held=false;
+function newGame(mode){ G={mode,x:0,sp:mode==='turbo'?440:340,dist:0,coins:0,gems:0,t:0,over:false,segs:[],items:[],fx:[],shake:0,
+    p:{y:GY,vy:0,on:true,jumps:0,hold:0,squash:0,dead:false,shield:0}};
+  G.segs.push({x:-200,w:900,h:0}); while(lastEnd()<W*3) addSeg(); }
+const lastEnd=()=>{ const s=G.segs[G.segs.length-1]; return s.x+s.w; };
+function diff(){ return clamp(G.dist/6000,0,1); }
+function addSeg(){ const d=diff(), x0=lastEnd(); const gap=rand(lerp(90,140,d),lerp(150,240,d)); const w=rand(lerp(380,220,d),lerp(700,420,d)); const h=Math.random()<.35+d*.3?rand(-70,70):0;
+  const prev=G.segs[G.segs.length-1].h; const nh=clamp(prev+h,-20,120); const S={x:x0+gap,w,h:nh}; G.segs.push(S);
+  /* things on this platform */ const k=Math.random();
+  if(k<.35+d*.3&&w>260){ const n=Math.random()<d*.6?2:1; for(let i=0;i<n;i++) G.items.push({k:'spike',x:S.x+rand(120,w-60),y:GY-S.h,w:34}); }
+  else if(k<.5) G.items.push({k:'spring',x:S.x+rand(80,w-60),y:GY-S.h});
+  if(Math.random()<.6){ const n=Math.floor(rand(3,7)), cx=S.x+rand(40,Math.max(60,w-n*36)), arc=Math.random()<.5; for(let i=0;i<n;i++) G.items.push({k:'coin',x:cx+i*36,y:GY-S.h-50-(arc?Math.sin(i/(n-1||1)*Math.PI)*90:0)}); }
+  if(Math.random()<.12) G.items.push({k:Math.random()<.35?'shield':'gem',x:S.x-gap/2,y:GY-Math.max(S.h,prev)-150});
+  if(d>.25&&Math.random()<.18) G.items.push({k:'bird',x:S.x+rand(100,w),y:GY-S.h-rand(70,120),vy:0,ph:rand(0,6)}); }
+function groundAt(x){ for(const s of G.segs) if(x>=s.x&&x<=s.x+s.w) return GY-s.h; return null; }
+const PX=220;
+function jump(){ if(!G||G.over) return; const p=G.p; if(p.on){ p.vy=-880; p.on=false; p.jumps=1; p.hold=.18; AK.sfx('jump'); } else if(p.jumps<2){ p.vy=-780; p.jumps=2; p.hold=.12; AK.sfx('jump'); for(let i=0;i<8;i++) G.fx.push({x:PX,y:p.y,vx:rand(-90,90),vy:rand(20,120),t:.4,c:'#fde68a'}); } }
+function die(why){ const p=G.p; if(p.shield>0&&why!=='lava'){ p.shield=0; AK.toast('🛡️ Shield saved you!'); AK.sfx('zap'); return false; }
+  G.over=true; p.dead=true; G.shake=.5; AK.sfx(why==='lava'?'lose':'boom'); for(let i=0;i<30;i++) G.fx.push({x:PX,y:p.y-20,vx:rand(-260,260),vy:rand(-400,-60),t:1,c:why==='lava'?'#f97316':'#f43f5e'});
+  const sc=Math.floor(G.dist/10)+G.coins*5+G.gems*50; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:why==='lava'?'Into the lava!':'Ouch!',stats:[['Distance',Math.floor(G.dist/10)+' m'],['Coins',G.coins],['Gems',G.gems]]}),900); return true; }
+function update(dt){ G.t+=dt; G.shake=Math.max(0,G.shake-dt); const p=G.p;
+  for(const f of G.fx){ f.t-=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; f.vy+=900*dt; } G.fx=G.fx.filter(f=>f.t>0);
+  if(G.over){ if(p.dead){ p.vy+=GRAV*dt; p.y+=p.vy*dt; } return; }
+  G.sp=Math.min((G.mode==='turbo'?440:340)+G.dist*.03,G.mode==='turbo'?900:760); const dx=G.sp*dt; G.x+=dx; G.dist+=dx;
+  if(p.hold>0&&held&&p.vy<0){ p.vy-=1500*dt; } p.hold-=dt;
+  const gPrev=groundAt(G.x+PX-dx), g=groundAt(G.x+PX);
+  p.vy+=GRAV*dt; const ny=p.y+p.vy*dt;
+  if(g!=null&&p.vy>=0&&p.y<=g+2&&ny>=g){ p.y=g; p.vy=0; if(!p.on){ p.squash=.15; } p.on=true; p.jumps=0; }
+  else { if(g!=null&&p.on&&Math.abs(p.y-g)<=2){ p.y=g; } else { if(g!=null&&ny>g+6&&p.y>g+6){ /* ran into a wall */ if(die('wall')) return; } p.y=ny; p.on=false; } }
+  if(p.on&&g==null){ p.on=false; }
+  if(p.on&&g!=null&&g<p.y-4){ if(die('wall')) return; }
+  if(p.y>GY+80){ die('lava'); return; }
+  p.squash=Math.max(0,p.squash-dt); p.shield=Math.max(0,p.shield-dt);
+  for(const it of G.items){ if(it.got) continue; const sx=it.x-G.x; if(sx<-60||sx>W+60) continue;
+    if(it.k==='bird'){ it.ph+=dt*4; it.x-=60*dt; it.yy=it.y+Math.sin(it.ph)*14; }
+    const iy=it.yy!=null?it.yy:it.y, ddx=Math.abs(sx-PX);
+    if(it.k==='coin'&&ddx<26&&Math.abs(iy-(p.y-26))<36){ it.got=1; G.coins++; AK.sfx('coin'); }
+    else if((it.k==='gem'||it.k==='shield')&&ddx<30&&Math.abs(iy-(p.y-26))<42){ it.got=1; if(it.k==='gem'){ G.gems++; AK.sfx('power'); AK.toast('💎 +50'); } else { p.shield=10; AK.sfx('power'); AK.toast('🛡️ Shield for 10 seconds'); } }
+    else if(it.k==='spring'&&ddx<24&&p.vy>=0&&Math.abs(p.y-it.y)<8){ p.vy=-1350; p.on=false; p.jumps=1; it.boing=.3; AK.sfx('jump'); }
+    else if(it.k==='spike'&&ddx<it.w/2+8&&p.y>it.y-26){ it.got=1; if(die('spike')) return; }
+    else if(it.k==='bird'&&ddx<28&&Math.abs(iy-(p.y-24))<28){ if(p.vy>0&&p.y-24<iy){ it.got=1; p.vy=-760; p.jumps=1; G.coins+=3; AK.sfx('pop'); AK.toast('🐦 Bounce! +3'); } else { it.got=1; if(die('bird')) return; } }
+    if(it.boing) it.boing=Math.max(0,it.boing-dt); }
+  while(lastEnd()-G.x<W*2.5) addSeg(); G.segs=G.segs.filter(s=>s.x+s.w>G.x-300); G.items=G.items.filter(i=>i.x>G.x-200); }
+function draw(g){ const t=G?G.t:AK.t, sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#1c0a0a'); sky.addColorStop(.6,'#7c2d12'); sky.addColorStop(1,'#ea580c'); g.fillStyle=sky; g.fillRect(0,0,W,H);
+  const cx=G?G.x:t*200; g.save(); if(G&&G.shake) g.translate(rand(-8,8)*G.shake,rand(-8,8)*G.shake);
+  /* far volcanoes */ g.fillStyle='#431407'; for(let i=-1;i<4;i++){ const vx=i*420-(cx*.15)%420; g.beginPath(); g.moveTo(vx,H-90); g.lineTo(vx+150,200); g.lineTo(vx+200,200); g.lineTo(vx+350,H-90); g.fill(); g.fillStyle='#f97316'; g.fillRect(vx+150,198,50,6); g.fillStyle='#431407'; }
+  /* embers */ for(let i=0;i<40;i++){ const ex=((i*131-cx*.4)%W+W)%W, ey=H-((t*40*(1+i%3)+i*53)%H); g.fillStyle=`rgba(253,186,116,${.3+(i%5)/10})`; g.fillRect(ex,ey,3,3); }
+  /* lava */ g.fillStyle='#f97316'; g.fillRect(0,GY+30,W,H); g.fillStyle='#fbbf24'; for(let x=0;x<W;x+=40){ g.beginPath(); g.arc(x+((t*60)%40),GY+32+Math.sin(x*.05+t*3)*4,14,Math.PI,0); g.fill(); }
+  if(!G){ g.restore(); text('🌋',W/2,H/2-30,100,'#fff','center'); return; }
+  for(const s of G.segs){ const sx=s.x-G.x, y=GY-s.h; if(sx>W||sx+s.w<0) continue; g.fillStyle='#292524'; g.fillRect(sx,y,s.w,H-y); g.fillStyle='#57534e'; g.fillRect(sx,y,s.w,10); g.fillStyle='#ef4444'; for(let k=14;k<s.w-10;k+=46) g.fillRect(sx+k,y+26+(k%3)*18,16,4); }
+  for(const it of G.items){ if(it.got) continue; const sx=it.x-G.x; if(sx<-40||sx>W+40) continue; const iy=it.yy!=null?it.yy:it.y;
+    if(it.k==='coin') text('🪙',sx,iy,26,'#fff','center',700,false); else if(it.k==='gem') text('💎',sx,iy+Math.sin(t*4)*5,32,'#fff','center',700,false); else if(it.k==='shield') text('🛡️',sx,iy+Math.sin(t*4)*5,30,'#fff','center',700,false);
+    else if(it.k==='spike'){ g.fillStyle='#e5e7eb'; for(let k=0;k<3;k++){ const bx=sx-it.w/2+k*it.w/3; g.beginPath(); g.moveTo(bx,iy); g.lineTo(bx+it.w/6,iy-26); g.lineTo(bx+it.w/3,iy); g.fill(); } }
+    else if(it.k==='spring'){ const c=it.boing?8:0; g.fillStyle='#22c55e'; g.fillRect(sx-18,iy-14+c,36,8); g.strokeStyle='#a3a3a3'; g.lineWidth=3; g.beginPath(); for(let k=0;k<4;k++){ g.lineTo(sx+(k%2?8:-8),iy-14+c+k*(14-c)/3); } g.stroke(); }
+    else if(it.k==='bird'){ text('🐦‍🔥',sx,iy,34,'#fff','center',700,false); } }
+  const p=G.p; if(!(p.dead&&p.y>H)){ const sq=p.squash>0?1+p.squash*2:1, run=p.on?Math.sin(t*22):0; g.save(); g.translate(PX,p.y); g.scale(1/sq,sq);
+    g.fillStyle='#0ea5e9'; rr(-14,-44,28,30,8); g.fill(); g.fillStyle='#fde68a'; g.beginPath(); g.arc(0,-52,12,0,7); g.fill(); g.fillStyle='#1e293b'; g.fillRect(3,-56,4,4);
+    g.strokeStyle='#1e293b'; g.lineWidth=6; g.lineCap='round'; g.beginPath(); g.moveTo(-5,-15); g.lineTo(-5-run*10,0); g.moveTo(5,-15); g.lineTo(5+run*10,0); g.stroke();
+    g.beginPath(); g.moveTo(-12,-38); g.lineTo(-20+run*8,-26); g.moveTo(12,-38); g.lineTo(20-run*8,-26); g.stroke(); g.restore();
+    if(p.shield>0){ g.strokeStyle=`rgba(56,189,248,${.5+Math.sin(t*10)*.3})`; g.lineWidth=3; g.beginPath(); g.arc(PX,p.y-30,36,0,7); g.stroke(); } }
+  for(const f of G.fx){ g.fillStyle=f.c; g.globalAlpha=Math.min(1,f.t*2); g.fillRect(f.x-3,f.y-3,6,6); g.globalAlpha=1; }
+  g.restore();
+  rr(12,10,340,40,12); g.fillStyle='rgba(0,0,0,.45)'; g.fill(); text(`🏃 ${Math.floor(G.dist/10)} m   🪙 ${G.coins}   💎 ${G.gems}`,26,30,22,'#fff');
+  if(G.dist<300) text('Tap / Space to jump · tap again to double jump',W/2,90,22,'#fff7ed','center'); }
+AK.init({ id:'lavaleap', daily:'classic', title:'Lava Leap', icon:'🌋', W, H, accent:'#f97316', sub:'Run, jump and double jump across the volcano!',
+  modes:[{k:'classic',n:'Run',d:'Speeds up as you go'},{k:'turbo',n:'Turbo',d:'Starts fast, gets faster'}],
+  how:'Your runner sprints on their own. <b>Tap, click or press Space</b> to jump, and <b>hold</b> for a higher jump. Tap again in the air to <b>double jump</b>. Jump over lava and spikes, bounce on 🟩 springs, and stomp on fire birds from above. Grab 🪙 coins, 💎 gems and 🛡️ shields!',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(), noRepeat:true,
+  onStart:m=>{ held=false; newGame(m); }, onQuit:()=>{ G=null; },
+  onKey:(k,down)=>{ if(k==='Space'||k==='ArrowUp'||k==='KeyW'){ held=down; if(down) jump(); } },
+  onPointer:(type)=>{ if(type==='down'){ held=true; jump(); } else if(type==='up') held=false; } });
+AK.loop(dt=>{ if(G) update(dt); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__LV={ get G(){ return G; }, jump, set held(v){ held=v; } };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
