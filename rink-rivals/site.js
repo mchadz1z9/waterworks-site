@@ -476,3 +476,6 @@ body.rrHasBanner #rrTourBtn{top:48px}
   addEventListener('rr-3d',e=>{ const d=e.detail||{}; offer(d.score,!!d.lower,d.txt); });
   addEventListener('rr-result',e=>{ const d=e.detail||{}; if(d.id&&/^(wk\d+|daily)/.test(d.id)) return; let lower=false; try{ const df=(window.RRL&&RRL.defs||[]).find(x=>x.id===d.id); lower=!!df&&df.mode==='min'; }catch(x){} offer(d.score,lower,d.txt); });
 })();
+
+/* ===== polish.js loader (command palette, sparkles, snow, screensaver…) ===== */
+(function(){ try{ if(document.getElementById('rrPolishJs')) return; const me=document.currentScript, s=document.createElement('script'); s.id='rrPolishJs'; s.src=(me&&me.src?me.src.replace(/site\.js(\?.*)?$/,''):'')+'polish.js'; const add=()=>document.body.appendChild(s); if(document.body) add(); else document.addEventListener('DOMContentLoaded',add); }catch(e){} })();
