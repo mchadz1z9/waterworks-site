@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Mancala</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Mancala (the Kalah rules): pick up all the seeds in one of your pits and drop them one by one to the right.
+   Land your last seed in your store for another turn; land it in an empty pit on your side to capture. */
+(function(){
+const W=640, H=820;
+const {rr,text,clamp,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const PC=['#22c55e','#f97316'];
+const BX=20, BW=600, BY=300, BH=250, PW=(BW-2*82)/6;
+let G=null;
+/* board: 0-5 bottom pits (player 0, left to right), 6 = player 0 store (right), 7-12 top pits (player 1, right to left), 13 = player 1 store (left) */
+function newGame(mode){ const b=new Array(14).fill(4); b[6]=0; b[13]=0; G={mode,b,turn:0,anim:null,over:false,t:0,msg:'',wait:0,seeds:[],last:-1,moves:0};
+  layoutSeeds(); if(mode!=='2p'&&Math.random()<.5){ G.turn=1; G.wait=.9; } }
+function pitPos(i){ if(i===6) return {x:BX+BW-41,y:BY+BH/2,store:true}; if(i===13) return {x:BX+41,y:BY+BH/2,store:true};
+  if(i<6) return {x:BX+82+PW*(i+.5),y:BY+BH*.74}; return {x:BX+82+PW*(12-i+.5),y:BY+BH*.26}; }
+function layoutSeeds(){ G.seeds=[]; const cols=['#f43f5e','#3b82f6','#eab308','#a855f7','#14b8a6','#f97316','#ec4899','#84cc16'];
+  for(let i=0;i<14;i++){ const p=pitPos(i); for(let k=0;k<G.b[i];k++) G.seeds.push({pit:i,x:p.x+rand(-18,18),y:p.y+rand(p.store?-70:-18,p.store?70:18),col:cols[(i*7+k*3)%8]}); } }
+/* pure rules, used by both the game and the CPU search */
+function sow(b,pit,p){ b=b.slice(); let n=b[pit]; b[pit]=0; let i=pit; const skip=p===0?13:6; const path=[];
+  while(n>0){ i=(i+1)%14; if(i===skip) continue; b[i]++; n--; path.push(i); }
+  let again=false, cap=0; const store=p===0?6:13;
+  if(i===store) again=true;
+  else if(b[i]===1&&(p===0?i<6:(i>6&&i<13))){ const opp=12-i; if(b[opp]>0){ cap=b[opp]+1; b[store]+=cap; b[opp]=0; b[i]=0; } }
+  let end=false; const s0=b.slice(0,6).reduce((a,v)=>a+v,0), s1=b.slice(7,13).reduce((a,v)=>a+v,0);
+  if(s0===0||s1===0){ end=true; for(let k=0;k<6;k++){ b[6]+=b[k]; b[k]=0; } for(let k=7;k<13;k++){ b[13]+=b[k]; b[k]=0; } }
+  return {b,again:again&&!end,cap,end,path,lastPit:i}; }
+function legal(b,p){ const L=[]; for(let k=0;k<6;k++){ const i=p===0?k:7+k; if(b[i]>0) L.push(i); } return L; }
+function search(b,p,depth,alpha,beta){ const L=legal(b,p); if(depth===0||!L.length) return [b[13]-b[6],null];
+  let best=null, bv=p===1?-1e9:1e9;
+  for(const m of L){ const r=sow(b,m,p); let v; if(r.end) v=(r.b[13]-r.b[6])*10; else if(r.again) v=search(r.b,p,depth,alpha,beta)[0]; else v=search(r.b,1-p,depth-1,alpha,beta)[0];
+    if(p===1){ if(v>bv){ bv=v; best=m; } alpha=Math.max(alpha,v); } else { if(v<bv){ bv=v; best=m; } beta=Math.min(beta,v); } if(beta<=alpha) break; }
+  return [bv,best]; }
+function cpuPick(){ const L=legal(G.b,1); if(G.mode==='easy'){ if(Math.random()<.45) return L[Math.floor(Math.random()*L.length)]; return search(G.b,1,1,-1e9,1e9)[1]; } return search(G.b,1,6,-1e9,1e9)[1]; }
+function move(pit){ if(G.over||G.anim) return false; const p=G.turn; if(!legal(G.b,p).includes(pit)) return false;
+  const r=sow(G.b,pit,p); G.moves++; G.anim={pit,r,i:0,t:0,p,hand:G.b[pit]}; G.b[pit]=0; layoutPit(pit); AK.sfx('click'); return true; }
+function layoutPit(i){ const p=pitPos(i); const mine=G.seeds.filter(s=>s.pit===i); const want=G.b[i];
+  while(mine.length>want){ const s=mine.pop(); G.seeds.splice(G.seeds.indexOf(s),1); }
+  const cols=['#f43f5e','#3b82f6','#eab308','#a855f7','#14b8a6','#f97316','#ec4899','#84cc16'];
+  while(mine.length<want){ const s={pit:i,x:p.x+rand(-18,18),y:p.y+rand(p.store?-70:-18,p.store?70:18),col:cols[Math.floor(rand(0,8))]}; mine.push(s); G.seeds.push(s); } }
+function finishMove(){ const a=G.anim, r=a.r; G.b=r.b; G.anim=null; G.last=r.lastPit; for(let i=0;i<14;i++) layoutPit(i);
+  if(r.cap){ G.msg=(G.mode==='2p'?['Green','Orange'][a.p]:a.p?'CPU':'You')+' captured '+r.cap+'!'; G.msgT=1.6; AK.sfx('coin'); }
+  else if(r.again){ G.msg='Last seed in the store: go again!'; G.msgT=1.6; AK.sfx('win'); }
+  if(r.end) return end();
+  if(!r.again) G.turn=1-a.p; if(G.mode!=='2p'&&G.turn===1) G.wait=.7; }
+function end(){ G.over=true; const a=G.b[6], c=G.b[13]; const win=a>c; let sc;
+  if(G.mode==='2p') sc=Math.max(a,c)*20; else sc=win?(G.mode==='hard'?2000:800)+(a-c)*40:a*10;
+  AK.sfx(win||G.mode==='2p'?'win':'lose'); const title=G.mode==='2p'?(a===c?'Tie game!':(a>c?'Green':'Orange')+' wins!'):(a===c?'Tie game!':win?'You win!':'CPU wins!');
+  setTimeout(()=>AK.over({score:sc,txt:a+' – '+c,title,win:G.mode==='2p'||win,stats:[[G.mode==='2p'?'Green':'Your store',a],[G.mode==='2p'?'Orange':'CPU store',c],['Turns',G.moves]]}),1100); }
+function update(dt){ if(!G) return; G.t+=dt; if(G.msgT) G.msgT-=dt;
+  if(G.anim){ const a=G.anim; a.t+=dt; const step=G.fast?.05:.13; while(a.t>=step&&a.i<a.r.path.length){ a.t-=step; const pit=a.r.path[a.i++]; G.b[pit]++; layoutPit(pit); a.hand--; AK.tone(500+a.i*25,.03,'triangle',.04); }
+    if(a.i>=a.r.path.length&&a.t>.25) finishMove(); return; }
+  if(!G.over&&G.mode!=='2p'&&G.turn===1){ G.wait-=dt; if(G.wait<=0){ const m=cpuPick(); if(m!=null) move(m); } } }
+function pitAt(pt){ for(let i=0;i<14;i++){ if(i===6||i===13) continue; const p=pitPos(i); if(Math.abs(pt.x-p.x)<PW/2&&Math.abs(pt.y-p.y)<BH*.25) return i; } return -1; }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#1c1917'); bg.addColorStop(1,'#292524'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  const names=G.mode==='2p'?['Green','Orange']:['You','CPU'];
+  T(names[1]+(G.mode==='2p'?'':' ('+(G.mode==='hard'?'hard':'easy')+')'),W/2,BY-80,22,PC[1],'center',700);
+  T(names[0],W/2,BY+BH+80,22,PC[0],'center',700);
+  const who=G.over?'Game over':G.anim?'':(G.mode!=='2p'&&G.turn===1?'CPU is thinking…':(G.mode==='2p'?names[G.turn]+"'s turn":'Your turn: tap a pit'));
+  T(who,W/2,G.turn===1&&!G.over?BY-40:BY+BH+40,20,'#e7e5e4','center',700);
+  // board
+  g.fillStyle='#92400e'; rr(BX,BY,BW,BH,40); g.fill(); g.fillStyle='#b45309'; rr(BX+6,BY+6,BW-12,BH-12,36); g.fill();
+  for(let i=0;i<14;i++){ const p=pitPos(i); const can=!G.over&&!G.anim&&legal(G.b,G.turn).includes(i)&&!(G.mode!=='2p'&&G.turn===1);
+    g.fillStyle=p.store?'#78350f':'#7c2d12'; g.beginPath(); if(p.store) g.ellipse(p.x,p.y,32,BH*.4,0,0,7); else g.ellipse(p.x,p.y,PW*.42,BH*.19,0,0,7); g.fill();
+    if(can&&G.hov===i){ g.strokeStyle='#fde047'; g.lineWidth=4; g.stroke(); } else if(can){ g.strokeStyle='rgba(253,224,71,.35)'; g.lineWidth=2; g.stroke(); }
+    if(i===G.last&&!G.anim){ g.strokeStyle='rgba(255,255,255,.6)'; g.lineWidth=2; g.stroke(); } }
+  for(const s of G.seeds){ g.fillStyle=s.col; g.beginPath(); g.arc(s.x,s.y,7,0,7); g.fill(); g.fillStyle='rgba(255,255,255,.45)'; g.beginPath(); g.arc(s.x-2,s.y-2,2.5,0,7); g.fill(); }
+  for(let i=0;i<14;i++){ const p=pitPos(i); const n=G.b[i];
+    if(p.store) T(String(n),p.x,i===6?BY+BH+18:BY-18,30,i===6?PC[0]:PC[1],'center',700);
+    else T(String(n),p.x,i<6?BY+BH-10:BY+12,18,'#fde68a','center',700); }
+  if(G.anim&&G.anim.hand>0){ const pit=G.anim.r.path[Math.min(G.anim.i,G.anim.r.path.length-1)]; const p=pitPos(pit); T('✋ '+G.anim.hand,p.x,p.y-(pit<7?-62:62),18,'#fff','center',700); }
+  if(G.msgT>0){ g.globalAlpha=Math.min(1,G.msgT*2); g.fillStyle='rgba(0,0,0,.7)'; rr(W/2-220,BY+BH/2-26,440,52,16); g.fill(); T(G.msg,W/2,BY+BH/2,20,'#fde047','center',700); g.globalAlpha=1; }
+  T('Seeds move this way ⟳',W/2,H-60,15,'#a8a29e','center',600);
+}
+AK.init({ id:'mancala', goals:[[800,'Beat the Easy CPU',100],[2000,'Beat the Hard CPU',400],[2600,'Beat Hard CPU by 15+',800]],
+  title:'Mancala', icon:'🫘', W, H, accent:'#d97706', sub:'Sow seeds, steal pits, fill your store.',
+  modes:[{k:'easy',n:'vs Easy CPU',d:'Learn the moves'},{k:'hard',n:'vs Hard CPU',d:'Thinks six moves ahead'},{k:'2p',n:'2 players',d:'Pass and play'}],
+  how:'Tap one of <b>your pits</b> (bottom row) to pick up all its seeds. They\'re dropped one at a time into the next pits going around the board, counter-clockwise, including <b>your store</b> on the right (but never your rival\'s store). If your <b>last seed lands in your store</b>, you go again. If it lands in an <b>empty pit on your side</b>, you capture it plus everything in the pit across from it! When one side runs out of seeds, the game ends. Most seeds in your store wins.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='move'){ G.hov=pitAt(pt); return; } if(type!=='down') return; if(G.anim){ G.fast=true; return; } G.fast=false; if(G.mode!=='2p'&&G.turn===1) return; const i=pitAt(pt); if(i>=0) move(i); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__MC={ get G(){ return G; }, move, sow, legal, search, pitPos, update };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
