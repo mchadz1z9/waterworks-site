@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Light Trails</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Light Trails: glowing bikes leave walls of light behind them. Turn to box in your rivals, and don't crash into any trail. Last bike riding wins the round. */
+(function(){
+const W=640, H=860, CS=16, COLS=38, ROWS=42, OX=(W-COLS*CS)/2, OY=118;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const DIRS=[[1,0],[0,1],[-1,0],[0,-1]]; // right, down, left, up
+const COLORS=['#22d3ee','#f472b6','#facc15','#a3e635'], NAMES=['You','Pink','Gold','Lime'];
+let G=null;
+function newGame(mode){ G={mode,round:0,rounds:5,wins:[0,0,0,0],score:0,over:false,t:0,fx:[]}; nextRound(); }
+function nextRound(){ G.round++; const n=G.mode==='duel'?2:4; G.grid=new Int8Array(COLS*ROWS).fill(-1);
+  const starts=[[6,ROWS/2|0,0],[COLS-7,ROWS/2|0,2],[COLS/2|0,5,1],[COLS/2|0,ROWS-6,3]];
+  G.bikes=[]; for(let i=0;i<n;i++){ const [x,y,d]=starts[i]; G.bikes.push({i,x,y,d,nd:d,alive:true,trail:[[x,y]],deadT:0}); G.grid[y*COLS+x]=i; }
+  G.state='ready'; G.readyT=0; G.acc=0; G.speed=G.mode==='duel'?13:11; G.rt=0; G.queue=[]; }
+function cell(x,y){ return x<0||y<0||x>=COLS||y>=ROWS?-2:G.grid[y*COLS+x]; }
+function space(x,y,limit){ if(cell(x,y)!==-1) return 0; const seen=new Set([y*COLS+x]); const q=[[x,y]]; for(let h=0;h<q.length&&seen.size<limit;h++){ const [a,b]=q[h]; for(const [dx,dy] of DIRS){ const nx=a+dx, ny=b+dy, k=ny*COLS+nx; if(cell(nx,ny)===-1&&!seen.has(k)){ seen.add(k); q.push([nx,ny]); } } } return seen.size; }
+function think(b){ const hard=G.mode==='duel'||b.i===1; const opts=[b.d,(b.d+1)%4,(b.d+3)%4]; let best=b.d, bv=-1e9; const me=G.bikes[0];
+  for(const d of opts){ const nx=b.x+DIRS[d][0], ny=b.y+DIRS[d][1]; let v=space(nx,ny,hard?260:120); if(!v) v=-1000;
+    // avoid squares another bike could also move into next
+    for(const o of G.bikes) if(o!==b&&o.alive&&Math.abs(o.x-nx)+Math.abs(o.y-ny)===1) v-=40;
+    if(hard&&me.alive&&v>60){ const dist=Math.abs(me.x+DIRS[me.d][0]*4-nx)+Math.abs(me.y+DIRS[me.d][1]*4-ny); v+=Math.max(0,30-dist)*1.5; }
+    if(d===b.d) v+=3; v+=Math.random()*(hard?4:14); if(v>bv){ bv=v; best=d; } }
+  if(!hard&&Math.random()<.04){ const d=opts[1+Math.floor(Math.random()*2)]; if(space(b.x+DIRS[d][0],b.y+DIRS[d][1],30)>25) best=d; }
+  b.nd=best; }
+function step(){ const B=G.bikes;
+  if(G.queue.length){ const d=G.queue.shift(); if((d+2)%4!==B[0].d) B[0].nd=d; }
+  for(const b of B) if(b.alive&&b.i>0) think(b);
+  const moves=[]; for(const b of B){ if(!b.alive) continue; b.d=b.nd; moves.push({b,x:b.x+DIRS[b.d][0],y:b.y+DIRS[b.d][1]}); }
+  const dead=new Set(); for(const m of moves){ if(cell(m.x,m.y)!==-1) dead.add(m.b); for(const o of moves) if(o!==m&&o.x===m.x&&o.y===m.y) dead.add(m.b); }
+  for(const m of moves){ if(dead.has(m.b)){ m.b.alive=false; m.b.deadT=0; m.b.boom={x:m.x,y:m.y}; AK.sfx(m.b.i===0?'boom':'hit'); continue; } m.b.x=m.x; m.b.y=m.y; G.grid[m.y*COLS+m.x]=m.b.i; m.b.trail.push([m.x,m.y]); }
+  const alive=B.filter(b=>b.alive); const me=B[0];
+  if(!me.alive||alive.length<=1){ endRound(alive.length===1?alive[0].i:-1); } }
+function endRound(winner){ G.state='done'; G.doneT=0; G.winner=winner; if(winner>=0) G.wins[winner]++;
+  const surv=Math.round(G.rt*10); const others=G.bikes.filter(b=>b.i>0&&!b.alive).length; const pts=(winner===0?500:0)+surv+others*100; G.lastPts=pts; G.score+=pts; AK.sfx(winner===0?'win':'lose');
+  if(G.round>=G.rounds){ setTimeout(()=>{ if(!G) return; G.over=true; const sc=G.score; AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:G.wins[0]>=Math.max(...G.wins.slice(1))?'Trail champion!':'Good riding!',win:G.wins[0]>=Math.max(...G.wins.slice(1)),stats:[['Rounds won',G.wins[0]+' / '+G.rounds],['Rivals taken out',others]]}); },1400); } }
+function update(dt){ if(!G||G.over) return; G.t+=dt; for(const b of G.bikes) if(!b.alive) b.deadT+=dt;
+  if(G.state==='ready'){ G.readyT+=dt; if(G.readyT>2.2) G.state='go'; return; }
+  if(G.state==='done'){ G.doneT+=dt; if(G.doneT>2&&G.round<G.rounds) nextRound(); return; }
+  G.rt+=dt; G.speed=Math.min(G.mode==='duel'?20:17,(G.mode==='duel'?13:11)+G.rt*.15); G.acc+=dt*G.speed; while(G.acc>=1&&G.state==='go'){ G.acc-=1; step(); } }
+function turn(d){ if(!G||G.state==='done') return; const last=G.queue.length?G.queue[G.queue.length-1]:G.bikes[0].nd; if(d===last||(d+2)%4===last) return; if(G.queue.length<2) G.queue.push(d); }
+function draw(g){ g.fillStyle='#020617'; g.fillRect(0,0,W,H); if(!G) return;
+  T('Round '+G.round+' / '+G.rounds,24,36,24,'#e0f2fe','left',700); T(G.score.toLocaleString()+' pts',W-24,36,24,'#fde68a','right',700);
+  G.bikes.forEach((b,k)=>{ const x=24+k*150; g.fillStyle=COLORS[b.i]; g.beginPath(); g.arc(x+8,80,7,0,7); g.fill(); T(NAMES[b.i]+' '+G.wins[b.i],x+22,80,18,b.alive?'#e2e8f0':'#475569','left',700); });
+  rr(OX-4,OY-4,COLS*CS+8,ROWS*CS+8,10); g.fillStyle='#0f172a'; g.fill(); g.strokeStyle='#1e3a8a'; g.lineWidth=2; g.stroke();
+  g.strokeStyle='rgba(56,189,248,.07)'; g.lineWidth=1; for(let c=0;c<=COLS;c+=2){ g.beginPath(); g.moveTo(OX+c*CS,OY); g.lineTo(OX+c*CS,OY+ROWS*CS); g.stroke(); } for(let r=0;r<=ROWS;r+=2){ g.beginPath(); g.moveTo(OX,OY+r*CS); g.lineTo(OX+COLS*CS,OY+r*CS); g.stroke(); }
+  g.lineCap='round'; g.lineJoin='round';
+  for(const b of G.bikes){ const col=COLORS[b.i]; const fade=b.alive?1:Math.max(.25,1-b.deadT); g.globalAlpha=fade; g.shadowColor=col; g.shadowBlur=10; g.strokeStyle=col; g.lineWidth=CS*.5; g.beginPath(); b.trail.forEach(([x,y],k)=>{ const px=OX+x*CS+CS/2, py=OY+y*CS+CS/2; k?g.lineTo(px,py):g.moveTo(px,py); }); g.stroke(); g.shadowBlur=0;
+    if(b.alive){ g.fillStyle='#fff'; g.beginPath(); g.arc(OX+b.x*CS+CS/2,OY+b.y*CS+CS/2,CS*.45,0,7); g.fill(); g.fillStyle=col; g.beginPath(); g.arc(OX+b.x*CS+CS/2,OY+b.y*CS+CS/2,CS*.3,0,7); g.fill(); }
+    else if(b.boom&&b.deadT<.8){ g.fillStyle=col; for(let k=0;k<8;k++){ const a=k*Math.PI/4, r=b.deadT*60; g.fillRect(OX+b.boom.x*CS+CS/2+Math.cos(a)*r-2,OY+b.boom.y*CS+CS/2+Math.sin(a)*r-2,4,4); } }
+    g.globalAlpha=1; }
+  if(G.state==='ready'){ const n=3-Math.floor(G.readyT/.75); T(n>0?String(n):'GO!',W/2,OY+ROWS*CS/2,90,'#f0f9ff','center',700); const me=G.bikes[0]; T('⬅ YOU',OX+me.x*CS-30,OY+me.y*CS-20,18,COLORS[0],'center',700); }
+  if(G.state==='done'){ rr(W/2-200,H/2-70,400,120,20); g.fillStyle='rgba(15,23,42,.92)'; g.fill(); T(G.winner===0?'You win the round!':G.winner>0?NAMES[G.winner]+' wins the round':'Everyone crashed!',W/2,H/2-30,28,G.winner===0?'#86efac':'#fecaca','center',700); T('+'+G.lastPts+' pts',W/2,H/2+14,24,'#fde68a','center',700); }
+  T('Swipe or arrow keys to turn · tap left/right side to turn',W/2,H-26,16,'#64748b','center',600); }
+let sw=null;
+AK.init({ id:'lighttrails', title:'Light Trails', icon:'🏍️', W, H, accent:'#22d3ee', sub:'Box them in, don\'t crash',
+  modes:[{k:'classic',n:'Free-for-all',d:'You vs 3 bikes, 5 rounds'},{k:'duel',n:'Duel',d:'1 on 1 vs a smart bike'}],
+  goals:[[1500,'Score 1,500',50],[3000,'Score 3,000',200],[4500,'Score 4,500',600]],
+  how:'Your bike (<b>blue</b>) always moves forward and leaves a wall of light behind it. <b>Swipe</b> or use the <b>arrow keys</b> to turn, or tap the left or right side of the screen to turn that way. Crash into any wall or trail and you\'re out. Trap your rivals so they crash first. Winning a round is worth 500, and surviving longer earns more.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down) return; const m={ArrowRight:0,KeyD:0,ArrowDown:1,KeyS:1,ArrowLeft:2,KeyA:2,ArrowUp:3,KeyW:3}; if(c in m) turn(m[c]); },
+  onPointer:(type,pt)=>{ if(!G) return; if(type==='down'){ sw={x:pt.x,y:pt.y,used:false}; return; }
+    if(type==='move'&&sw&&!sw.used){ const dx=pt.x-sw.x, dy=pt.y-sw.y; if(Math.hypot(dx,dy)>28){ turn(Math.abs(dx)>Math.abs(dy)?(dx>0?0:2):(dy>0?1:3)); sw.used=true; } return; }
+    if(type==='up'&&sw){ if(!sw.used){ const cur=G.queue.length?G.queue[G.queue.length-1]:G.bikes[0].nd; turn(pt.x<W/2?(cur+3)%4:(cur+1)%4); } sw=null; } } });
+AK.loop(dt=>update(Math.min(dt,1/20)),draw);
+if(/[?&]test\b/.test(location.search)) window.__LT={ get G(){ return G; }, turn, space, think };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
