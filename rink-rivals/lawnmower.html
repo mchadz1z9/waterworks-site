@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Lawn Mower</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Lawn Mower: mow every patch of grass in one trip. The mower can't drive over grass it has already cut, flowers or rocks.
+   Every lawn is made from a real mowing route, so it can always be finished. */
+(function(){
+const W=640, H=860, {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const CFG={classic:{lv:10,size:L=>Math.min(8,4+Math.ceil(L/2))},easy:{lv:8,size:L=>Math.min(6,4+Math.floor(L/3))},big:{lv:8,size:L=>Math.min(10,7+Math.floor(L/3))}};
+let G=null;
+function seeded(seed){ let s=seed>>>0||1; return ()=>{ s^=s<<13; s>>>=0; s^=s>>17; s^=s<<5; s>>>=0; return s/4294967296; }; }
+function gen(n,rnd){ const D=[[1,0],[-1,0],[0,1],[0,-1]]; let best=null;
+  for(let t=0;t<300;t++){ const seen=new Uint8Array(n*n); let c=Math.floor(rnd()*n*n); const path=[c]; seen[c]=1;
+    const nb=i=>D.map(([dx,dy])=>{ const x=i%n+dx, y=(i/n|0)+dy; return x>=0&&y>=0&&x<n&&y<n?y*n+x:-1; }).filter(j=>j>=0&&!seen[j]);
+    while(true){ const opts=nb(c); if(!opts.length) break; // Warnsdorff with a little randomness: fewest onward moves first
+      opts.sort((a,b)=>nb(a).length-nb(b).length+(rnd()-.5)*1.2); c=opts[0]; seen[c]=1; path.push(c); }
+    const cover=path.length/(n*n), holes=n*n-path.length; const q=holes<2?.5:cover<.78?cover:2-Math.abs(cover-.9);
+    if(!best||q>best.q) best={path,q}; if(q>1.96) break; }
+  return best.path; }
+function newGame(mode){ const c=CFG[mode==='daily'?'classic':mode]; G={mode,c,level:0,score:0,over:false,t:0,rnd:mode==='daily'?seeded(Number(new Date().toISOString().slice(0,10).replace(/-/g,''))*7):Math.random,stars:0}; nextLevel(); }
+function nextLevel(){ G.level++; const n=G.c.size(G.level); const path=gen(n,G.rnd); const block=new Uint8Array(n*n).fill(1); for(const i of path) block[i]=0;
+  const deco=[]; for(let i=0;i<n*n;i++) if(block[i]) deco[i]=G.rnd()<.5?'🌷':G.rnd()<.5?'🪨':'🌻';
+  G.n=n; G.block=block; G.deco=deco; G.sol=path; G.start=path[0]; G.cut=[path[0]]; G.cutSet=new Set([path[0]]); G.cdir={}; G.total=path.length; G.done=false; G.doneT=0; G.lt=0; G.undos=0; G.stuck=false; G.dir=0; G.clips=[]; }
+function geo(){ const n=G.n, cs=Math.floor(Math.min(580,560)/n); return {n,cs,ox:(W-cs*n)/2,oy:150}; }
+function canGo(i){ return i>=0&&!G.block[i]&&!G.cutSet.has(i); }
+function step(k){ if(!G||G.done||G.over) return; const n=G.n, cur=G.cut[G.cut.length-1], x=cur%n, y=cur/n|0; const [dx,dy]=[[1,0],[-1,0],[0,1],[0,-1]][k]; const nx=x+dx, ny=y+dy;
+  if(nx<0||ny<0||nx>=n||ny>=n){ AK.tone(150,.05,'square',.03); return; } const j=ny*n+nx; if(!canGo(j)){ AK.tone(150,.05,'square',.03); return; }
+  G.cut.push(j); G.cutSet.add(j); G.dir=k; G.cdir[j]=k; AK.tone(200+G.cut.length*6,.04,'sawtooth',.025); const {cs,ox,oy}=geo(); for(let q=0;q<4;q++) G.clips.push({x:ox+nx*cs+cs/2,y:oy+ny*cs+cs/2,vx:(Math.random()-.5)*160,vy:-Math.random()*160,t:0});
+  if(G.cut.length===G.total) win(); else { const c=j; G.stuck=![c+1,c-1,c+n,c-n].some(q=>{ if(q<0||q>=n*n) return false; if(Math.abs(q%n-c%n)+Math.abs((q/n|0)-(c/n|0))!==1) return false; return canGo(q); }); } }
+function undo(){ if(!G||G.done||G.cut.length<=1) return; const j=G.cut.pop(); G.cutSet.delete(j); G.undos++; G.stuck=false; AK.sfx('swish'); }
+function restart(){ if(!G||G.done) return; G.cut=[G.start]; G.cutSet=new Set([G.start]); G.stuck=false; G.undos+=1; AK.sfx('swish'); }
+function win(){ G.done=true; G.doneT=0; const st=G.undos===0?3:G.undos<=3?2:1; G.lastStars=st; G.stars+=st; const pts=G.total*10+st*100+Math.max(0,Math.round((G.total*1.2-G.lt)*5)); G.lastPts=pts; G.score+=pts; AK.sfx('win'); }
+function next(){ if(G.level>=G.c.lv){ G.over=true; const sc=G.score; AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Lawns all mowed!',win:true,stats:[['Stars',G.stars+' / '+G.c.lv*3],['Lawns',G.c.lv]]}); return; } nextLevel(); }
+function btns(){ if(G.done) return [{k:'next',x:W/2-130,y:H-92,w:260,h:64,l:G.level>=G.c.lv?'Finish':'Next lawn →'}]; return [{k:'undo',x:60,y:H-92,w:240,h:64,l:'↶ Undo'},{k:'restart',x:340,y:H-92,w:240,h:64,l:'⟲ Start over'}]; }
+function update(dt){ if(!G) return; G.t+=dt; if(G.done) G.doneT+=dt; else G.lt+=dt; for(const c of G.clips){ c.t+=dt; c.x+=c.vx*dt; c.y+=c.vy*dt; c.vy+=500*dt; } G.clips=G.clips.filter(c=>c.t<.6); }
+function draw(g){ g.fillStyle='#14532d'; g.fillRect(0,0,W,H); if(!G) return; const {n,cs,ox,oy}=geo();
+  T('Lawn '+G.level+' / '+G.c.lv,24,40,26,'#f0fdf4','left',700); T(G.score.toLocaleString()+' pts',W-24,40,26,'#fde047','right',700);
+  T('Mowed '+G.cut.length+' / '+G.total,24,92,22,'#bbf7d0','left',700); T(G.undos?'Undos '+G.undos:'No undos yet ★★★',W-24,92,20,'#86efac','right',600);
+  for(let i=0;i<n*n;i++){ const x=ox+(i%n)*cs, y=oy+(i/n|0)*cs;
+    if(G.block[i]){ g.fillStyle='#78350f'; g.fillRect(x,y,cs,cs); g.fillStyle='#92400e'; g.fillRect(x+3,y+3,cs-6,cs-6); T(G.deco[i],x+cs/2,y+cs/2+2,cs*.55,'#fff','center',700); continue; }
+    const cut=G.cutSet.has(i); g.fillStyle=cut?((i%n+(i/n|0))%2?'#86efac':'#a3e635'):((i%n+(i/n|0))%2?'#15803d':'#166534'); g.fillRect(x,y,cs,cs);
+    if(!cut){ g.strokeStyle='#22c55e'; g.lineWidth=2; for(let k=0;k<4;k++){ const bx=x+cs*(.2+k*.2), by=y+cs*.75; g.beginPath(); g.moveTo(bx,by); g.lineTo(bx-3,by-cs*.3); g.moveTo(bx,by); g.lineTo(bx+4,by-cs*.25); g.stroke(); } }
+    else { g.strokeStyle='rgba(22,101,52,.25)'; g.lineWidth=2; for(let k=1;k<4;k++){ g.beginPath(); if((G.cdir[i]||0)<2){ g.moveTo(x,y+k*cs/4); g.lineTo(x+cs,y+k*cs/4); } else { g.moveTo(x+k*cs/4,y); g.lineTo(x+k*cs/4,y+cs); } g.stroke(); } } }
+  // trail
+  g.strokeStyle='rgba(255,255,255,.35)'; g.lineWidth=4; g.lineCap='round'; g.lineJoin='round'; g.beginPath(); G.cut.forEach((i,k)=>{ const x=ox+(i%n)*cs+cs/2, y=oy+(i/n|0)*cs+cs/2; k?g.lineTo(x,y):g.moveTo(x,y); }); g.stroke();
+  const cur=G.cut[G.cut.length-1], mx=ox+(cur%n)*cs+cs/2, my=oy+(cur/n|0)*cs+cs/2; g.save(); g.translate(mx,my); g.rotate([0,Math.PI,Math.PI/2,-Math.PI/2][G.dir]);
+  g.fillStyle='#dc2626'; rr(-cs*.32,-cs*.28,cs*.64,cs*.56,cs*.1); g.fill(); g.fillStyle='#1f2937'; for(const [a,b] of [[-.22,-.3],[.18,-.3],[-.22,.22],[.18,.22]]) g.fillRect(a*cs,b*cs,cs*.12,cs*.08); g.strokeStyle='#d1d5db'; g.lineWidth=3; g.beginPath(); g.moveTo(-cs*.3,-cs*.15); g.lineTo(-cs*.55,-cs*.2); g.moveTo(-cs*.3,cs*.15); g.lineTo(-cs*.55,cs*.2); g.moveTo(-cs*.55,-cs*.2); g.lineTo(-cs*.55,cs*.2); g.stroke(); g.restore();
+  for(const c of G.clips){ g.fillStyle='#4ade80'; g.fillRect(c.x,c.y,3,3); }
+  if(G.stuck) T('Stuck! Undo or start over',W/2,oy+n*cs+30,22,'#fecaca','center',700);
+  if(G.done){ g.globalAlpha=Math.min(1,G.doneT*3); rr(W/2-200,H/2-80,400,130,20); g.fillStyle='rgba(20,83,45,.95)'; g.fill(); T('Lawn done! +'+G.lastPts,W/2,H/2-38,32,'#fff','center',700); T('★'.repeat(G.lastStars)+'☆'.repeat(3-G.lastStars),W/2,H/2+10,34,'#fde047','center',700); g.globalAlpha=1; }
+  for(const b of btns()){ rr(b.x,b.y,b.w,b.h,16); g.fillStyle=b.k==='next'?'#16a34a':'#365314'; g.fill(); T(b.l,b.x+b.w/2,b.y+b.h/2,24,'#fff','center',700); } }
+let sw=null;
+AK.init({ id:'lawnmower', title:'Lawn Mower', icon:'🌱', W, H, accent:'#22c55e', sub:'Mow every patch in one go',
+  modes:[{k:'classic',n:'Classic',d:'10 lawns'},{k:'easy',n:'Easy',d:'Small lawns'},{k:'big',n:'Big',d:'Huge lawns'}], daily:{mode:'classic'},
+  goals:[[3000,'Score 3,000',50],[5500,'Score 5,500',200],[8500,'Score 8,500 on Big',600]],
+  how:'Steer the mower with a <b>swipe</b>, the <b>arrow keys</b>, or by <b>tapping</b> next to it. It moves one patch at a time and cannot drive over cut grass, flowers or rocks. Mow <b>every</b> patch of grass to finish the lawn. Plan ahead! No undos gets you 3 stars.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; const m={ArrowRight:0,KeyD:0,ArrowLeft:1,KeyA:1,ArrowDown:2,KeyS:2,ArrowUp:3,KeyW:3}; if(c in m) step(m[c]); else if(c==='KeyZ'||c==='Backspace') undo(); else if(c==='KeyR') restart(); else if((c==='Enter'||c==='Space')&&G.done) next(); },
+  onPointer:(type,pt)=>{ if(!G||G.over) return;
+    if(type==='down'){ for(const b of btns()) if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h){ ({next,undo,restart})[b.k](); AK.sfx('click'); sw=null; return; } sw={x:pt.x,y:pt.y,moved:false}; return; }
+    if(type==='move'&&sw){ const dx=pt.x-sw.x, dy=pt.y-sw.y; const {cs}=geo(); if(Math.hypot(dx,dy)>Math.max(26,cs*.6)){ step(Math.abs(dx)>Math.abs(dy)?(dx>0?0:1):(dy>0?2:3)); sw={x:pt.x,y:pt.y,moved:true}; } return; }
+    if(type==='up'&&sw){ const was=sw; sw=null; if(was.moved||G.done) return; const {cs,ox,oy,n}=geo(); const cur=G.cut[G.cut.length-1]; const ex=pt.x-(ox+(cur%n)*cs+cs/2), ey=pt.y-(oy+(cur/n|0)*cs+cs/2); if(Math.hypot(ex,ey)>cs*.4) step(Math.abs(ex)>Math.abs(ey)?(ex>0?0:1):(ey>0?2:3)); } } });
+AK.loop(update,draw);
+if(/[?&]test\b/.test(location.search)) window.__LM={ get G(){ return G; }, step, next, undo, gen };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
