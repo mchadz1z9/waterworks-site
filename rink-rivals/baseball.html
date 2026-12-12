@@ -961,10 +961,11 @@ function wAim(){
   const pa=W.d.pas[W.i];
   if(!pa||(!pa.c&&W.j>=pa.ps.length)){ if(W.live){ W.wait=true; return; } wFinish(); return; }
   W.wait=false;
-  if(W.j===0&&!W.set){ W.set=true;
+  if(!W.set){ W.set=true;
     if(pa.i!==G.inn||pa.h!==G.half){ G.inn=pa.i; G.half=pa.h; G.outs=0; G.halfRuns=0; G.balls=G.strikes=0; if(!G.ffast){ const bt=TEAMS[G.t[G.half]]; banner(`${G.half?'Bottom':'Top'} of the ${ORD(G.inn)}`,`${bt.full} at bat`,bt.c1,1.2); } }
     const fs=1-G.half, np=wPl(pa.pt); if(np&&G.pit[fs]!==np){ const first=!G.used[fs].includes(np); G.pit[fs]=np; G.pc[fs]=0; if(first){ G.used[fs].push(np); bxP(G,np,fs); if(W.i>0) toast(`Pitching change: ${np.name}`,'#60a5fa'); } }
     wBatter(pa.b); G.bases=pa.pre.map(id=>id?wPl(id):null); G.balls=G.strikes=0;
+    if(W.j>0){ const lp=pa.ps[W.j-1]; G.balls=Math.min(3,lp[7]); G.strikes=Math.min(2,lp[8]); }
     W.s0=G.score.slice(); W.o0=G.outs; W.hr0=G.halfRuns; walkUp(); }
   for(const a of pa.acts) if(a[0]===W.j&&!a.shown&&/stolen|caught|pickoff|wild|passed|balk|error|defensive|advance/i.test(a[2]+a[1])){ a.shown=1; toast(wTx(a[1]),'#fbbf24'); wNote(a[1]); }
   if(W.j>=pa.ps.length){ wEnd(pa); return; }
@@ -1041,6 +1042,7 @@ function wBar(){
 }
 setInterval(()=>{ try{ if(G&&G.watch) wBar(); else { const b=$('wBar'); if(b) b.style.display='none'; } }catch(e){} },700);
 async function startWatch(id,goLive){
+  wReal=true; try{ localStorage.setItem('rrWatchReal','1'); }catch(e){}
   wPickMsg('Loading the real game…');
   const d=await fetch(W_SRV+'/mlb/replay?id='+encodeURIComponent(id)).then(r=>r.json()).catch(()=>null);
   if(!d||!d.pas||!d.home){ wPickMsg('Could not load that game. Try another one.'); return; }
@@ -1057,8 +1059,9 @@ async function startWatch(id,goLive){
   G.league=true; G.wind={s:0,x:0,y:0,a:0}; G.abs=[0,0];
   G.watch={id,d,ros,pm,tpl:[R0,R1],tc:{},i:0,j:0,set:false,spd:wSpd,live:d.state==='in',note:''};
   const W=G.watch;
-  if(W.live&&goLive){ let k=d.pas.length-1; while(k>0&&d.pas[k].i===d.pas[d.pas.length-1].i&&d.pas[k-1].i===d.pas[k].i&&d.pas[k-1].h===d.pas[k].h) k--;
-    const prev=d.pas[k-1]; W.i=k; G.inn=d.pas[k].i; G.half=d.pas[k].h; if(prev){ G.score=[prev.a,prev.hm]; G.outs=prev.i===G.inn&&prev.h===G.half?prev.o:0; }
+  if(W.live){ let k=d.pas.length-1; if(d.pas[k].c) k++;
+    const cur=d.pas[k], prev=d.pas[k-1], at=cur||prev; W.i=k; G.inn=at.i; G.half=at.h; if(prev){ G.score=[prev.a,prev.hm]; G.outs=prev.i===G.inn&&prev.h===G.half?Math.min(2,prev.o):0; if(!cur) G.bases=prev.on.map(id=>id?wPl(id):null); }
+    if(cur&&cur.ps.length) W.j=Math.max(0,cur.ps.length-1);
     W.spd=wSpd=1; W.liveNow=true; }
   if(W.live) W.poll=setInterval(()=>wPoll(W),8000);
   toast(`Watching the real ${d.away.ab} at ${d.home.ab} game. Speed and names are at the bottom.`,'#fb923c');
@@ -1097,8 +1100,7 @@ async function wPickList(){
   L.innerHTML=gs.map(g=>{
     const live=g.state==='in', done=g.state==='post', ok=live||done;
     const st=live?'<span style="color:#f87171">● LIVE</span>':done?esc(g.det||'Final'):new Date(g.start).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-    return `<button data-wg="${g.id}" ${ok?'':'disabled'} style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;margin:4px 0;padding:10px 12px;border-radius:10px;border:1px solid #334155;background:${ok?'#1e293b':'#111827'};color:${ok?'#fff':'#64748b'};cursor:${ok?'pointer':'default'};font:600 14px system-ui"><span>${esc(g.away.ab)} ${ok?g.away.score??'':''} @ ${esc(g.home.ab)} ${ok?g.home.score??'':''}</span><span>${st} ${ok?'▶':''}</span></button>`
-      +(live?`<button data-wg="${g.id}" data-live="1" style="display:block;width:100%;margin:-2px 0 8px;padding:7px;border-radius:10px;border:1px solid #f87171;background:#3b0d0d;color:#fecaca;cursor:pointer;font:700 13px system-ui">⚡ Jump to live (right now, real speed)</button>`:'');
+    return `<button data-wg="${g.id}" ${ok?'':'disabled'} style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;margin:4px 0;padding:10px 12px;border-radius:10px;border:1px solid #334155;background:${ok?'#1e293b':'#111827'};color:${ok?'#fff':'#64748b'};cursor:${ok?'pointer':'default'};font:600 14px system-ui"><span>${esc(g.away.ab)} ${ok?g.away.score??'':''} @ ${esc(g.home.ab)} ${ok?g.home.score??'':''}</span><span>${st} ${ok?'▶':''}</span></button>`;
   }).join('');
 }
 try{ const q=new URLSearchParams(location.search), wid=q.get('watch'); if(wid&&/^\d{5,9}$/.test(wid)) setTimeout(()=>startWatch(wid),400); else if(q.get('watchpick')) setTimeout(wPickOpen,400); else if(q.get('watchd')){ const N=x=>({CHW:'CWS',ARI:'AZ',OAK:'ATH',WAS:'WSH'})[String(x||'').toUpperCase()]||String(x||'').toUpperCase(), aa=N(q.get('a')), hh=N(q.get('h'));
@@ -2372,8 +2374,16 @@ void main(){vec4 t=texture2D(uTex,vUV*uUVR.zw+uUVR.xy);if(t.a<0.04)discard;gl_Fr
     part(US,mm(tor,T(0,15.2,0),S((o.fb?4.7:3.8)*bsh,o.fb?3:2.1,(o.fb?9.4:7.1)*bsh)),t.jersey);
     part(US,mm(tor,T(.6,20,0),S(2.2,2.2,2.2)),skin);
     part(US,mm(tor,T(.8,23,0),S(3.4,3.9,3.3)),skin);
+    if(!o.fb){ /* face: eyes, brows, nose, ears and a neck that reads at TV distance */
+      for(const e of [-1,1]){ part(US,mm(tor,T(4.05,23.5,e*1.15),S(.42,.5,.42)),'#0b0f1a'); part(UB,mm(tor,T(4,24.45,e*1.15),S(.35,.22,1.05)),o.hairC||'#1f140c'); part(US,mm(tor,T(.7,23.1,e*3.25),S(.75,1.15,.55)),skin); }
+      part(US,mm(tor,T(4.15,22.6,0),S(.55,.7,.5)),skin); part(UB,mm(tor,T(3.95,21.6,0),S(.3,.22,1.2)),'#7f1d1d'); }
     if(o.fb){ part(US,mm(tor,T(.4,23.6,0),S(4.4,4.5,4.3)),t.helmet); part(UB,mm(tor,T(4.3,22,0),S(.9,3.4,4.8)),'#d1d5db'); part(UB,mm(tor,T(.4,24.2,0),S(8.6,.8,1)),t.trim); }
     else if(o.helm){ part(US,mm(tor,T(.4,24,0),S(3.9,3.6,3.8)),t.dark); part(UB,mm(tor,T(3.6,23,0),S(3,.6,4.6)),t.dark); }
+    else if(o.hair){ const hc=o.hairC||'#1f140c', st=o.hairS||0; /* real hair instead of a cap: short, fade, high top or headband */
+      part(US,mm(tor,T(-.1,24.5,0),S(3.6,st===2?3.4:2.3,3.55)),hc); part(US,mm(tor,T(-1.2,23,0),S(2.6,2.4,3.3)),hc);
+      if(st===2) part(US,mm(tor,T(.1,26.4,0),S(3.1,1.8,3.1)),hc);
+      if(st===3) part(UB,mm(tor,T(.6,24.9,0),S(6.9,.8,7.1)),t.trim);
+      if(st===1) part(US,mm(tor,T(-.4,22.4,0),S(3,1.6,3.5)),skin); }
     else { part(US,mm(tor,T(.4,24.6,0),S(3.6,2.4,3.5)),t.dark); part(UB,mm(tor,T(3.5,24,0),S(3.2,.5,4)),t.dark); }
     decals.push({m:mm(tor,T(-(3.75*bch+.12),9.5,0),RY(Math.PI),S(1,7.5,7.5)),n:o.num,c:t.trim});
     decals.push({m:mm(tor,T(3.75*bch+.12,10.5,0),S(1,4.5,4.5)),n:o.num,c:t.trim});

@@ -2382,10 +2382,18 @@ void main(){vec4 t=texture2D(uTex,vUV*uUVR.zw+uUVR.xy);if(t.a<0.04)discard;gl_Fr
     if(o.fb){ for(const s of [-1,1]) part(US,mm(tor,T(0,16.2,s*7.2*bw*bsh),S(4.6*bw*bsh,3.4,3.8)),t.jersey); /* shoulder-pad caps */ }
     part(US,mm(tor,T(.6,20,0),S(2.2,2.2,2.2)),skin);
     part(US,mm(tor,T(.8,23,0),S(3.4,3.9,3.3)),skin);
+    if(!o.fb){ /* face: eyes, brows, nose, ears and a neck that reads at TV distance */
+      for(const e of [-1,1]){ part(US,mm(tor,T(4.05,23.5,e*1.15),S(.42,.5,.42)),'#0b0f1a'); part(UB,mm(tor,T(4,24.45,e*1.15),S(.35,.22,1.05)),o.hairC||'#1f140c'); part(US,mm(tor,T(.7,23.1,e*3.25),S(.75,1.15,.55)),skin); }
+      part(US,mm(tor,T(4.15,22.6,0),S(.55,.7,.5)),skin); part(UB,mm(tor,T(3.95,21.6,0),S(.3,.22,1.2)),'#7f1d1d'); }
     if(o.fb){ part(US,mm(tor,T(.4,23.6,0),S(4.4,4.5,4.3)),t.helmet); part(UB,mm(tor,T(.4,24.2,0),S(8.6,.8,1)),t.trim);
       /* the facemask: a cage of bars, not a plate */ const fm=o.mask||'#d1d5db'; for(const y of [20.6,22.2,23.6]) part(UB,mm(tor,T(4.6,y,0),S(.5,.45,5.2)),fm); part(UB,mm(tor,T(4.6,22,0),S(.5,3.6,.45)),fm); for(const z of [-2.5,2.5]) part(UB,mm(tor,T(3.8,22,z),S(1.8,3.4,.45)),fm);
       part(UB,mm(tor,T(.6,21.6,-4.3),S(2.2,1.4,.5)),t.helmet); part(UB,mm(tor,T(.6,21.6,4.3),S(2.2,1.4,.5)),t.helmet); /* ear holes / jaw pads */ }
     else if(o.helm){ part(US,mm(tor,T(.4,24,0),S(3.9,3.6,3.8)),t.dark); part(UB,mm(tor,T(3.6,23,0),S(3,.6,4.6)),t.dark); }
+    else if(o.hair){ const hc=o.hairC||'#1f140c', st=o.hairS||0; /* real hair instead of a cap: short, fade, high top or headband */
+      part(US,mm(tor,T(-.1,24.5,0),S(3.6,st===2?3.4:2.3,3.55)),hc); part(US,mm(tor,T(-1.2,23,0),S(2.6,2.4,3.3)),hc);
+      if(st===2) part(US,mm(tor,T(.1,26.4,0),S(3.1,1.8,3.1)),hc);
+      if(st===3) part(UB,mm(tor,T(.6,24.9,0),S(6.9,.8,7.1)),t.trim);
+      if(st===1) part(US,mm(tor,T(-.4,22.4,0),S(3,1.6,3.5)),skin); }
     else { part(US,mm(tor,T(.4,24.6,0),S(3.6,2.4,3.5)),t.dark); part(UB,mm(tor,T(3.5,24,0),S(3.2,.5,4)),t.dark); }
     decals.push({m:mm(tor,T(-(3.75*bw*bch+.12),9.5,0),RY(Math.PI),S(1,7.5,7.5)),n:o.num,c:t.trim});
     decals.push({m:mm(tor,T(3.75*bw*bch+.12,10.5,0),S(1,4.5,4.5)),n:o.num,c:t.trim});
@@ -2721,6 +2729,7 @@ function wBar(){
 }
 setInterval(()=>{ try{ if(G&&G.watch) wBar(); else { const b=$('wBar'); if(b) b.style.display='none'; } }catch(e){} },700);
 async function startWatch(id,goLive){
+  wReal=true; try{ localStorage.setItem('rrWatchReal','1'); }catch(e){}
   wPickMsg('Loading the real game…');
   const d=await fetch(WSRV+'/espn/replay?lg=nfl&id='+encodeURIComponent(id)).then(r=>r.json()).catch(()=>null);
   if(!d||!d.plays||!d.home){ wPickMsg('Could not load that game. Try another one.'); return; }
@@ -2737,7 +2746,7 @@ async function startWatch(id,goLive){
   G.watch={id,d,i:0,cur:null,named,live:d.state==='in',note:'',lastA:0,lastH:0,speed:1};
   G.qlen=900; G.clock=900;
   const Wt=G.watch;
-  if(Wt.live&&goLive){ const P=d.plays; let k=P.length-1; while(k>0&&P[k].los==null) k--; Wt.i=k; const pr=P.slice(0,k).reverse().find(q=>q.a!=null); if(pr){ Wt.lastA=pr.a; Wt.lastH=pr.h; } Wt.liveNow=true; }
+  if(Wt.live){ const P=d.plays; let k=P.length-1; while(k>0&&P[k].los==null) k--; Wt.i=k; const pr=P.slice(0,k).reverse().find(q=>q.a!=null); if(pr){ Wt.lastA=pr.a; Wt.lastH=pr.h; } Wt.liveNow=true; }
   if(Wt.live) Wt.poll=setInterval(()=>wPoll(Wt),8000);
   G.pend=null; PL=null; phase='dead'; later(1.2,()=>startCall());
   toast(`Watching the real ${d.away.ab} at ${d.home.ab} game. Every snap starts from the real spot.`,'#4ade80');
@@ -2778,8 +2787,7 @@ async function wPickList(){
   L.innerHTML=gs.map(g=>{
     const live=g.state==='in', done=g.state==='post', ok=live||done;
     const st=live?'<span style="color:#f87171">● LIVE</span>':done?new Date(g.start).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}):new Date(g.start).toLocaleDateString(undefined,{weekday:'short'})+' '+new Date(g.start).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-    return `<button data-wg="${g.id}" ${ok?'':'disabled'} style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;margin:4px 0;padding:10px 12px;border-radius:10px;border:1px solid #334155;background:${ok?'#1e293b':'#111827'};color:${ok?'#fff':'#64748b'};cursor:${ok?'pointer':'default'};font:600 14px system-ui"><span>${esc(g.away.ab)} ${ok?g.away.score:''} @ ${esc(g.home.ab)} ${ok?g.home.score:''}</span><span>${st} ${ok?'▶':''}</span></button>`
-      +(live?`<button data-wg="${g.id}" data-live="1" style="display:block;width:100%;margin:-2px 0 8px;padding:7px;border-radius:10px;border:1px solid #f87171;background:#3b0d0d;color:#fecaca;cursor:pointer;font:700 13px system-ui">⚡ Jump to live (latest snap)</button>`:'');
+    return `<button data-wg="${g.id}" ${ok?'':'disabled'} style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;margin:4px 0;padding:10px 12px;border-radius:10px;border:1px solid #334155;background:${ok?'#1e293b':'#111827'};color:${ok?'#fff':'#64748b'};cursor:${ok?'pointer':'default'};font:600 14px system-ui"><span>${esc(g.away.ab)} ${ok?g.away.score:''} @ ${esc(g.home.ab)} ${ok?g.home.score:''}</span><span>${st} ${ok?'▶':''}</span></button>`;
   }).join('');
 }
 try{ const q=new URLSearchParams(location.search), wid=q.get('watch'); if(wid&&/^\d{6,14}$/.test(wid)) setTimeout(()=>startWatch(wid),300); }catch(e){}
