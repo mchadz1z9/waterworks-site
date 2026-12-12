@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Beat Rush</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Beat Rush: an original 4-lane rhythm game with music made on the fly by a tiny synth (no audio files).
+   Notes fall down four lanes in time with the melody. Hit D F J K (or the arrow keys, or tap the lanes) as each note
+   crosses the line. Perfect hits build your combo and multiplier; misses drain your energy bar. */
+(function(){
+const W=540, H=860, LX=60, LW=105, HIT=H-150, SPEED=560;
+const {rr,text,rand,clamp,lerp}=AK;
+const LC=['#f43f5e','#facc15','#22c55e','#38bdf8'], KEYS=[['KeyD','ArrowLeft'],['KeyF','ArrowDown'],['KeyJ','ArrowUp'],['KeyK','ArrowRight']];
+const SONGS={
+  neon:{n:'Neon Nights',bpm:112,root:220,minor:true,dens:.55,seed:11,beats:96,lvl:'Easy'},
+  skate:{n:'Sunny Skate',bpm:128,root:262,minor:false,dens:.75,seed:23,beats:112,lvl:'Normal'},
+  hyper:{n:'Hyper Drive',bpm:148,root:247,minor:true,dens:.95,seed:37,beats:128,lvl:'Hard'} };
+const mul=a=>()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; };
+let G=null;
+function chart(S){ const R=mul(S.seed), spb=60/S.bpm, scale=S.minor?[0,3,5,7,10,12,15]:[0,2,4,7,9,12,14], prog=S.minor?[0,8,3,10]:[0,5,9,7];
+  const notes=[], music=[]; let deg=2;
+  for(let b=0;b<S.beats;b++){ const bar=Math.floor(b/4), ch=prog[bar%4], t=4*spb+b*spb; /* 4 count-in beats */
+    music.push({t,k:'bass',f:S.root/2*Math.pow(2,ch/12)}); if(b%2===1) music.push({t,k:'snare'}); else music.push({t,k:'kick'}); music.push({t:t+spb/2,k:'hat'});
+    for(const half of [0,.5]){ const intense=b>S.beats*.4?1.15:1; if(half&&R()>S.dens*.6*intense) continue; if(!half&&R()>Math.min(.98,S.dens+.2)) continue;
+      deg=R()<.3?Math.floor(R()*scale.length):clamp(deg+(R()<.5?-1:1)*(1+Math.floor(R()*2)),0,scale.length-1); const f=S.root*Math.pow(2,(scale[deg]+ch*(R()<.3?1:0)*0)/12); let lane=Math.round(deg/(scale.length-1)*3); const pv=notes[notes.length-1]; if(pv&&pv.lane===lane&&R()<.5) lane=(lane+1+Math.floor(R()*3))%4;
+      notes.push({t:t+half*spb,lane,f,hit:0}); if(S.dens>.9&&!half&&b%8===4&&R()<.5){ notes.push({t:t+half*spb,lane:(lane+2)%4,f:f*1.5,hit:0}); } } }
+  notes.sort((a,b)=>a.t-b.t); return {notes,music,end:4*spb+S.beats*spb+1.5}; }
+function newGame(mode){ const S=SONGS[mode]||SONGS.neon, C=chart(S); G={mode,S,notes:C.notes,music:C.music,mi:0,end:C.end,t:-.4,score:0,combo:0,best:0,mult:1,hp:1,per:0,good:0,miss:0,fx:[],judg:null,lane:[0,0,0,0],over:false}; }
+function play(m){ const d=Math.max(0,m.t-G.t); if(m.k==='bass') AK.tone(m.f,.22,'triangle',.12,0,d); else if(m.k==='kick') AK.tone(120,.12,'sine',.22,45,d); else if(m.k==='snare') AK.noise(.1,.1,1800,d); else if(m.k==='hat') AK.noise(.03,.035,7000,d); else AK.tone(m.f,.18,'square',.05,0,d); }
+function press(l){ if(!G||G.over) return; G.lane[l]=.15; let best=null, bd=1; for(const n of G.notes){ if(n.hit||n.lane!==l) continue; const d=Math.abs(n.t-G.t); if(d<bd){ bd=d; best=n; } if(n.t-G.t>.3) break; }
+  if(best&&bd<.14){ best.hit=1; const pf=bd<.06; const pts=(pf?300:100)*G.mult; G.score+=pts; G.combo++; G.best=Math.max(G.best,G.combo); G.mult=1+Math.min(3,Math.floor(G.combo/10)); if(pf) G.per++; else G.good++;
+    G.hp=Math.min(1,G.hp+.025); G.judg={t:.5,txt:pf?'PERFECT':'GOOD',c:pf?'#fde047':'#86efac'}; AK.tone(best.f*2,.14,'square',.05); for(let i=0;i<8;i++) G.fx.push({x:LX+l*LW+LW/2,y:HIT,vx:rand(-120,120),vy:rand(-260,-60),t:.5,c:LC[l]}); }
+  else { G.hp-=.03; AK.sfx('click'); } }
+function missN(){ G.miss++; G.combo=0; G.mult=1; G.hp-=.08; G.judg={t:.5,txt:'MISS',c:'#f87171'}; }
+function update(dt){ G.t+=dt; for(let i=0;i<4;i++) G.lane[i]=Math.max(0,G.lane[i]-dt); if(G.judg){ G.judg.t-=dt; if(G.judg.t<=0) G.judg=null; }
+  for(const f of G.fx){ f.t-=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; f.vy+=600*dt; } G.fx=G.fx.filter(f=>f.t>0); if(G.over) return;
+  while(G.mi<G.music.length&&G.music[G.mi].t<G.t+.12){ play(G.music[G.mi]); G.mi++; }
+  for(const n of G.notes){ if(n.hit) continue; if(n.t-G.t>.2) break; if(G.t-n.t>.14){ n.hit=2; missN(); } }
+  if(G.hp<=0){ G.hp=0; finish(false); } else if(G.t>G.end) finish(true); }
+function finish(won){ G.over=true; const tot=G.per+G.good+G.miss||1, acc=Math.round((G.per+G.good*.5)/tot*100), grade=!won?'F':acc>=95?'S':acc>=85?'A':acc>=70?'B':acc>=55?'C':'D';
+  AK.over({score:G.score,txt:G.score.toLocaleString()+' · '+G.S.n,win:won,title:won?`${G.S.n} cleared! Grade ${grade}`:'Out of energy!',board:'best',
+    stats:[['Grade',grade],['Accuracy',acc+'%'],['Best combo',G.best],['Perfect',G.per],['Miss',G.miss]]}); }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#1e1b4b'); bg.addColorStop(1,'#0f172a'); g.fillStyle=bg; g.fillRect(0,0,W,H);
+  const beat=G?((G.t*(G.S.bpm/60))%1):((AK.t*2)%1), pulse=Math.pow(1-beat,3);
+  for(let i=0;i<14;i++){ g.strokeStyle=`rgba(167,139,250,${.08+pulse*.12})`; g.lineWidth=2; g.beginPath(); g.moveTo(W/2,H*.35); g.lineTo(i*W/13,H); g.stroke(); }
+  if(!G){ text('🎵',W/2,H/2,100,'#fff','center'); return; }
+  for(let l=0;l<4;l++){ const x=LX+l*LW; g.fillStyle=`rgba(255,255,255,${.04+G.lane[l]*1.2})`; g.fillRect(x+3,0,LW-6,H); }
+  g.fillStyle='rgba(255,255,255,.85)'; g.fillRect(LX,HIT-3,LW*4,6);
+  for(let l=0;l<4;l++){ const x=LX+l*LW+LW/2; g.strokeStyle=LC[l]; g.lineWidth=5; g.beginPath(); g.arc(x,HIT,32+G.lane[l]*30,0,7); g.stroke(); text(['D','F','J','K'][l],x,HIT+70,22,'#94a3b8','center'); }
+  for(const n of G.notes){ if(n.hit) continue; const y=HIT-(n.t-G.t)*SPEED; if(y<-40) break; if(y>H+40) continue; const x=LX+n.lane*LW+LW/2;
+    g.fillStyle=LC[n.lane]; g.beginPath(); g.arc(x,y,28,0,7); g.fill(); g.fillStyle='rgba(255,255,255,.6)'; g.beginPath(); g.arc(x-8,y-9,9,0,7); g.fill(); }
+  for(const f of G.fx){ g.fillStyle=f.c; g.globalAlpha=f.t*2; g.fillRect(f.x-4,f.y-4,8,8); g.globalAlpha=1; }
+  text(G.score.toLocaleString(),20,34,30,'#fff'); text(G.S.n,W-20,30,18,'#c4b5fd','right'); text(`×${G.mult}`,W-20,58,26,G.mult>1?'#fde047':'#94a3b8','right');
+  g.fillStyle='rgba(255,255,255,.15)'; g.fillRect(20,62,200,10); g.fillStyle=G.hp>.3?'#22c55e':'#ef4444'; g.fillRect(20,62,200*G.hp,10);
+  const prog=clamp(G.t/G.end,0,1); g.fillStyle='#a78bfa'; g.fillRect(0,H-4,W*prog,4);
+  if(G.combo>=5) text(`${G.combo} combo`,W/2,HIT-90,30+pulse*6,'#fff','center');
+  if(G.judg) text(G.judg.txt,W/2,HIT-140,36,G.judg.c,'center');
+  if(G.t<4*60/G.S.bpm){ const n=4-Math.floor(G.t/(60/G.S.bpm)); text(n>0?String(n):'',W/2,H*.4,90,'#fff','center'); } }
+AK.init({ id:'beatrush', title:'Beat Rush', icon:'🎵', W, H, accent:'#a78bfa', sub:'Hit the notes to the beat!',
+  modes:Object.entries(SONGS).map(([k,s])=>({k,n:`${s.n}`,d:`${s.lvl} · ${s.bpm} BPM`})),
+  how:'Notes fall down 4 lanes in time with the music. Hit <b>D F J K</b> (or the <b>arrow keys</b>, or <b>tap the lanes</b>) as each note crosses the white line. <b>Perfect</b> hits score more, and every 10 in a row raises your multiplier (up to ×4). Misses drain your energy. Turn your sound on! 🔊',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(), noRepeat:true,
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(k,down)=>{ if(!down) return; for(let l=0;l<4;l++) if(KEYS[l].includes(k)) press(l); },
+  onPointer:(type,pt)=>{ if(type==='down'){ const l=Math.floor((pt.x-LX)/LW); if(l>=0&&l<4) press(l); } } });
+AK.loop(dt=>{ if(G) update(dt); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__BR={ get G(){ return G; }, press };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
