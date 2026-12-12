@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Pyramid</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Pyramid: a solitaire where you take away pairs of uncovered cards that add up to 13. Kings go on their own. Clear the pyramid to win. */
+(function(){
+const W=640, H=860, CW=72, CH=100, DX=80, DY=52, PY=118;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const SUITS=['♠','♥','♦','♣'], RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+const red=s=>s===1||s===2, val=c=>c.r+1;
+const CFG={classic:{passes:3},easy:{passes:99},hard:{passes:1}};
+let G=null;
+function seeded(seed){ let s=seed>>>0||1; return ()=>{ s^=s<<13; s>>>=0; s^=s>>17; s^=s<<5; s>>>=0; return s/4294967296; }; }
+const px=(r,i)=>W/2-(r*DX)/2+i*DX-CW/2, py=r=>PY+r*DY;
+const STX=W/2-CW-60, STY=PY+6*DY+CH+40, WSX=W/2+60;
+function newGame(mode){ const rnd=mode==='daily'?seeded(Number(new Date().toISOString().slice(0,10).replace(/-/g,''))*13):Math.random; const deck=[]; for(let s=0;s<4;s++) for(let r=0;r<13;r++) deck.push({s,r});
+  for(let i=deck.length-1;i>0;i--){ const j=Math.floor(rnd()*(i+1)); [deck[i],deck[j]]=[deck[j],deck[i]]; }
+  const pyr=[]; let k=0; for(let r=0;r<7;r++){ pyr.push([]); for(let i=0;i<=r;i++) pyr[r].push(deck[k++]); }
+  G={mode,cfg:CFG[mode==='daily'?'classic':mode],pyr,stock:deck.slice(k),waste:[],pass:1,sel:null,hist:[],removed:0,over:false,won:false,t:0,fx:[],score:0,stuck:false}; }
+function covered(r,i){ return r<6&&(G.pyr[r+1][i]||G.pyr[r+1][i+1]); }
+function free(){ const out=[]; for(let r=0;r<7;r++) for(let i=0;i<=r;i++) if(G.pyr[r][i]&&!covered(r,i)) out.push({r,i,c:G.pyr[r][i]}); return out; }
+function cardOf(ref){ return ref.w?G.waste[G.waste.length-1]:G.pyr[ref.r][ref.i]; }
+function snap(){ G.hist.push(JSON.stringify({pyr:G.pyr,stock:G.stock,waste:G.waste,pass:G.pass,removed:G.removed,score:G.score})); if(G.hist.length>200) G.hist.shift(); }
+function take(refs){ snap(); for(const ref of refs){ const c=cardOf(ref); const x=ref.w?WSX:px(ref.r,ref.i), y=ref.w?STY:py(ref.r); G.fx.push({c,x,y,t:0,vx:(Math.random()-.5)*300,vy:-200}); if(ref.w) G.waste.pop(); else { G.pyr[ref.r][ref.i]=null; G.removed++; G.score+=25; } }
+  G.sel=null; AK.sfx('pop'); if(G.pyr[0][0]===null) win(); else checkStuck(); }
+function anyMove(){ const f=free().map(x=>x.c); const top=G.waste[G.waste.length-1]; const all=top?[...f,top]:f; if(all.some(c=>val(c)===13)) return true;
+  for(let a=0;a<all.length;a++) for(let b=a+1;b<all.length;b++) if(val(all[a])+val(all[b])===13) return true; return false; }
+function checkStuck(){ G.stuck=!anyMove()&&!G.stock.length&&G.pass>=G.cfg.passes; }
+function draw1(){ if(G.over) return; if(G.stock.length){ snap(); G.waste.push(G.stock.pop()); AK.sfx('swish'); }
+  else if(G.pass<G.cfg.passes&&G.waste.length){ snap(); G.stock=G.waste.reverse(); G.waste=[]; G.pass++; AK.sfx('click'); } else AK.tone(160,.05,'square',.03);
+  G.sel=null; checkStuck(); }
+function undo(){ if(!G.hist.length||G.over) return; const s=JSON.parse(G.hist.pop()); Object.assign(G,s); G.sel=null; G.stuck=false; G.score=Math.max(0,G.score-10); AK.sfx('swish'); }
+function pick(ref){ const c=cardOf(ref); if(!c) return; if(val(c)===13){ take([ref]); return; }
+  if(!G.sel){ G.sel=ref; AK.sfx('click'); return; }
+  const same=G.sel.w&&ref.w||(!G.sel.w&&!ref.w&&G.sel.r===ref.r&&G.sel.i===ref.i); if(same){ G.sel=null; return; }
+  if(val(cardOf(G.sel))+val(c)===13) take([G.sel,ref]); else { G.sel=ref; AK.tone(180,.05,'square',.03); } }
+function win(){ G.won=true; G.over=true; const bonus=1000+G.stock.length*20+(G.cfg.passes-G.pass)*150; G.score+=bonus; AK.sfx('win'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Pyramid cleared!',win:true,stats:[['Cards left in stock',G.stock.length],['Pass',G.pass+' / '+(G.cfg.passes>9?'∞':G.cfg.passes)],['Time',Math.floor(G.t)+'s']]}),900); }
+function giveUp(){ if(G.over) return; G.over=true; const sc=G.score; AK.sfx('lose'); AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:G.stuck?'No more moves':'Game over',stats:[['Pyramid cards cleared',G.removed+' / 28']]}); }
+function btns(){ return [{k:'undo',x:24,y:H-84,w:180,h:60,l:'↶ Undo'},{k:'hint',x:230,y:H-84,w:180,h:60,l:'💡 Hint'},{k:'quit',x:436,y:H-84,w:180,h:60,l:G.stuck?'Finish':'Give up'}]; }
+function hint(){ const f=free(); const top=G.waste[G.waste.length-1]; const all=f.map(x=>({r:x.r,i:x.i})); if(top) all.push({w:1});
+  for(const a of all) if(val(cardOf(a))===13){ G.hintRefs=[a]; G.hintT=1.2; return; }
+  for(let a=0;a<all.length;a++) for(let b=a+1;b<all.length;b++) if(val(cardOf(all[a]))+val(cardOf(all[b]))===13){ G.hintRefs=[all[a],all[b]]; G.hintT=1.2; return; }
+  G.hintRefs=[{stock:1}]; G.hintT=1.2; }
+function cardDraw(g,c,x,y,hl,dim){ rr(x,y,CW,CH,8); g.fillStyle=dim?'#d4d4d8':'#fff'; g.fill(); g.strokeStyle=hl?'#facc15':'#71717a'; g.lineWidth=hl?4:1.5; g.stroke(); const col=red(c.s)?'#dc2626':'#18181b';
+  T(RANKS[c.r],x+6,y+16,19,col,'left',700); T(SUITS[c.s],x+CW-7,y+16,16,col,'right',700); if(!dim||G.waste.includes(c)) T(SUITS[c.s],x+CW/2,y+CH/2+12,36,col,'center',700); }
+function back(g,x,y){ rr(x,y,CW,CH,8); g.fillStyle='#1d4ed8'; g.fill(); g.strokeStyle='#bfdbfe'; g.lineWidth=2; g.stroke(); rr(x+7,y+7,CW-14,CH-14,6); g.strokeStyle='rgba(191,219,254,.5)'; g.stroke(); T('▲',x+CW/2,y+CH/2,26,'rgba(191,219,254,.7)','center',700); }
+function update(dt){ if(!G) return; if(!G.over) G.t+=dt; for(const f of G.fx){ f.t+=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; f.vy+=900*dt; } G.fx=G.fx.filter(f=>f.t<1.2); if(G.hintT) G.hintT=Math.max(0,G.hintT-dt); }
+function isHint(ref){ return G.hintT>0&&G.hintRefs&&G.hintRefs.some(h=>(h.w&&ref.w)||(h.stock&&ref.stock)||(!h.w&&!h.stock&&!ref.w&&!ref.stock&&h.r===ref.r&&h.i===ref.i)); }
+function draw(g){ const bg=g.createRadialGradient(W/2,H/2,50,W/2,H/2,H); bg.addColorStop(0,'#a16207'); bg.addColorStop(1,'#422006'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  T(G.score.toLocaleString()+' pts',24,40,26,'#fef3c7','left',700); T('Cleared '+G.removed+' / 28',W-24,40,22,'#fde68a','right',700);
+  T('Pick two cards that add up to 13 · K = 13 alone',W/2,82,18,'rgba(254,243,199,.8)','center',600);
+  for(let r=0;r<7;r++) for(let i=0;i<=r;i++){ const c=G.pyr[r][i]; if(!c) continue; const cov=covered(r,i); const sel=G.sel&&!G.sel.w&&G.sel.r===r&&G.sel.i===i; cardDraw(g,c,px(r,i),py(r),sel||isHint({r,i}),cov); }
+  // stock and waste
+  if(G.stock.length){ back(g,STX,STY); T(String(G.stock.length),STX+CW/2,STY+CH+18,18,'#fef3c7','center',700); if(isHint({stock:1})){ rr(STX,STY,CW,CH,8); g.strokeStyle='#facc15'; g.lineWidth=4; g.stroke(); } }
+  else { rr(STX,STY,CW,CH,8); g.strokeStyle='rgba(255,255,255,.35)'; g.lineWidth=2; g.setLineDash([6,6]); g.stroke(); g.setLineDash([]); T(G.pass<G.cfg.passes&&G.waste.length?'⟲':'✕',STX+CW/2,STY+CH/2,34,'rgba(255,255,255,.5)','center',700); }
+  T('Pass '+G.pass+'/'+(G.cfg.passes>9?'∞':G.cfg.passes),STX-14,STY+CH/2,16,'#fde68a','right',700);
+  const top=G.waste[G.waste.length-1]; if(G.waste.length>1) cardDraw(g,G.waste[G.waste.length-2],WSX-10,STY,false,true); if(top) cardDraw(g,top,WSX,STY,(G.sel&&G.sel.w)||isHint({w:1}));
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.2); cardDraw(g,f.c,f.x,f.y,false); g.globalAlpha=1; }
+  if(G.stuck&&!G.over) T('No moves left. Tap Finish.',W/2,STY-24,22,'#fecaca','center',700);
+  for(const b of btns()){ rr(b.x,b.y,b.w,b.h,16); g.fillStyle=b.k==='quit'&&G.stuck?'#16a34a':'#78350f'; g.fill(); T(b.l,b.x+b.w/2,b.y+b.h/2,22,'#fff','center',700); } }
+AK.init({ id:'pyramid', title:'Pyramid', icon:'🔺', W, H, accent:'#ca8a04', sub:'Pair cards that add up to 13',
+  modes:[{k:'classic',n:'Classic',d:'3 passes through the deck'},{k:'easy',n:'Easy',d:'Unlimited passes'},{k:'hard',n:'Hard',d:'Just 1 pass'}], daily:{mode:'classic'},
+  goals:[[700,'Score 700',50],[1500,'Clear the pyramid',200],[2400,'Clear it on Hard',600]],
+  how:'Tap two <b>uncovered</b> cards that add up to <b>13</b> to take them away (A=1, J=11, Q=12). A <b>King</b> is 13 on its own, so tap it once. A card is uncovered when no card sits on top of it. Tap the <b>deck</b> to flip a new card onto the pile, and use its top card too. Clear the whole pyramid to win!',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; if(c==='Space') draw1(); else if(c==='KeyZ') undo(); else if(c==='KeyH') hint(); },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return;
+    for(const b of btns()) if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h){ if(b.k==='undo') undo(); else if(b.k==='hint') hint(); else giveUp(); return; }
+    if(pt.x>=STX&&pt.x<=STX+CW&&pt.y>=STY&&pt.y<=STY+CH){ draw1(); return; }
+    if(G.waste.length&&pt.x>=WSX&&pt.x<=WSX+CW&&pt.y>=STY&&pt.y<=STY+CH){ pick({w:1}); return; }
+    // topmost card under the pointer: check lower rows first
+    for(let r=6;r>=0;r--) for(let i=0;i<=r;i++){ if(!G.pyr[r][i]) continue; const x=px(r,i), y=py(r); if(pt.x>=x&&pt.x<=x+CW&&pt.y>=y&&pt.y<=y+CH){ if(covered(r,i)){ AK.tone(160,.05,'square',.03); return; } pick({r,i}); return; } } } });
+AK.loop(update,draw);
+if(/[?&]test\b/.test(location.search)) window.__PY={ get G(){ return G; }, free, pick, draw1, take, cardOf, val, px, py, STX, STY, WSX, CW, CH };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
