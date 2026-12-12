@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Spot the Difference</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Spot the Difference: every level draws a brand-new random scene twice. The bottom copy has 5 changes. Tap them! */
+(function(){
+const W=640, H=820, IW=600, IH=330, IX=20, IA=74, IB=432, HOR=150, ND=5;
+const {rr,text,clamp,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const COLS=['#ef4444','#f97316','#facc15','#22c55e','#3b82f6','#a855f7','#ec4899','#ffffff','#14b8a6','#78350f'];
+const KINDS={tree:{r:34,sky:0},house:{r:38,sky:0},flower:{r:15,sky:0},rock:{r:15,sky:0},bush:{r:20,sky:0},cloud:{r:38,sky:1},balloon:{r:18,sky:1},bird:{r:13,sky:1},butterfly:{r:13,sky:0},kite:{r:18,sky:1}};
+let G=null;
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const rgb=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16));
+const far=(a,b)=>{ const x=rgb(a), y=rgb(b); return Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2])>170; };
+const NOWHITE={tree:1,rock:1,bush:1};
+function recolor(o){ const shown=o.c; o.c=pick(COLS.filter(c=>far(c,shown)&&!(NOWHITE[o.kind]&&c==='#ffffff'))); }
+function makeItem(kind,items){ const K=KINDS[kind]; for(let t=0;t<60;t++){ const s=rand(.8,1.25), r=K.r*s; const x=rand(r+6,IW-r-6), y=K.sky?rand(r+8,HOR-r*.4):rand(HOR+r*.6,IH-r-4);
+    if(items.every(o=>Math.hypot(o.x-x,o.y-y)>(o.r+r)*.95)) return {kind,x,y,s,r,c:pick(COLS.filter(c=>!(NOWHITE[kind]&&c==='#ffffff'))),c2:pick(COLS),flip:Math.random()<.5}; } return null; }
+function newLevel(){ G.lvl++; const n=Math.min(24,11+G.lvl*2); const items=[]; items.push({kind:'sun',x:rand(40,IW-40),y:rand(32,70),s:1,r:28,c:'#fde047'});
+  const kinds=Object.keys(KINDS); let guard=0; while(items.length<n&&guard++<400){ const it=makeItem(pick(kinds),items); if(it) items.push(it); }
+  const B=items.map(o=>({...o})), diffs=[]; const pool=B.map((o,i)=>i).filter(i=>B[i].kind!=='sun').sort(()=>Math.random()-.5);
+  const types=['color','gone','add','size','color','gone','flip'];
+  for(let k=0;k<ND;k++){ const ty=types[Math.floor(Math.random()*(G.lvl>2?7:5))];
+    if(ty==='add'){ const it=makeItem(pick(kinds.filter(x=>x!=='cloud')),B); if(it){ it.only='b'; B.push(it); diffs.push({x:it.x,y:it.y,r:Math.max(26,it.r),found:false}); continue; } }
+    const i=pool.pop(); if(i==null) break; const o=B[i];
+    if(ty==='color'||ty==='add'){ if(o.kind==='cloud'){ o.gone=true; } else { recolor(o); if(o.kind==='house'||o.kind==='kite'){ const c2=o.c2; o.c2=pick(COLS.filter(c=>far(c,c2))); } } }
+    else if(ty==='gone') o.gone=true; else if(ty==='size') o.s*=Math.random()<.5?1.45:.62; else if(ty==='flip'&&(o.kind==='house'||o.kind==='bird'||o.kind==='kite')) o.flip=!o.flip; else o.gone=true;
+    diffs.push({x:o.x,y:o.y,r:Math.max(26,o.r*1.1),found:false}); }
+  G.A=items; G.B=B; G.diffs=diffs; G.time=G.mode==='relax'?0:Math.max(35,70-G.lvl*3); G.hintUsed=false; G.clearT=0; G.marks=[]; G.lvlT=0; }
+function newGame(mode){ G={mode,lvl:0,score:0,over:false,t:0,found:0,misses:0,fx:[]}; newLevel(); }
+function drawItem(g,o){ const s=o.s; g.save(); g.translate(o.x,o.y); if(o.flip) g.scale(-1,1);
+  switch(o.kind){
+  case 'sun': g.fillStyle=o.c; g.beginPath(); g.arc(0,0,22,0,7); g.fill(); g.strokeStyle=o.c; g.lineWidth=3; for(let i=0;i<8;i++){ const a=i/8*6.283; g.beginPath(); g.moveTo(Math.cos(a)*27,Math.sin(a)*27); g.lineTo(Math.cos(a)*35,Math.sin(a)*35); g.stroke(); } break;
+  case 'tree': g.fillStyle='#78350f'; g.fillRect(-5*s,4*s,10*s,30*s); g.fillStyle=o.c==='#ffffff'?'#16a34a':o.c; g.beginPath(); g.arc(0,-8*s,26*s,0,7); g.fill(); g.fillStyle='rgba(0,0,0,.12)'; g.beginPath(); g.arc(8*s,-2*s,14*s,0,7); g.fill(); break;
+  case 'house': g.fillStyle=o.c; g.fillRect(-26*s,-8*s,52*s,40*s); g.fillStyle=o.c2; g.beginPath(); g.moveTo(-32*s,-8*s); g.lineTo(0,-36*s); g.lineTo(32*s,-8*s); g.fill(); g.fillStyle='#7c2d12'; g.fillRect(-18*s,8*s,12*s,24*s); g.fillStyle='#bae6fd'; g.fillRect(6*s,2*s,13*s,12*s); break;
+  case 'flower': g.strokeStyle='#15803d'; g.lineWidth=3; g.beginPath(); g.moveTo(0,0); g.lineTo(0,18*s); g.stroke(); g.fillStyle=o.c; for(let i=0;i<5;i++){ const a=i/5*6.283; g.beginPath(); g.arc(Math.cos(a)*7*s,Math.sin(a)*7*s-4*s,6*s,0,7); g.fill(); } g.fillStyle='#facc15'; g.beginPath(); g.arc(0,-4*s,4*s,0,7); g.fill(); break;
+  case 'rock': g.fillStyle=o.c==='#ffffff'?'#9ca3af':o.c; g.globalAlpha=.85; g.beginPath(); g.ellipse(0,4*s,16*s,11*s,0,0,7); g.fill(); g.globalAlpha=1; g.fillStyle='rgba(0,0,0,.18)'; g.beginPath(); g.ellipse(4*s,8*s,8*s,5*s,0,0,7); g.fill(); break;
+  case 'bush': g.fillStyle=o.c==='#ffffff'?'#22c55e':o.c; for(const [dx,dy,r] of [[-10,4,12],[10,4,12],[0,-4,14]]){ g.beginPath(); g.arc(dx*s,dy*s,r*s,0,7); g.fill(); } break;
+  case 'cloud': g.fillStyle='#fff'; for(const [dx,dy,r] of [[-18,4,14],[0,-4,18],[18,4,14],[0,8,14]]){ g.beginPath(); g.arc(dx*s,dy*s,r*s,0,7); g.fill(); } break;
+  case 'balloon': g.strokeStyle='#475569'; g.lineWidth=1.5; g.beginPath(); g.moveTo(0,16*s); g.quadraticCurveTo(5*s,26*s,0,36*s); g.stroke(); g.fillStyle=o.c; g.beginPath(); g.ellipse(0,0,13*s,17*s,0,0,7); g.fill(); g.fillStyle='rgba(255,255,255,.4)'; g.beginPath(); g.arc(-4*s,-6*s,4*s,0,7); g.fill(); break;
+  case 'bird': g.strokeStyle='#1f2937'; g.lineWidth=3; g.beginPath(); g.moveTo(-13*s,-4*s); g.quadraticCurveTo(-6*s,-10*s,0,0); g.quadraticCurveTo(4*s,-8*s,13*s,-6*s); g.stroke(); break;
+  case 'butterfly': g.fillStyle=o.c; g.beginPath(); g.ellipse(-6*s,-3*s,7*s,9*s,-.4,0,7); g.ellipse(6*s,-3*s,7*s,9*s,.4,0,7); g.fill(); g.fillStyle='#111'; g.fillRect(-1.5*s,-8*s,3*s,14*s); break;
+  case 'kite': g.fillStyle=o.c; g.beginPath(); g.moveTo(0,-18*s); g.lineTo(12*s,0); g.lineTo(0,18*s); g.lineTo(-12*s,0); g.closePath(); g.fill(); g.fillStyle=o.c2; g.beginPath(); g.moveTo(0,-18*s); g.lineTo(12*s,0); g.lineTo(0,0); g.fill(); g.strokeStyle='#475569'; g.lineWidth=1.5; g.beginPath(); g.moveTo(0,18*s); g.quadraticCurveTo(10*s,30*s,4*s,42*s); g.stroke(); break; }
+  g.restore(); }
+function drawScene(g,items,oy,isB){ g.save(); g.translate(IX,oy); g.beginPath(); rr(0,0,IW,IH,16); g.clip();
+  const sky=g.createLinearGradient(0,0,0,HOR); sky.addColorStop(0,'#7dd3fc'); sky.addColorStop(1,'#e0f2fe'); g.fillStyle=sky; g.fillRect(0,0,IW,HOR); g.fillStyle='#86efac'; g.fillRect(0,HOR,IW,IH-HOR); g.fillStyle='#4ade80'; g.fillRect(0,HOR,IW,6);
+  const list=items.filter(o=>!o.gone&&(!o.only||(o.only==='b')===isB)).sort((a,b)=>(KINDS[a.kind]?.sky?0:1)-(KINDS[b.kind]?.sky?0:1)||a.y-b.y); for(const o of list) drawItem(g,o);
+  for(const d of G.diffs) if(d.found){ g.strokeStyle='#16a34a'; g.lineWidth=4; g.beginPath(); g.arc(d.x,d.y,d.r,0,7); g.stroke(); }
+  for(const m of G.marks){ g.globalAlpha=Math.max(0,1-m.t); T('✖',m.x,m.y,30,'#dc2626','center',700); g.globalAlpha=1; }
+  if(G.hint&&G.hint.t<2.5){ const d=G.hint.d; g.strokeStyle='rgba(250,204,21,'+(0.5+0.5*Math.sin(G.t*10))+')'; g.lineWidth=5; g.beginPath(); g.arc(d.x,d.y,d.r+18-G.hint.t*4,0,7); g.stroke(); }
+  g.restore(); g.strokeStyle='rgba(255,255,255,.8)'; g.lineWidth=3; rr(IX,oy,IW,IH,16); g.stroke(); }
+function tap(px,py){ if(!G||G.over||G.clearT) return; let lx=px-IX, ly; if(py>=IA&&py<=IA+IH) ly=py-IA; else if(py>=IB&&py<=IB+IH) ly=py-IB; else return; if(lx<0||lx>IW) return;
+  const d=G.diffs.find(d=>!d.found&&Math.hypot(d.x-lx,d.y-ly)<=d.r+6);
+  if(d){ d.found=true; G.found++; const pts=100+(G.mode==='relax'?0:Math.round(G.time)); G.score+=pts; AK.sfx('coin'); G.fx.push({x:px,y:py,txt:'+'+pts,t:0});
+    if(G.diffs.every(d=>d.found)){ G.clearT=.01; const bonus=G.hintUsed?0:150; G.score+=bonus; G.bonus=bonus; AK.sfx('win'); } }
+  else if(!G.diffs.some(d=>d.found&&Math.hypot(d.x-lx,d.y-ly)<=d.r+6)){ G.misses++; G.marks.push({x:lx,y:ly,t:0}); AK.sfx('hit'); if(G.mode!=='relax'){ G.time=Math.max(0,G.time-4); G.fx.push({x:px,y:py,txt:'-4s',t:0,col:'#f87171'}); } } }
+function hint(){ if(!G||G.over||G.clearT) return; const d=G.diffs.find(d=>!d.found); if(!d) return; G.hint={d,t:0}; G.hintUsed=true; G.score=Math.max(0,G.score-50); AK.sfx('click'); }
+function end(){ if(G.over) return; G.over=true; AK.sfx('lose'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:G.mode==='relax'?'All done!':'Time\'s up!',win:G.mode==='relax',stats:[['Pictures cleared',G.lvl-1+(G.diffs.every(d=>d.found)?1:0)],['Differences',G.found],['Wrong taps',G.misses]]}),700); }
+function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1); for(const m of G.marks) m.t+=dt*.8; G.marks=G.marks.filter(m=>m.t<1); if(G.hint) G.hint.t+=dt;
+  if(G.over) return; if(G.clearT){ G.clearT+=dt; if(G.clearT>1.8){ if(G.mode==='relax'&&G.lvl>=8){ G.over=true; const sc=G.score; AK.sfx('win'); setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'All 8 pictures done!',win:true,stats:[['Differences',G.found],['Wrong taps',G.misses]]}),300); return; } newLevel(); } return; }
+  G.lvlT+=dt; if(G.mode!=='relax'){ G.time-=dt; if(G.time<=0){ G.time=0; end(); } } }
+function draw(g){ g.fillStyle='#0f172a'; g.fillRect(0,0,W,H); if(!G) return;
+  T('⭐ '+G.score.toLocaleString(),20,36,24,'#fde047','left',700); T('Picture '+G.lvl,W/2,36,22,'#e2e8f0','center',700);
+  if(G.mode!=='relax'){ const tt=Math.ceil(G.time); T('⏱ '+tt+'s',W-20,36,24,tt<=10?'#f87171':'#e2e8f0','right',700); }
+  drawScene(g,G.A,IA,false); drawScene(g,G.B,IB,true);
+  const left=G.diffs.filter(d=>!d.found).length; for(let i=0;i<ND;i++){ g.fillStyle=i<ND-left?'#22c55e':'#334155'; g.beginPath(); g.arc(W/2-60+i*30,IA+IH+14,9,0,7); g.fill(); }
+  g.globalAlpha=G.hintUsed||G.clearT?.4:1; g.fillStyle='#334155'; rr(W-150,H-52,130,40,12); g.fill(); T('💡 Hint −50',W-85,H-31,16,'#fff','center',700); g.globalAlpha=1;
+  T(G.clearT?'':'Find '+left+' more in the bottom picture',20,H-31,16,'#94a3b8','left',600);
+  for(const f of G.fx){ g.globalAlpha=1-f.t; T(f.txt,f.x,f.y-30-f.t*30,22,f.col||'#86efac','center',700); g.globalAlpha=1; }
+  if(G.clearT){ g.fillStyle='rgba(15,23,42,.82)'; rr(W/2-190,IB-70,380,110,22); g.fill(); T('All 5 found! 🎉',W/2,IB-36,30,'#86efac','center',700); T(G.bonus?'No-hint bonus +'+G.bonus:'Next picture coming…',W/2,IB+8,18,'#fde047','center',700); }
+}
+AK.init({ id:'spotdiff', daily:'classic', goals:[[1500,'Score 1,500',50],[4000,'Score 4,000',200],[8000,'Score 8,000',600]],
+  title:'Spot the Difference', icon:'🔍', W, H, accent:'#22c55e', sub:'Two pictures, five changes. Can you find them all?',
+  modes:[{k:'classic',n:'Classic',d:'Beat the clock, picture after picture'},{k:'relax',n:'Relax',d:'8 pictures, no timer'}],
+  how:'The two pictures look the same, but the <b>bottom</b> one has <b>5 changes</b>: something might be a different colour, bigger or smaller, flipped, missing, or added. <b>Tap</b> a change in either picture to circle it. Faster finds score more, and wrong taps cost 4 seconds. Stuck? A 💡 hint shows you one (but costs 50 points and the no-hint bonus). Every picture is brand new!',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(down&&c==='KeyH') hint(); },
+  onPointer:(type,pt)=>{ if(!G||type!=='down') return; if(pt.x>=W-150&&pt.y>=H-52&&pt.y<=H-12){ hint(); return; } tap(pt.x,pt.y); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__SD={ get G(){ return G; }, tap, hint, IX, IA, IB };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
