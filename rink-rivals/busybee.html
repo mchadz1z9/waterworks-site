@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Busy Bee</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Busy Bee: buzz between blooming flowers to gather nectar, then fly it home to the hive to make honey. Full loads score double. Watch out for wasps! */
+(function(){
+const W=640, H=860, TOP=100, HIVE={x:W/2,y:770,r:48};
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const PETALS=['#f472b6','#c084fc','#60a5fa','#fb7185','#f9fafb','#fdba74'];
+const MODES={classic:{time:90,hearts:3,cap:5,wasp:1},survival:{time:0,hearts:3,cap:5,wasp:1.15},easy:{time:120,hearts:5,cap:4,wasp:.7}};
+let G=null;
+function newGame(mode){ const M=MODES[mode]; G={mode,M,bee:{x:W/2,y:HIVE.y-90,vx:0,vy:0,load:0,inv:0,face:1},hearts:M.hearts,honey:0,trips:0,full:0,flowers:[],wasps:[],t:0,left:M.time,over:false,fx:[],ptr:null,nextFlower:0,spawnW:6};
+  for(let i=0;i<5;i++) spawnFlower(true); addWasp(); }
+function spawnFlower(now){ for(let k=0;k<30;k++){ const x=50+Math.random()*(W-100), y=TOP+60+Math.random()*560; if(Math.hypot(x-HIVE.x,y-HIVE.y)<170) continue; if(G.flowers.some(f=>Math.hypot(f.x-x,f.y-y)<90)) continue;
+    const gold=Math.random()<.12; G.flowers.push({x,y,grow:now?.6+Math.random()*.4:0,life:9+Math.random()*5,col:gold?'#facc15':PETALS[Math.floor(Math.random()*PETALS.length)],gold,used:false,wilt:0}); return; } }
+function addWasp(){ const side=Math.random()<.5; G.wasps.push({x:side?-30:W+30,y:TOP+80+Math.random()*400,vx:0,vy:0,mode:'wander',mt:0,tx:W/2,ty:400,ph:Math.random()*6}); }
+function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<f.life); if(G.over) return;
+  if(G.M.time){ G.left-=dt; if(G.left<=0){ G.left=0; finish('Time\'s up!'); return; } }
+  const B=G.bee, k=AK.keys; let ax=(k.has('ArrowRight')||k.has('KeyD')?1:0)-(k.has('ArrowLeft')||k.has('KeyA')?1:0), ay=(k.has('ArrowDown')||k.has('KeyS')?1:0)-(k.has('ArrowUp')||k.has('KeyW')?1:0);
+  const sp=330*(1-B.load*.06);
+  if(ax||ay){ const l=Math.hypot(ax,ay); B.vx+=(ax/l*sp-B.vx)*Math.min(1,dt*7); B.vy+=(ay/l*sp-B.vy)*Math.min(1,dt*7); }
+  else if(G.ptr){ const dx=G.ptr.x-B.x, dy=G.ptr.y-B.y, d=Math.hypot(dx,dy); const want=d<8?0:Math.min(sp,d*5); B.vx+=((d?dx/d:0)*want-B.vx)*Math.min(1,dt*8); B.vy+=((d?dy/d:0)*want-B.vy)*Math.min(1,dt*8); }
+  else { B.vx*=Math.exp(-dt*3); B.vy*=Math.exp(-dt*3); }
+  B.x=AK.clamp(B.x+B.vx*dt,20,W-20); B.y=AK.clamp(B.y+B.vy*dt,TOP+20,H-20); if(Math.abs(B.vx)>20) B.face=B.vx>0?1:-1; B.inv=Math.max(0,B.inv-dt);
+  // flowers
+  G.nextFlower-=dt; if(G.nextFlower<=0){ if(G.flowers.length<7) spawnFlower(false); G.nextFlower=1.3+Math.random(); }
+  for(const f of G.flowers){ if(f.grow<1) f.grow=Math.min(1,f.grow+dt*.7); else if(!f.used) f.life-=dt; if(f.life<=0||f.used) f.wilt+=dt;
+    if(f.grow>=1&&!f.used&&f.life>0&&Math.hypot(f.x-B.x,f.y-B.y)<38){ if(B.load<G.M.cap){ const n=Math.min(G.M.cap-B.load,f.gold?2:1); B.load+=n; f.used=true; AK.tone(700+B.load*80,.08,'sine',.05,1000); G.fx.push({x:f.x,y:f.y-30,t:0,life:.8,txt:'+'+n+' nectar',c:'#fde047'}); }
+      else if(!f.toldFull){ f.toldFull=true; G.fx.push({x:B.x,y:B.y-40,t:0,life:1,txt:'Full! Back to the hive',c:'#fff'}); } } }
+  G.flowers=G.flowers.filter(f=>f.wilt<.8);
+  // hive delivery
+  if(Math.hypot(B.x-HIVE.x,B.y-HIVE.y)<HIVE.r+16&&B.load>0){ const full=B.load>=G.M.cap; const pts=B.load*10*(full?2:1); G.honey+=pts; G.trips++; if(full) G.full++; B.load=0; AK.sfx('coin'); if(full) AK.tone(990,.15,'triangle',.05,1320,.08);
+    G.fx.push({x:HIVE.x,y:HIVE.y-70,t:0,life:1.3,txt:(full?'Full load! ':'')+'+'+pts+' honey',c:'#fbbf24'}); }
+  // wasps: more over time
+  G.spawnW-=dt; if(G.spawnW<=0){ const maxW=Math.min(7,1+Math.floor(G.t/(G.mode==='easy'?28:18)*G.M.wasp)); if(G.wasps.length<maxW) addWasp(); G.spawnW=6; }
+  const ws=(140+Math.min(70,G.t*.8))*G.M.wasp;
+  for(const w of G.wasps){ w.mt-=dt; w.ph+=dt*30; const d=Math.hypot(B.x-w.x,B.y-w.y); const safe=Math.hypot(B.x-HIVE.x,B.y-HIVE.y)<HIVE.r+40;
+    if(w.mode==='wander'){ if(w.mt<=0||Math.hypot(w.tx-w.x,w.ty-w.y)<20){ w.tx=40+Math.random()*(W-80); w.ty=TOP+40+Math.random()*520; w.mt=3; } if(d<160&&!safe&&B.inv<=0&&(w.cool||0)<=0){ w.mode='chase'; w.mt=1.7; AK.tone(180,.2,'sawtooth',.03,240); } }
+    else if(w.mode==='chase'){ w.tx=B.x; w.ty=B.y; if(w.mt<=0||safe){ w.mode='wander'; w.mt=0; w.cool=1.8; } }
+    w.cool=Math.max(0,(w.cool||0)-dt);
+    const s=w.mode==='chase'?ws*1.05:ws*.55; const dx=w.tx-w.x, dy=w.ty-w.y, dl=Math.hypot(dx,dy)||1; w.vx+=(dx/dl*s-w.vx)*Math.min(1,dt*3); w.vy+=(dy/dl*s-w.vy)*Math.min(1,dt*3);
+    // keep out of the hive area
+    const hx=w.x-HIVE.x, hy=w.y-HIVE.y, hd=Math.hypot(hx,hy); if(hd<HIVE.r+70){ w.vx+=hx/hd*600*dt; w.vy+=hy/hd*600*dt; }
+    w.x+=w.vx*dt; w.y+=w.vy*dt;
+    if(d<30&&B.inv<=0){ stung(w); } } }
+function stung(w){ const B=G.bee; G.hearts--; B.inv=1.6; const lost=B.load; B.load=0; AK.sfx('lose'); AK.noise(.15,.06,1800); B.vx+=(B.x-w.x)*8; B.vy+=(B.y-w.y)*8; for(const o of G.wasps){ o.mode='wander'; o.mt=0; o.cool=Math.max(o.cool||0,1.2); } w.cool=2.5;
+  G.fx.push({x:B.x,y:B.y-40,t:0,life:1.1,txt:lost?'Ouch! Spilled '+lost+' nectar':'Ouch!',c:'#fca5a5'}); if(G.hearts<=0) finish('Stung out!'); }
+function finish(why){ if(G.over) return; G.over=true; const sc=G.honey; setTimeout((g0=>()=>{ if(G!==g0) return; AK.over({score:sc,txt:sc+' honey',title:why,win:sc>=400,stats:[['Trips home',G.trips],['Full loads',G.full],['Time',Math.round(G.t)+' s']]}); })(G),900); }
+function drawBee(g,x,y,face,load,inv){ if(inv>0&&Math.floor(inv*12)%2) return; g.save(); g.translate(x,y); g.scale(face,1);
+  const fl=Math.sin(G.t*50)*.5; g.fillStyle='rgba(224,242,254,.85)'; g.beginPath(); g.ellipse(-4,-16,10,16,-.6+fl,0,7); g.ellipse(6,-15,9,14,.5-fl,0,7); g.fill();
+  g.fillStyle='#facc15'; g.beginPath(); g.ellipse(0,0,22,16,0,0,7); g.fill(); g.save(); g.beginPath(); g.ellipse(0,0,22,16,0,0,7); g.clip(); g.fillStyle='#1c1917'; for(const sx of [-12,-1,10]) g.fillRect(sx-3,-20,7,40); g.restore();
+  g.fillStyle='#1c1917'; g.beginPath(); g.moveTo(-22,0); g.lineTo(-30,-3); g.lineTo(-22,4); g.fill(); g.beginPath(); g.arc(21,-2,9,0,7); g.fill(); g.fillStyle='#fff'; g.beginPath(); g.arc(24,-4,3.5,0,7); g.fill(); g.fillStyle='#1c1917'; g.beginPath(); g.arc(25,-4,1.7,0,7); g.fill();
+  g.strokeStyle='#1c1917'; g.lineWidth=2; g.beginPath(); g.moveTo(22,-10); g.quadraticCurveTo(26,-20,32,-20); g.stroke(); g.restore();
+  for(let i=0;i<load;i++){ g.fillStyle='#fbbf24'; g.beginPath(); g.arc(x-((G.M.cap-1)*7)+i*14,y+26,5,0,7); g.fill(); g.strokeStyle='#92400e'; g.lineWidth=1.5; g.stroke(); } }
+function drawWasp(g,w){ g.save(); g.translate(w.x,w.y); g.scale(w.vx>=0?1:-1,1); const fl=Math.sin(w.ph)*.5; g.fillStyle='rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(-2,-12,7,12,-.5+fl,0,7); g.fill();
+  g.fillStyle='#f97316'; g.beginPath(); g.ellipse(-6,2,16,9,.2,0,7); g.fill(); g.fillStyle='#1c1917'; for(const sx of [-14,-6,2]) { g.fillRect(sx,-6,3,16); } g.fillStyle='#ea580c'; g.beginPath(); g.ellipse(12,0,8,7,0,0,7); g.fill();
+  g.fillStyle='#1c1917'; g.beginPath(); g.moveTo(-21,4); g.lineTo(-30,8); g.lineTo(-20,8); g.fill(); g.fillStyle='#fff'; g.beginPath(); g.arc(15,-2,3,0,7); g.fill(); g.strokeStyle='#1c1917'; g.lineWidth=2; g.beginPath(); g.moveTo(11,-7); g.lineTo(18,-4); g.stroke();
+  if(w.mode==='chase'){ T('!',4,-22,18,'#dc2626','center',700); } g.restore(); }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#86efac'); bg.addColorStop(1,'#4ade80'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  g.strokeStyle='rgba(21,128,61,.35)'; g.lineWidth=2; for(let i=0;i<60;i++){ const x=(i*97)%W, y=TOP+(i*151)%(H-TOP); g.beginPath(); g.moveTo(x,y); g.lineTo(x-4,y-10); g.moveTo(x,y); g.lineTo(x+3,y-12); g.stroke(); }
+  // hive
+  g.fillStyle='rgba(0,0,0,.15)'; g.beginPath(); g.ellipse(HIVE.x,HIVE.y+46,60,12,0,0,7); g.fill(); g.fillStyle='rgba(251,191,36,.25)'; g.beginPath(); g.arc(HIVE.x,HIVE.y,HIVE.r+40,0,7); g.fill();
+  for(let k=0;k<4;k++){ const r=HIVE.r-k*9; g.fillStyle=k%2?'#f59e0b':'#fbbf24'; g.beginPath(); g.ellipse(HIVE.x,HIVE.y+20-k*20,r+8,18,0,0,7); g.fill(); }
+  g.fillStyle='#78350f'; g.beginPath(); g.arc(HIVE.x,HIVE.y+28,12,Math.PI,0); g.fill(); g.fillRect(HIVE.x-12,HIVE.y+28,24,8);
+  // flowers
+  for(const f of G.flowers){ const s=Math.min(1,f.grow)*(1-f.wilt/.8); if(s<=0) continue; const ready=f.grow>=1&&!f.used&&f.life>0; g.save(); g.translate(f.x,f.y); g.scale(s,s);
+    g.strokeStyle='#15803d'; g.lineWidth=4; g.beginPath(); g.moveTo(0,10); g.lineTo(0,34); g.stroke();
+    if(ready){ g.fillStyle=`rgba(253,224,71,${.25+.15*Math.sin(G.t*5+f.x)})`; g.beginPath(); g.arc(0,0,40,0,7); g.fill(); }
+    g.fillStyle=f.used?'#a3a3a3':f.col; for(let k=0;k<6;k++){ const a=k*Math.PI/3+G.t*.2; g.beginPath(); g.ellipse(Math.cos(a)*14,Math.sin(a)*14,11,7,a,0,7); g.fill(); }
+    g.fillStyle=f.used?'#737373':f.gold?'#f59e0b':'#fde047'; g.beginPath(); g.arc(0,0,9,0,7); g.fill();
+    if(ready&&f.life<3){ g.strokeStyle='#dc2626'; g.lineWidth=3; g.beginPath(); g.arc(0,0,30,-Math.PI/2,-Math.PI/2+Math.PI*2*f.life/3); g.stroke(); }
+    g.restore(); }
+  for(const w of G.wasps) drawWasp(g,w);
+  drawBee(g,G.bee.x,G.bee.y,G.bee.face,G.bee.load,G.bee.inv);
+  for(const f of G.fx){ g.globalAlpha=1-f.t/f.life; T(f.txt,f.x,f.y-f.t*40,20,f.c,'center',700); g.globalAlpha=1; }
+  // HUD
+  rr(0,0,W,TOP-10,0); g.fillStyle='rgba(20,83,45,.85)'; g.fill();
+  T('🍯 '+G.honey,24,58,30,'#fde047','left',700); T('❤️'.repeat(Math.max(0,G.hearts)),W/2,58,24,'#fff','center',700);
+  if(G.M.time) T('⏱ '+Math.ceil(G.left),W-24,58,26,G.left<10?'#fca5a5':'#fff','right',700); else T(Math.floor(G.t)+' s',W-24,58,24,'#fff','right',700);
+  T('Nectar '+G.bee.load+'/'+G.M.cap,24,84,15,'#bbf7d0','left',600);
+  if(G.t<5) T('Drag to fly · fill up on flowers · bring it home',W/2,TOP+30,18,'#14532d','center',700); }
+AK.init({ id:'busybee', title:'Busy Bee', icon:'🐝', W, H, accent:'#facc15', sub:'Gather nectar, dodge wasps, make honey',
+  modes:[{k:'classic',n:'Classic',d:'90 seconds, 3 hearts'},{k:'survival',n:'Survival',d:'No clock, wasps keep coming'},{k:'easy',n:'Sunny day',d:'2 minutes, 5 hearts, calm wasps'}],
+  goals:[[400,'Make 400 honey',50],[900,'Make 900 honey',200],[1600,'Make 1,600 honey',600]],
+  how:'Hold and <b>drag</b> to fly your bee (or use the <b>arrow keys</b>). Touch <b>glowing flowers</b> to gather nectar (gold flowers give 2), then fly back to the <b>hive</b> to turn it into honey. A <b>full load</b> scores <b>double</b>! The more you carry, the slower you fly. <b>Wasps</b> chase you when you get close: a sting spills your nectar and costs a heart. The hive is a safe zone.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='up'){ G.ptr=null; return; } if(type==='down'||(type==='move'&&G.ptr)) G.ptr={x:pt.x,y:pt.y}; } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__BE={ get G(){ return G; }, update };
+})();
+</script>
+</body>
+</html>
