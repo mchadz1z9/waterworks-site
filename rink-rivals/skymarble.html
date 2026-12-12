@@ -38,7 +38,7 @@
 <div id="menu"><div class="box">
   <h1>SKY MARBLE 3D</h1>
   <p>Roll your marble along floating sky tracks to the golden finish. Hit <b>orange boost pads</b>, launch off <b>green jump pads</b>, ride moving bridges and duck past spinning sweepers. Grab gems and finish fast for a big score!</p>
-  <div class="row"><button class="btn" id="go">▶ Sky Cup (8 courses)</button><button class="btn alt" id="hard">🔥 Storm Cup (12)</button></div>
+  <div class="row"><button class="btn" id="go">▶ Sky Cup (8 courses)</button><button class="btn alt" id="hard">🔥 Storm Cup (12)</button><button class="btn" id="neon" style="background:linear-gradient(135deg,#ec4899,#06b6d4);box-shadow:0 5px 0 #0e7490,0 10px 20px #0005">🌃 Neon Cup (10)</button></div>
   <p class="keys">WASD / arrows to roll · Space to hop · on phones use the stick and HOP · blue tiles are checkpoints</p>
   <p class="keys" id="rec"></p>
 </div></div>
@@ -65,6 +65,18 @@ const mShadow=new THREE.Mesh(new THREE.CircleGeometry(.5,20),new THREE.MeshBasic
 // ---------- track ----------
 const TS=2, COLS=7; const tileGeo=new THREE.BoxGeometry(TS,.5,TS);
 const MAT={a:new THREE.MeshLambertMaterial({color:0xe0e7ff}),b:new THREE.MeshLambertMaterial({color:0xc7d2fe}),B:new THREE.MeshLambertMaterial({color:0xfb923c,emissive:0x552200}),J:new THREE.MeshLambertMaterial({color:0x4ade80,emissive:0x0a3a14}),C:new THREE.MeshLambertMaterial({color:0x60a5fa,emissive:0x0a1f44}),F:new THREE.MeshLambertMaterial({color:0xfacc15,emissive:0x443300}),M:new THREE.MeshLambertMaterial({color:0xf472b6,emissive:0x330818}),I:new THREE.MeshLambertMaterial({color:0xa5f3fc,emissive:0x0c3440})};
+const NEON={a:new THREE.MeshStandardMaterial({color:0x140a2e,emissive:0x1a0b3d,roughness:.3}),b:new THREE.MeshStandardMaterial({color:0x0f0826,emissive:0x12082c,roughness:.3}),B:new THREE.MeshStandardMaterial({color:0xff7a00,emissive:0xff5500}),J:new THREE.MeshStandardMaterial({color:0x22ff88,emissive:0x00cc66}),C:new THREE.MeshStandardMaterial({color:0x3b82f6,emissive:0x1d4ed8}),F:new THREE.MeshStandardMaterial({color:0xffe600,emissive:0xccaa00}),M:new THREE.MeshStandardMaterial({color:0xff2bd6,emissive:0xcc00aa}),I:new THREE.MeshStandardMaterial({color:0x00e5ff,emissive:0x0099bb})};
+const edgeGeo=new THREE.EdgesGeometry(tileGeo), edgeMats=[new THREE.LineBasicMaterial({color:0x00f0ff}),new THREE.LineBasicMaterial({color:0xff2bd6})];
+const neonSweep=new THREE.MeshStandardMaterial({color:0xff1744,emissive:0xff0033});
+const city=new THREE.Group(); city.visible=false; scene.add(city);
+{ const cols=[0xff2bd6,0x00f0ff,0x8b5cf6,0x22ff88,0xffe600];
+  for(let i=0;i<70;i++){ const h=6+Math.random()*30, w=2+Math.random()*4; const side=Math.random()<.5?-1:1; const x=side*(16+Math.random()*45), z=-Math.random()*240+30;
+    const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,w),new THREE.MeshBasicMaterial({color:0x07031a})); b.position.set(x,-30+h/2,z); city.add(b);
+    const e=new THREE.LineSegments(new THREE.EdgesGeometry(b.geometry),new THREE.LineBasicMaterial({color:cols[i%cols.length]})); e.position.copy(b.position); city.add(e); }
+  const grid=new THREE.GridHelper(400,100,0xff2bd6,0x5b21b6); grid.position.y=-30; city.add(grid);
+  const sp=new Float32Array(900); for(let i=0;i<900;i+=3){ sp[i]=(Math.random()-.5)*300; sp[i+1]=10+Math.random()*80; sp[i+2]=-Math.random()*300+50; }
+  const sg=new THREE.BufferGeometry(); sg.setAttribute('position',new THREE.BufferAttribute(sp,3)); city.add(new THREE.Points(sg,new THREE.PointsMaterial({color:0xffffff,size:.6}))); }
+function setTheme(neon){ city.visible=neon; deco.visible=!neon; const c=new THREE.Color(neon?0x0b0420:0xa5b4fc); scene.background=c; scene.fog.color.copy(c); scene.fog.near=neon?25:30; scene.fog.far=neon?110:90; document.body.style.background=neon?'#0b0420':'#a5b4fc'; }
 const arrowGeo=(()=>{ const s=new THREE.Shape(); s.moveTo(0,-.6); s.lineTo(.55,.1); s.lineTo(.2,.1); s.lineTo(.2,.6); s.lineTo(-.2,.6); s.lineTo(-.2,.1); s.lineTo(-.55,.1); s.closePath(); return new THREE.ShapeGeometry(s); })();
 const arrowMat=new THREE.MeshBasicMaterial({color:0xffffff});
 const gemGeo=new THREE.OctahedronGeometry(.35), gemMat=new THREE.MeshStandardMaterial({color:0x22d3ee,emissive:0x0e4a5a,metalness:.3,roughness:.2});
@@ -89,26 +101,26 @@ const SEG={
 };
 function rng(seed){ let a=seed>>>0; return ()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
 let W=null; // current world
-function buildLevel(L,storm){ if(W){ scene.remove(W.g); } const rnd=rng(L*7919+(storm?99991:0)); const g=new THREE.Group(); scene.add(g);
-  const rows=['.#####.','.#####.','.#####.']; const tier=storm?3:L<=2?1:L<=5?2:3; const pool=Object.keys(SEG).filter(k=>SEG[k][0]<=tier && (L>1||SEG[k][0]===1));
-  const nSeg=3+Math.floor(L*.8)+(storm?2:0); let last='';
+function buildLevel(L,storm,neon){ if(W){ scene.remove(W.g); } setTheme(!!neon); const MT=neon?NEON:MAT; const rnd=rng(L*7919+(storm?99991:0)+(neon?55555:0)); const g=new THREE.Group(); scene.add(g);
+  const rows=['.#####.','.#####.','.#####.']; const tier=storm?3:neon?(L<=2?2:3):L<=2?1:L<=5?2:3; const pool=Object.keys(SEG).filter(k=>SEG[k][0]<=tier && (L>1||SEG[k][0]===1));
+  const nSeg=3+Math.floor(L*.8)+(storm?2:neon?1:0); let last='';
   for(let s=0;s<nSeg;s++){ let k; do{ k=pool[Math.floor(rnd()*pool.length)]; }while(k===last&&pool.length>1); last=k; rows.push(...SEG[k][1]); rows.push('..###..'); if(s%3===2&&s<nSeg-1) rows.push('..CCC..'); }
   rows.push('.#####.','.FFFFF.','.FFFFF.');
   const tiles=new Map(), gems=[], sweeps=[], movers=[];
   rows.forEach((r,i)=>{ const z=-i*TS; let moverDone=false;
     for(let c=0;c<COLS;c++){ const ch=r[c]; const x=(c-3)*TS;
       if(ch==='m'&&!moverDone){ moverDone=true; } if(ch==='.'||ch==='m') continue;
-      const kind=ch==='G'||ch==='S'||ch==='#'?((i+c)%2?'a':'b'):ch; const m=new THREE.Mesh(tileGeo,MAT[kind]); m.position.set(x,-.25,z); g.add(m);
+      const kind=ch==='G'||ch==='S'||ch==='#'?((i+c)%2?'a':'b'):ch; const m=new THREE.Mesh(tileGeo,MT[kind]); m.position.set(x,-.25,z); g.add(m); if(neon&&'ab'.includes(kind)){ const e=new THREE.LineSegments(edgeGeo,edgeMats[(i>>1)%2]); e.position.copy(m.position); g.add(e); }
       tiles.set(i+','+c,{kind:ch==='G'||ch==='S'?'#':ch,row:i,c});
       if(ch==='B'||ch==='J'){ const a=new THREE.Mesh(arrowGeo,arrowMat); a.rotation.x=-Math.PI/2; a.position.set(x,.02,z); if(ch==='J') a.scale.set(.8,1.2,1); g.add(a); }
       if(ch==='G'){ const gm=new THREE.Mesh(gemGeo,gemMat); gm.position.set(x,.8,z); g.add(gm); gems.push({m:gm,got:false}); }
-      if(ch==='S'){ const len=3.2; const bar=new THREE.Mesh(new THREE.BoxGeometry(len*2,.4,.4),sweepMat); const hub=new THREE.Mesh(new THREE.CylinderGeometry(.35,.35,1,12),sweepMat); bar.position.y=.45; hub.position.y=.4; const piv=new THREE.Group(); piv.position.set(x,0,z); piv.add(bar); g.add(hub); hub.position.set(x,.4,z); g.add(piv); sweeps.push({piv,x,z,len,sp:(1.1+rnd()*.6+(storm?.4:0))*(rnd()<.5?-1:1),a:rnd()*6}); }
+      if(ch==='S'){ const len=3.2; const sm=neon?neonSweep:sweepMat; const bar=new THREE.Mesh(new THREE.BoxGeometry(len*2,.4,.4),sm); const hub=new THREE.Mesh(new THREE.CylinderGeometry(.35,.35,1,12),sm); bar.position.y=.45; hub.position.y=.4; const piv=new THREE.Group(); piv.position.set(x,0,z); piv.add(bar); g.add(hub); hub.position.set(x,.4,z); g.add(piv); sweeps.push({piv,x,z,len,sp:(.8+rnd()*.5+(storm?.5:0))*(rnd()<.5?-1:1),a:rnd()*6}); }
     }
-    if(r[0]==='m'){ const m=new THREE.Mesh(new THREE.BoxGeometry(TS*1.5,.5,TS),MAT.M); g.add(m); movers.push({m,row:i,ph:0,sp:1.3+(storm?.4:0),amp:3.2}); }
+    if(r[0]==='m'){ const m=new THREE.Mesh(new THREE.BoxGeometry(TS*1.5,.5,TS),MT.M); g.add(m); movers.push({m,row:i,ph:0,sp:1.3+(storm?.4:0),amp:3.2}); }
   });
   // movers in consecutive rows share a phase so they form one bridge
   let ph=0; movers.forEach((mv,i)=>{ if(i===0||movers[i-1].row!==mv.row-1) ph=rnd()*6; mv.ph=ph; });
-  W={g,tiles,rows,gems,sweeps,movers,L,storm}; return W; }
+  W={g,tiles,rows,gems,sweeps,movers,L,storm,neon}; return W; }
 function tileAt(x,z){ const c=Math.round(x/TS)+3, r=Math.round(-z/TS); if(c<0||c>=COLS) return null; return W.tiles.get(r+','+c)||null; }
 // ---------- input ----------
 const keys=new Set(); addEventListener('keydown',e=>{ keys.add(e.code); if(e.code.startsWith('Arrow')||e.code==='Space') e.preventDefault(); if(e.code==='Space') wantHop=true; }); addEventListener('keyup',e=>keys.delete(e.code));
@@ -123,18 +135,18 @@ let AC=null; function tone(f,d,type='sine',v=.05,slide=0){ try{ AC=AC||new (wind
 // ---------- game ----------
 let S=null, T=0, msgTimer=0;
 function show(h,sec){ $('msg').innerHTML=h?`<div class="big">${h}</div>`:''; msgTimer=sec||0; }
-function startCup(storm){ $('menu').style.display='none'; S={storm,L:1,N:storm?12:8,total:0,gemsAll:0,falls:0}; $('lvN').textContent=S.N; startLevel(); }
-function startLevel(){ buildLevel(S.L,S.storm); Object.assign(S,{x:0,y:RAD,z:0,vx:0,vy:0,vz:0,t:0,gems:0,cp:{x:0,z:0},state:'ready',rt:1.2,ground:true,coy:0,q:new THREE.Quaternion(),fallsL:0});
-  marble.quaternion.identity(); show(`Course ${S.L}<small>${S.storm?'Storm Cup':'Sky Cup'}</small>`,1.2); $('lv').textContent=S.L; }
+function startCup(storm,neon){ $('menu').style.display='none'; S={storm,neon,L:1,N:storm?12:neon?10:8,total:0,gemsAll:0,falls:0}; $('lvN').textContent=S.N; startLevel(); }
+function startLevel(){ buildLevel(S.L,S.storm,S.neon); Object.assign(S,{x:0,y:RAD,z:0,vx:0,vy:0,vz:0,t:0,gems:0,cp:{x:0,z:0},state:'ready',rt:1.2,ground:true,coy:0,q:new THREE.Quaternion(),fallsL:0});
+  marble.quaternion.identity(); show(`Course ${S.L}<small>${S.storm?'Storm Cup':S.neon?'Neon Cup':'Sky Cup'}</small>`,1.2); $('lv').textContent=S.L; }
 function finishLevel(){ S.state='done'; const pts=Math.max(150,Math.round(1500-S.t*25))+S.gems*100-S.fallsL*50; S.total+=Math.max(100,pts); S.gemsAll+=S.gems; tone(660,.15,'triangle',.07,990); setTimeout(()=>tone(990,.3,'triangle',.07,1480),150);
   show(`Finish!<small>${S.t.toFixed(1)}s · 💎${S.gems} · +${Math.max(100,pts)}</small>`,1.8);
   const s0=S; setTimeout(()=>{ if(S!==s0) return; if(S.L>=S.N) endCup(); else { S.L++; startLevel(); } },1900); }
-function endCup(){ S.state='over'; const key=S.storm?'smBestS':'smBest'; const best=LS.get(key,0); const nb=S.total>best; if(nb) LS.set(key,S.total);
+function endCup(){ S.state='over'; const key=S.storm?'smBestS':S.neon?'smBestN':'smBest'; const best=LS.get(key,0); const nb=S.total>best; if(nb) LS.set(key,S.total);
   const pay=Math.min(400,Math.floor(S.total/60)+S.gemsAll*2); try{ if(window.RRCOIN&&pay>0) RRCOIN.add(pay,'Sky Marble 3D cup'); }catch(e){}
   show(`${nb?'NEW BEST!<br>':'Cup complete!<br>'}${S.total.toLocaleString()}<small>💎 ${S.gemsAll} gems · ${S.falls} falls${pay>0?' · +'+pay+' coins':''}</small>`,0);
   const s0=S; setTimeout(()=>{ if(S!==s0) return; show('',0); menu(); },3200); }
-function menu(){ $('menu').style.display='flex'; const a=LS.get('smBest',0), b=LS.get('smBestS',0); $('rec').textContent=(a||b)?`Best Sky Cup: ${a.toLocaleString()} · Best Storm Cup: ${b.toLocaleString()}`:''; }
-$('go').onclick=()=>startCup(false); $('hard').onclick=()=>startCup(true);
+function menu(){ $('menu').style.display='flex'; const a=LS.get('smBest',0), b=LS.get('smBestS',0), n=LS.get('smBestN',0); $('rec').textContent=(a||b||n)?`Best: Sky ${a.toLocaleString()} · Storm ${b.toLocaleString()} · Neon ${n.toLocaleString()}`:''; }
+$('go').onclick=()=>startCup(false); $('hard').onclick=()=>startCup(true); $('neon').onclick=()=>startCup(false,true);
 function respawn(){ S.falls++; S.fallsL++; S.x=S.cp.x; S.z=S.cp.z; S.y=RAD+1.5; S.vx=S.vy=S.vz=0; S.state='ready'; S.rt=.5; tone(200,.3,'sine',.05,90); }
 const up=new THREE.Vector3(0,1,0), tmpQ=new THREE.Quaternion(), axis=new THREE.Vector3();
 function step(dt){ if(!S||!W) return;
@@ -171,7 +183,7 @@ function step(dt){ if(!S||!W) return;
   // side walls of tiles: if we're inside a tile column below its top, push out (stops tunnelling under edges)
   // sweepers
   for(const sw of W.sweeps){ if(S.y>1.4) continue; const ca=Math.cos(sw.a), sa=-Math.sin(sw.a); const dx=S.x-sw.x, dz=S.z-sw.z; const along=clamp(dx*ca+dz*sa,-sw.len,sw.len); const px=sw.x+ca*along, pz=sw.z+sa*along; const ex=S.x-px, ez=S.z-pz, d=Math.hypot(ex,ez);
-    if(d<RAD+.22){ const nx=d>1e-4?ex/d:1, nz=d>1e-4?ez/d:0; S.x=px+nx*(RAD+.23); S.z=pz+nz*(RAD+.23); const tv=sw.sp*along; const vx=-sa*tv, vz=ca*tv; S.vx=nx*5+vx*.6; S.vz=nz*5+vz*.6; S.vy=Math.max(S.vy,3); S.boostT=.4; tone(240,.12,'square',.05,120); } }
+    if(d<RAD+.22){ const nx=d>1e-4?ex/d:1, nz=d>1e-4?ez/d:0; S.x=px+nx*(RAD+.23); S.z=pz+nz*(RAD+.23); const tv=sw.sp*along; const vx=-sa*tv, vz=ca*tv; S.vx=nx*4+vx*.5; S.vz=nz*4+vz*.5; S.vy=Math.max(S.vy,2); S.boostT=.4; tone(240,.12,'square',.05,120); } }
   // gems
   for(const gm of W.gems){ if(!gm.got&&Math.hypot(gm.m.position.x-S.x,gm.m.position.y-S.y,gm.m.position.z-S.z)<1){ gm.got=true; gm.m.visible=false; S.gems++; tone(1200,.1,'triangle',.06,1600); } }
   if(S.y<-12&&S.state!=='done'&&S.state!=='over') respawn();
@@ -187,7 +199,7 @@ function frame(now){ requestAnimationFrame(frame); const dt=Math.min(.033,(now-l
     const t=tileAt(S.x,S.z); let onMv=false; for(const mv of W.movers) if(Math.abs(S.z-mv.m.position.z)<=TS/2&&Math.abs(S.x-mv.m.position.x)<=TS*.75) onMv=true;
     mShadow.visible=(!!t||onMv)&&S.y>-.5; mShadow.position.set(S.x,.02,S.z); const k=clamp(1-(S.y-RAD)/6,.3,1); mShadow.scale.setScalar(k);
     const want=new THREE.Vector3(S.x*.6,Math.max(S.y,-2)+4.2,S.z+7.5); camPos.lerp(want,1-Math.pow(.003,dt)); cam.position.copy(camPos); cam.lookAt(S.x*.8,Math.max(S.y,-3)+.3,S.z-4);
-    deco.position.z=S.z*.7;
+    deco.position.z=S.z*.7; city.position.z=S.z*.85;
     $('tm').textContent=S.t.toFixed(1); $('gm').textContent=S.gems; $('sc').textContent=S.total.toLocaleString(); }
   else { cam.position.set(Math.sin(T*.15)*12,7,Math.cos(T*.15)*12-10); cam.lookAt(0,0,-10); }
   if(dt>.03){ slow++; if(slow>90&&R.getPixelRatio()>.8){ R.setPixelRatio(R.getPixelRatio()-.25); fit(); slow=0; } } else slow=Math.max(0,slow-1);
