@@ -120,7 +120,7 @@
   const goalGot=i=>{ try{ return (JSON.parse(ls.get('ak_'+cfg.id+'_goals','[]'))||[]).includes(i); }catch(e){ return false; } };
   function checkGoals(sc){ if(!cfg.goals) return []; let got=[]; try{ got=JSON.parse(ls.get('ak_'+cfg.id+'_goals','[]'))||[]; }catch(e){} const now=[];
     cfg.goals.forEach((q,i)=>{ if(sc>=q[0]&&!got.includes(i)){ got.push(i); now.push(q); try{ window.RRCOIN&&RRCOIN.gift(q[2],`🎯 ${cfg.title} goal: ${q[1]||('score '+q[0])}`); }catch(e){} } }); ls.set('ak_'+cfg.id+'_goals',JSON.stringify(got)); return now; }
-  AK.over=function(o){ AK.running=false; inMenu=true; const k=AK.mode==='daily'&&cfg.daily?AK.dailyId():(o.board||'best'), prev=AK.best(k), isNew=o.score>prev&&o.score>0; if(isNew) ls.set('ak_'+cfg.id+'_'+k,String(o.score));
+  AK.over=function(o){ AK.running=false; inMenu=true; const k=AK.mode==='daily'&&cfg.daily?AK.dailyId():(o.board||'best'), prev=AK.best(k), isNew=o.score>prev&&o.score>0; if(isNew) ls.set('ak_'+cfg.id+'_'+k,String(o.score)); if(AK.mode==='daily'&&cfg.daily){ const dk='rr_dailydone_'+ymd(); let dd=[]; try{ dd=JSON.parse(ls.get(dk,'[]'))||[]; }catch(e){} if(!dd.includes(cfg.id)){ dd.push(cfg.id); ls.set(dk,JSON.stringify(dd)); } }
     try{ if(window.RRL&&o.score>0) RRL.post(k,o.score,o.txt||String(o.score)); else if(o.score>0) dispatchEvent(new CustomEvent('rr-result',{detail:{id:k,score:o.score}})); }catch(e){}
     AK.sfx(o.win?'win':'lose'); const newG=checkGoals(o.score||0);
     const ov=overlay(`${isNew?'<div class="akNew">NEW BEST!</div>':''}<h2>${esc(o.title||(o.win?'You win!':'Game over'))}</h2>
@@ -160,7 +160,7 @@
     cv.addEventListener('contextmenu',e=>e.preventDefault());
     /* the leaderboard script loads after the game, so register the boards once it is there */
     let tries=0; const reg=()=>{ if(window.RRL&&c.boards){ RRL.boards(c.id,c.daily?c.boards.concat([{id:AK.dailyId(),name:"Today's challenge",mode:'max'}]):c.boards); return; } if(++tries<40) setTimeout(reg,250); }; reg();
-    AK.menu(); };
+    AK.menu(); if(c.daily&&/[?&]daily\b/.test(location.search)) setTimeout(()=>{ if(inMenu&&!AK.running) AK.start('daily'); },350); };
 
   /* small drawing helpers shared by the games */
   AK.rr=(x,y,w,h,r)=>{ const g=AK.ctx; g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); };
