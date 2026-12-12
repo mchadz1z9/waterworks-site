@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Word Hunt</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Word Hunt: a themed word search. Drag across letters in a straight line to find each hidden word.
+   Clear a board before the clock runs out to move on to the next theme. */
+(function(){
+const W=600, H=860;
+const {rr,text,clamp}=AK;
+const THEMES={
+ '🐾 Animals':['TIGER','ZEBRA','PANDA','OTTER','KOALA','RABBIT','MONKEY','GIRAFFE','LLAMA','BEAVER','HIPPO','EAGLE','SHARK','WHALE','HORSE','MOOSE'],
+ '🍕 Food':['PIZZA','PASTA','TACO','BURGER','APPLE','MANGO','BAGEL','WAFFLE','PRETZEL','COOKIE','CHEESE','NOODLE','SALAD','PANCAKE','MUFFIN','GRAPE'],
+ '🚀 Space':['PLANET','COMET','ROCKET','ORBIT','GALAXY','METEOR','SATURN','MARS','VENUS','STAR','MOON','ALIEN','NEBULA','JUPITER','SPACE','LAUNCH'],
+ '⚽ Sports':['SOCCER','HOCKEY','TENNIS','GOLF','RUGBY','SKATE','BOXING','KARATE','SURF','TRACK','SWIM','BOWLING','CRICKET','GOALIE','PUCK','SLAM'],
+ '🌊 Ocean':['CORAL','WAVE','SQUID','CRAB','SEAL','TIDE','SHELL','REEF','DOLPHIN','ANCHOR','ISLAND','OCTOPUS','PEARL','KELP','SAILOR','LOBSTER'],
+ '🎨 Colors':['RED','BLUE','GREEN','YELLOW','PURPLE','ORANGE','PINK','BLACK','WHITE','SILVER','GOLD','BROWN','VIOLET','CYAN','MAROON','BEIGE'],
+ '🎮 Games':['ARCADE','PLAYER','LEVEL','SCORE','COINS','BOSS','QUEST','JOYSTICK','PIXEL','COMBO','RIVAL','TROPHY','POWER','RESPAWN','LOBBY','SPEEDRUN'],
+ '❄️ Winter':['SNOW','FROST','SLED','MITTEN','SCARF','ICICLE','IGLOO','BLIZZARD','COCOA','SKIS','PENGUIN','FREEZE','CHILL','JACKET','SNOWMAN','RINK']
+};
+const DIRS8=[[1,0],[0,1],[1,1],[-1,1],[-1,0],[0,-1],[-1,-1],[1,-1]], DIRS2=[[1,0],[0,1]];
+const COLS=['#f43f5e','#f59e0b','#22c55e','#06b6d4','#8b5cf6','#ec4899','#84cc16','#3b82f6','#f97316','#14b8a6'];
+let G=null, sel=null;
+function newGame(mode){ G={mode,round:0,score:0,found:0,fx:[],t:0,over:false,order:Object.keys(THEMES).sort(()=>Math.random()-.5)}; nextBoard(); }
+function nextBoard(){ G.round++; const easy=G.mode==='easy', N=easy?9:Math.min(12,9+Math.floor((G.round-1)/2)), count=easy?7:Math.min(10,7+G.round-1);
+  const theme=G.order[(G.round-1)%G.order.length]; const pool=THEMES[theme].filter(w=>w.length<=N).sort(()=>Math.random()-.5);
+  let grid, words; for(let tries=0;tries<40;tries++){ grid=Array.from({length:N},()=>Array(N).fill('')); words=[];
+    for(const w of pool){ if(words.length>=count) break; const dirs=easy?DIRS2:DIRS8; let placed=false;
+      for(let k=0;k<120&&!placed;k++){ const d=dirs[Math.floor(Math.random()*dirs.length)], x=Math.floor(Math.random()*N), y=Math.floor(Math.random()*N), ex=x+d[0]*(w.length-1), ey=y+d[1]*(w.length-1);
+        if(ex<0||ey<0||ex>=N||ey>=N) continue; let ok=true; for(let i=0;i<w.length;i++){ const c=grid[y+d[1]*i][x+d[0]*i]; if(c&&c!==w[i]){ ok=false; break; } } if(!ok) continue;
+        for(let i=0;i<w.length;i++) grid[y+d[1]*i][x+d[0]*i]=w[i]; words.push({w,x,y,d,found:false,col:COLS[words.length%COLS.length]}); placed=true; } }
+    if(words.length>=Math.min(count,pool.length)) break; }
+  const AB='ABCDEFGHIJKLMNOPRSTUVWY'; for(let y=0;y<N;y++) for(let x=0;x<N;x++) if(!grid[y][x]) grid[y][x]=AB[Math.floor(Math.random()*AB.length)];
+  const cs=Math.min((W-40)/N,520/N); G.N=N; G.grid=grid; G.words=words; G.theme=theme; G.cs=cs; G.ox=(W-N*cs)/2; G.oy=120;
+  G.time=G.mode==='easy'?0:Math.round(40+count*12-Math.min(30,(G.round-1)*5)); G.hints=G.mode==='easy'?99:1; G.flash=null; AK.sfx('power'); }
+function cellAt(pt){ const x=Math.floor((pt.x-G.ox)/G.cs), y=Math.floor((pt.y-G.oy)/G.cs); return x>=0&&y>=0&&x<G.N&&y<G.N?[x,y]:null; }
+function lineCells(a,b){ let dx=b[0]-a[0], dy=b[1]-a[1]; if(!dx&&!dy) return [a]; const ang=Math.round(Math.atan2(dy,dx)/(Math.PI/4)), d=[Math.round(Math.cos(ang*Math.PI/4)),Math.round(Math.sin(ang*Math.PI/4))];
+  const len=Math.max(Math.abs(dx),Math.abs(dy)), out=[]; for(let i=0;i<=len;i++){ const x=a[0]+d[0]*i, y=a[1]+d[1]*i; if(x<0||y<0||x>=G.N||y>=G.N) break; out.push([x,y]); } return out; }
+function check(cells){ if(!cells||cells.length<2) return false; const s=cells.map(c=>G.grid[c[1]][c[0]]).join(''), r=s.split('').reverse().join('');
+  for(const W_ of G.words){ if(W_.found) continue; if(W_.w!==s&&W_.w!==r) continue; W_.found=true; W_.cells=cells; G.found++; const pts=W_.w.length*50*G.round; G.score+=pts; const m=cells[Math.floor(cells.length/2)];
+    G.fx.push({x:G.ox+(m[0]+.5)*G.cs,y:G.oy+(m[1]+.5)*G.cs,txt:'+'+pts,t:1}); AK.sfx('coin');
+    if(G.words.every(w=>w.found)){ const bonus=Math.round(G.time*20*G.round); G.score+=bonus; AK.sfx('win'); AK.toast(`🎉 Board clear!${bonus?' Time bonus +'+bonus:''}`,1700); G.lockT=1.4;
+      if(G.mode==='easy'&&G.round>=3) setTimeout(()=>end(true),1200); else setTimeout(()=>{ if(G&&!G.over) nextBoard(); },1300); }
+    return true; }
+  AK.sfx('hit'); return false; }
+function hint(){ if(!G||G.over||G.hints<=0) return; const w=G.words.find(w=>!w.found); if(!w) return; G.hints--; G.flash={x:w.x,y:w.y,t:2}; AK.sfx('zap'); }
+function end(win){ if(G.over) return; G.over=true; const sc=G.score; AK.over({score:sc,txt:sc.toLocaleString()+' pts',win,title:win?'All boards cleared!':'Time\'s up!',stats:[['Boards',G.round-(win?0:1)],['Words found',G.found]]}); }
+function update(dt){ G.t+=dt; G.lockT=Math.max(0,(G.lockT||0)-dt); for(const f of G.fx){ f.t-=dt; f.y-=40*dt; } G.fx=G.fx.filter(f=>f.t>0); if(G.flash){ G.flash.t-=dt; if(G.flash.t<=0) G.flash=null; }
+  if(!G.over&&G.mode!=='easy'&&!G.words.every(w=>w.found)){ G.time-=dt; if(G.time<=0){ G.time=0; AK.sfx('lose'); end(false); } } }
+function seg(g,cells,col,a){ const cs=G.cs, a0=cells[0], z=cells[cells.length-1]; g.save(); g.globalAlpha=a; g.strokeStyle=col; g.lineCap='round'; g.lineWidth=cs*.78; g.beginPath();
+  g.moveTo(G.ox+(a0[0]+.5)*cs,G.oy+(a0[1]+.5)*cs); g.lineTo(G.ox+(z[0]+.5)*cs+.01,G.oy+(z[1]+.5)*cs); g.stroke(); g.restore(); }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#312e81'); bg.addColorStop(1,'#1e1b4b'); g.fillStyle=bg; g.fillRect(0,0,W,H);
+  if(!G){ text('🔤',W/2,H/2,100,'#fff','center'); return; }
+  rr(16,14,W-32,90,16); g.fillStyle='rgba(0,0,0,.3)'; g.fill(); text(G.theme,34,46,24,'#fff'); text(`Board ${G.round}`,34,82,16,'#c7d2fe');
+  text(`⭐ ${G.score.toLocaleString()}`,W/2+40,46,22,'#fde047','center'); if(G.mode!=='easy') text(`⏱ ${Math.ceil(G.time)}`,W-34,46,22,G.time<15?'#fca5a5':'#fff','right');
+  rr(W-150,64,116,30,15); g.fillStyle=G.hints>0?'#6366f1':'#334155'; g.fill(); text(`💡 Hint${G.mode==='easy'?'':' ('+G.hints+')'}`,W-92,80,15,'#fff','center');
+  const cs=G.cs, N=G.N; rr(G.ox-8,G.oy-8,N*cs+16,N*cs+16,14); g.fillStyle='#f8fafc'; g.fill();
+  for(const w of G.words) if(w.found) seg(g,w.cells,w.col,.45);
+  if(sel&&sel.cells) seg(g,sel.cells,'#6366f1',.5);
+  if(G.flash&&Math.floor(G.flash.t*4)%2===0){ g.beginPath(); g.arc(G.ox+(G.flash.x+.5)*cs,G.oy+(G.flash.y+.5)*cs,cs*.45,0,7); g.fillStyle='rgba(250,204,21,.7)'; g.fill(); }
+  for(let y=0;y<N;y++) for(let x=0;x<N;x++) text(G.grid[y][x],G.ox+(x+.5)*cs,G.oy+(y+.5)*cs+1,cs*.52,'#1e1b4b','center',700,false);
+  // word list
+  const top=G.oy+N*cs+30, colsN=2, cw=(W-60)/colsN; G.words.forEach((w,i)=>{ const x=30+(i%colsN)*cw+cw/2, y=top+Math.floor(i/colsN)*40; rr(x-cw/2+6,y-16,cw-12,32,16); g.fillStyle=w.found?w.col:'rgba(255,255,255,.1)'; g.fill();
+    text(w.w,x,y+1,18,w.found?'#fff':'#e0e7ff','center'); if(w.found){ g.strokeStyle='rgba(255,255,255,.8)'; g.lineWidth=2; g.beginPath(); g.moveTo(x-w.w.length*6,y+1); g.lineTo(x+w.w.length*6,y+1); g.stroke(); } });
+  for(const f of G.fx) text(f.txt,f.x,f.y,24,'#fde047','center'); }
+AK.init({ id:'wordhunt', daily:'classic', goals:[[5000,'Score 5,000',60],[20000,'Score 20,000',200],[50000,'Score 50,000',600]],
+  title:'Word Hunt', icon:'🔤', W, H, accent:'#6366f1', sub:'Find the hidden words before time runs out!',
+  modes:[{k:'classic',n:'Classic',d:'Timed · words hide in all 8 directions'},{k:'easy',n:'Easy',d:'No timer · across and down only · 3 boards'}],
+  how:'Every board has a theme. <b>Drag</b> across the letters in a straight line (across, down, diagonal or even backwards) to find each word in the list. Longer words and later boards score more, and clearing a board early gives a time bonus. Stuck? Tap <b>💡 Hint</b> to flash the first letter of a word.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; sel=null; },
+  onPointer:(type,pt)=>{ if(!G||G.over) return;
+    if(type==='down'){ if(pt.x>W-150&&pt.x<W-34&&pt.y>64&&pt.y<94){ hint(); return; } if(G.lockT>0) return; const c=cellAt(pt); if(c) sel={a:c,cells:[c]}; }
+    else if(type==='move'&&sel){ const c=cellAt(pt); if(c) sel.cells=lineCells(sel.a,c); }
+    else if(type==='up'&&sel){ const cells=sel.cells; sel=null; check(cells); } } });
+AK.loop(dt=>{ if(G) update(dt); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__WH={ get G(){ return G; }, check, lineCells };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
