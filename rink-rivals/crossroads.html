@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Crossroads</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Crossroads: cars pour into a busy junction. Tap a car to make it wait at the line, tap again to let it go.
+   Keep the traffic flowing without a crash. Cars that wait too long lose patience and go anyway! */
+(function(){
+const W=640, H=820, CX=320, CY=440, RW=150; // road centre and width
+const {rr,text,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+// directions: 0 down (from top), 1 up (from bottom), 2 right (from left), 3 left (from right)
+const LANE=[{x:CX-36,y:-80,vx:0,vy:1},{x:CX+36,y:H+80,vx:0,vy:-1},{x:-80,y:CY+36,vx:1,vy:0},{x:W+80,y:CY-36,vx:-1,vy:0}];
+const STOP=[CY-RW/2-32,CY+RW/2+32,CX-RW/2-32,CX+RW/2+32]; // front bumper stops here
+const KINDS={car:{len:62,wid:36,sp:150,pts:10},truck:{len:96,wid:40,sp:110,pts:20},zip:{len:56,wid:32,sp:230,pts:15},bus:{len:120,wid:42,sp:100,pts:25}};
+const COLS=['#ef4444','#3b82f6','#f59e0b','#22c55e','#a855f7','#ec4899','#14b8a6','#f8fafc'];
+let G=null;
+function newGame(mode){ G={mode,cars:[],t:0,score:0,through:0,over:false,fx:[],spawnT:1,lives:mode==='relax'?3:1,shake:0,nid:0,crashFx:[],flash:0}; }
+function spawn(){ const d=Math.floor(Math.random()*4); const L=LANE[d]; const r=Math.random(); const kind=G.t>40&&r<.08?'bus':r<.2?'truck':r<(G.t>20?.38:.3)?'zip':'car'; const K=KINDS[kind];
+  // don't spawn on top of a queued car
+  if(G.cars.some(c=>c.d===d&&along(c,d)<K.len+30)) return false;
+  const sp=K.sp*(G.mode==='relax'?.85:1)*(1+Math.min(.35,G.t/300));
+  G.cars.push({id:G.nid++,d,kind,x:L.x,y:L.y,len:K.len,wid:K.wid,sp,v:sp,hold:false,wait:0,col:kind==='bus'?'#facc15':kind==='truck'?'#64748b':COLS[Math.floor(Math.random()*COLS.length)],gone:false,honk:0,passed:false}); return true; }
+function along(c,d){ // distance travelled from the spawn point, along its lane
+  const L=LANE[d]; return (c.x-L.x)*L.vx+(c.y-L.y)*L.vy; }
+function front(c){ const L=LANE[c.d]; return {x:c.x+L.vx*c.len/2,y:c.y+L.vy*c.len/2}; }
+function frontPos(c){ const f=front(c); return c.d<2?f.y:f.x; }
+function box(c){ return c.d<2?{x:c.x-c.wid/2,y:c.y-c.len/2,w:c.wid,h:c.len}:{x:c.x-c.len/2,y:c.y-c.wid/2,w:c.len,h:c.wid}; }
+function beforeLine(c){ const f=frontPos(c), s=STOP[c.d]; return c.d===0||c.d===2?f<=s+2:f>=s-2; }
+function distToLine(c){ const f=frontPos(c), s=STOP[c.d]; return c.d===0||c.d===2?s-f:f-s; }
+function tapCar(pt){ let best=null, bd=1e9; for(const c of G.cars){ const b=box(c); const pad=18; if(pt.x>=b.x-pad&&pt.x<=b.x+b.w+pad&&pt.y>=b.y-pad&&pt.y<=b.y+b.h+pad){ const d=Math.hypot(pt.x-c.x,pt.y-c.y); if(d<bd){ bd=d; best=c; } } }
+  if(!best) return; if(!best.hold&&!beforeLine(best)){ AK.tone(180,.05,'square',.03); return; } best.hold=!best.hold; if(!best.hold) best.wait=0; AK.tone(best.hold?330:550,.06,'triangle',.06); }
+function crash(a,b){ G.lives--; G.shake=.5; G.flash=.4; AK.sfx('boom'); const x=(a.x+b.x)/2, y=(a.y+b.y)/2; G.crashFx.push({x,y,t:0});
+  if(G.lives<=0){ G.over=true; a.crashed=b.crashed=true; const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:G.through+' cars through',title:'Crash!',win:false,stats:[['Cars through',G.through],['Time',Math.floor(G.t)+' s']]}),1200); }
+  else { a.gone=b.gone=true; G.fx.push({txt:'Crash! '+G.lives+' ❤️ left',t:0,x:W/2,y:200,col:'#fca5a5'}); } }
+function update(dt){ if(!G) return; G.shake=Math.max(0,G.shake-dt); G.flash=Math.max(0,G.flash-dt); for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1.3); for(const c of G.crashFx) c.t+=dt;
+  if(G.over) return; G.t+=dt;
+  G.spawnT-=dt; if(G.spawnT<=0){ spawn(); const base=G.mode==='relax'?2.1:1.6; G.spawnT=Math.max(G.mode==='relax'?.9:.55,base-G.t*.012)*rand(.7,1.3); }
+  for(const c of G.cars){ const L=LANE[c.d]; let target=c.sp;
+    // car ahead in the same lane
+    let gapAhead=1e9; for(const o of G.cars){ if(o===c||o.d!==c.d||o.gone) continue; const da=along(o,c.d)-along(c,c.d); if(da>0){ const gap=da-(o.len+c.len)/2; if(gap<gapAhead) gapAhead=gap; } }
+    if(gapAhead<70) target=Math.min(target,Math.max(0,(gapAhead-14)*4));
+    if(c.hold&&beforeLine(c)){ const dl=distToLine(c); target=Math.min(target,Math.max(0,dl*3.2)); }
+    if(c.v<5&&c.hold){ c.wait+=dt; if(c.wait>9){ c.hold=false; c.wait=0; c.honk=1; AK.tone(380,.25,'square',.05); AK.tone(300,.25,'square',.05,0,.28); G.fx.push({txt:'HONK! Out of patience',t:0,x:c.x,y:c.y-50,col:'#fde047'}); } }
+    c.honk=Math.max(0,c.honk-dt);
+    const acc=target>c.v?260:600; c.v+=Math.sign(target-c.v)*Math.min(Math.abs(target-c.v),acc*dt);
+    c.x+=L.vx*c.v*dt; c.y+=L.vy*c.v*dt;
+    if(!c.passed&&!beforeLine(c)&&distToLine(c)<-RW-c.len){ c.passed=true; }
+    if(c.x<-200||c.x>W+200||c.y<-200||c.y>H+200){ c.gone=true; if(c.passed||along(c,c.d)>300){ G.through++; const pts=KINDS[c.kind].pts; G.score+=pts; if(G.through%25===0){ G.score+=100; G.fx.push({txt:G.through+' cars! +100',t:0,x:W/2,y:200,col:'#86efac'}); AK.sfx('coin'); } } } }
+  // collisions between crossing traffic
+  const L=G.cars.filter(c=>!c.gone); for(let i=0;i<L.length;i++) for(let j=i+1;j<L.length;j++){ const a=L[i], b=L[j]; if((a.d<2)===(b.d<2)) continue; const A=box(a), B=box(b);
+    if(A.x+4<B.x+B.w&&A.x+A.w>B.x+4&&A.y+4<B.y+B.h&&A.y+A.h>B.y+4){ crash(a,b); if(G.over) return; } }
+  G.cars=G.cars.filter(c=>!c.gone); }
+function drawCar(g,c){ const b=box(c); g.save(); g.translate(c.x,c.y); g.rotate([Math.PI,0,Math.PI/2,-Math.PI/2][c.d]); // nose points toward -y in local space
+  const w=c.wid, l=c.len; g.fillStyle='rgba(0,0,0,.3)'; rr(-w/2+3,-l/2+5,w,l,9); g.fill();
+  g.fillStyle=c.col; rr(-w/2,-l/2,w,l,9); g.fill();
+  if(c.kind==='bus'){ g.fillStyle='#1e293b'; for(let k=0;k<4;k++) g.fillRect(-w/2+4,-l/2+18+k*24,w-8,14); }
+  else { g.fillStyle='#1e293b'; rr(-w/2+5,-l/2+10,w-10,l*.22,5); g.fill(); rr(-w/2+5,l/2-l*.24,w-10,l*.14,4); g.fill(); if(c.kind==='truck'){ g.fillStyle='#94a3b8'; g.fillRect(-w/2+3,-l/2+l*.38,w-6,l*.55); } }
+  g.fillStyle='#fef9c3'; g.fillRect(-w/2+3,-l/2,7,4); g.fillRect(w/2-10,-l/2,7,4);
+  if(c.hold||c.v<c.sp*.5){ g.fillStyle='#ef4444'; g.fillRect(-w/2+3,l/2-4,8,4); g.fillRect(w/2-11,l/2-4,8,4); }
+  g.restore();
+  if(c.hold){ const imp=Math.min(1,c.wait/9); g.fillStyle=imp>.66&&Math.sin(G.t*14)>0?'#ef4444':'#fff'; g.beginPath(); g.arc(c.x,c.y,15,0,7); g.fill(); T('✋',c.x,c.y+1,16,'#000','center',700);
+    if(c.wait>0){ g.strokeStyle=imp>.66?'#ef4444':'#facc15'; g.lineWidth=4; g.beginPath(); g.arc(c.x,c.y,19,-Math.PI/2,-Math.PI/2+Math.PI*2*imp); g.stroke(); } }
+  if(c.honk>0){ g.globalAlpha=c.honk; T('📢',c.x+24,c.y-30,22,'#fff','center',700); g.globalAlpha=1; } }
+function draw(g){ g.fillStyle='#4d7c0f'; g.fillRect(0,0,W,H); if(!G) return;
+  g.save(); if(G.shake) g.translate((Math.random()-.5)*12,(Math.random()-.5)*12);
+  g.fillStyle='#65a30d'; for(let i=0;i<40;i++){ const x=(i*131)%W, y=(i*197)%H; if(Math.abs(x-CX)<RW/2+20||Math.abs(y-CY)<RW/2+20) continue; g.beginPath(); g.arc(x,y,14+(i%3)*6,0,7); g.fill(); }
+  g.fillStyle='#374151'; g.fillRect(CX-RW/2,0,RW,H); g.fillRect(0,CY-RW/2,W,RW);
+  g.fillStyle='#9ca3af'; g.fillRect(CX-RW/2-6,0,6,CY-RW/2); g.fillRect(CX+RW/2,0,6,CY-RW/2); g.fillRect(CX-RW/2-6,CY+RW/2,6,H); g.fillRect(CX+RW/2,CY+RW/2,6,H);
+  g.fillRect(0,CY-RW/2-6,CX-RW/2,6); g.fillRect(0,CY+RW/2,CX-RW/2,6); g.fillRect(CX+RW/2,CY-RW/2-6,W,6); g.fillRect(CX+RW/2,CY+RW/2,W,6);
+  g.fillStyle='#fde047'; for(let y=0;y<H;y+=40){ if(Math.abs(y+10-CY)<RW/2+30) continue; g.fillRect(CX-2,y,4,22); } for(let x=0;x<W;x+=40){ if(Math.abs(x+10-CX)<RW/2+30) continue; g.fillRect(x,CY-2,22,4); }
+  g.fillStyle='rgba(255,255,255,.85)'; for(let k=0;k<6;k++){ const o=-RW/2+8+k*24; g.fillRect(CX+o,CY-RW/2-26,14,20); g.fillRect(CX+o,CY+RW/2+6,14,20); g.fillRect(CX-RW/2-26,CY+o,20,14); g.fillRect(CX+RW/2+6,CY+o,20,14); }
+  g.fillStyle='#fff'; g.fillRect(CX-RW/2,STOP[0]-3,RW/2,5); g.fillRect(CX,STOP[1]-2,RW/2,5); g.fillRect(STOP[2]-3,CY,5,RW/2); g.fillRect(STOP[3]-2,CY-RW/2,5,RW/2);
+  for(const c of G.cars) drawCar(g,c);
+  for(const c of G.crashFx){ if(c.t>1.5) continue; const k=c.t/1.5; g.globalAlpha=1-k; g.fillStyle='#f97316'; g.beginPath(); g.arc(c.x,c.y,30+k*60,0,7); g.fill(); g.fillStyle='#fde047'; g.beginPath(); g.arc(c.x,c.y,18+k*30,0,7); g.fill(); g.globalAlpha=1; T('💥',c.x,c.y,48,'#fff','center',700); }
+  g.restore();
+  if(G.flash){ g.fillStyle='rgba(239,68,68,'+G.flash+')'; g.fillRect(0,0,W,H); }
+  g.fillStyle='rgba(15,23,42,.7)'; rr(16,16,W-32,56,16); g.fill();
+  T('🚗 '+G.through,36,44,24,'#fff','left',700); T(G.score.toLocaleString()+' pts',W/2,44,24,'#fde047','center',700);
+  T(G.mode==='relax'?'❤️'.repeat(Math.max(0,G.lives)):'⏱ '+Math.floor(G.t)+'s',W-36,44,22,'#fff','right',700);
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.3); T(f.txt,f.x,f.y-f.t*30,24,f.col,'center',700); g.globalAlpha=1; }
+  if(G.t<5){ g.globalAlpha=Math.min(1,5-G.t); rr(W/2-230,110,460,46,14); g.fillStyle='rgba(15,23,42,.75)'; g.fill(); T('Tap a car to make it wait. Tap again to go!',W/2,133,19,'#fff','center',700); g.globalAlpha=1; }
+}
+AK.init({ id:'crossroads', goals:[[400,'Score 400',50],[1200,'Score 1,200',200],[2500,'Score 2,500',600]],
+  title:'Crossroads', icon:'🚦', W, H, accent:'#facc15', sub:'You\'re the traffic light. Keep the junction crash-free!',
+  modes:[{k:'classic',n:'Classic',d:'One crash ends it'},{k:'relax',n:'Relaxed',d:'3 lives, calmer traffic'}],
+  how:'Cars drive straight through the junction. <b>Tap a car</b> before the stop line to make it <b>wait</b> (✋). Tap it again to let it go. Don\'t let crossing cars collide! Cars only wait so long: when the ring fills up, they honk and drive anyway. Trucks, buses and speedy cars score extra. Every 25 cars is a bonus.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return; tapCar(pt); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__XR={ get G(){ return G; }, box, beforeLine, distToLine, tapCar };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
