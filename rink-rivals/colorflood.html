@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Color Flood</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Color Flood: your paint starts in the top-left corner. Pick a colour to soak up every matching neighbour.
+   Fill the whole board before you run out of moves. The move limit comes from a lookahead solver, so it can always be done. */
+(function(){
+const W=640, H=820;
+const {rr,text,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const PAL=['#ef4444','#f59e0b','#22c55e','#3b82f6','#a855f7','#ec4899','#14b8a6'];
+const MODES={classic:{n:12,k:6,lv:8,slack:3},easy:{n:9,k:5,lv:8,slack:4},hard:{n:15,k:6,lv:8,slack:1}};
+let G=null;
+function region(b,n){ const seen=new Uint8Array(n*n), c=b[0], st=[0]; seen[0]=1; let cnt=0; const border=new Map();
+  while(st.length){ const i=st.pop(); cnt++; const r=Math.floor(i/n), cc=i%n; for(const j of [r>0?i-n:-1,r<n-1?i+n:-1,cc>0?i-1:-1,cc<n-1?i+1:-1]){ if(j<0||seen[j]) continue; if(b[j]===c){ seen[j]=1; st.push(j); } else border.set(b[j],(border.get(b[j])||0)+1); } }
+  return {seen,cnt,border}; }
+function apply(b,n,col){ const {seen}=region(b,n); const nb=b.slice(); for(let i=0;i<n*n;i++) if(seen[i]) nb[i]=col; return nb; }
+function solveLen(b0,n,k){ let b=b0.slice(), moves=0;
+  while(region(b,n).cnt<n*n&&moves<200){ let best=-1, bv=-1; const {border}=region(b,n);
+    for(const [c] of border){ const b1=apply(b,n,c); let v=region(b1,n).cnt*1000; // 2-step lookahead
+      const br1=region(b1,n).border; let v2=0; for(const [c2] of br1){ v2=Math.max(v2,region(apply(b1,n,c2),n).cnt); } v+=v2; if(v>bv){ bv=v; best=c; } }
+    b=apply(b,n,best); moves++; }
+  return moves; }
+function makeLevel(){ const M=MODES[G.mode]; const n=M.n; const b=new Array(n*n); for(let i=0;i<n*n;i++) b[i]=Math.floor(rand(0,M.k));
+  G.b=b; G.n=n; G.k=M.k; G.limit=solveLen(b,n,M.k)+M.slack; G.moves=0; G.won=false; G.lost=false; G.endT=0; G.wave=null; }
+function newGame(mode){ const M=MODES[mode]||MODES.classic; G={mode,lv:M.lv,level:1,score:0,t:0,over:false,fx:[],left:0}; makeLevel(); }
+function geo(){ const cs=Math.floor(560/G.n); const S=cs*G.n; return {x:(W-S)/2,y:120,cs,S}; }
+function pick(c){ if(!G||G.over||G.won||G.lost||c===G.b[0]||c>=G.k) return; const before=region(G.b,G.n); G.b=apply(G.b,G.n,c); G.moves++; const after=region(G.b,G.n);
+  G.wave={t:0,seen:after.seen}; const gained=after.cnt-before.cnt; AK.tone(300+Math.min(gained,30)*14,.08,'triangle',.06);
+  if(after.cnt===G.n*G.n){ G.won=true; G.endT=0; const left=G.limit-G.moves; const pts=G.level*100+left*60+100; G.score+=pts; G.lastPts=pts; AK.sfx('win'); }
+  else if(G.moves>=G.limit){ G.lost=true; G.endT=0; AK.sfx('lose'); } }
+function next(){ if(G.lost||G.level>=G.lv){ G.over=true; const sc=G.score, won=!G.lost;
+    setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:won?'Every board flooded!':'Out of moves!',win:won,stats:[['Boards cleared',won?G.lv:G.level-1],['Mode',G.mode]]}),200); return; }
+  G.level++; makeLevel(); }
+function swatches(){ const L=[]; const k=G.k, w=Math.min(84,(W-60)/k-10); const tot=k*w+(k-1)*10; for(let i=0;i<k;i++) L.push({c:i,x:(W-tot)/2+i*(w+10),y:708,w,h:84}); return L; }
+function update(dt){ if(!G) return; G.t+=dt; G.endT+=dt; if(G.wave){ G.wave.t+=dt; if(G.wave.t>.6) G.wave=null; } }
+function draw(g){ g.fillStyle='#0f172a'; g.fillRect(0,0,W,H); if(!G) return;
+  T('Board '+G.level+' / '+G.lv,30,36,24,'#e2e8f0','left',700); T(G.score.toLocaleString()+' pts',W-30,36,24,'#fde047','right',700);
+  const left=G.limit-G.moves; T('Moves '+G.moves+' / '+G.limit,30,80,22,left<=2?'#fca5a5':'#cbd5e1','left',700);
+  const pct=Math.round(region(G.b,G.n).cnt/(G.n*G.n)*100); T(pct+'% flooded',W-30,80,22,'#a5f3fc','right',700);
+  const {x,y,cs,S}=geo(); rr(x-8,y-8,S+16,S+16,14); g.fillStyle='#1e293b'; g.fill();
+  const wave=G.wave; for(let i=0;i<G.n*G.n;i++){ const r=Math.floor(i/G.n), c=i%G.n; let sc=1; if(wave&&wave.seen[i]){ const d=(r+c)/(2*G.n); const k=wave.t/.6; const e=Math.max(0,1-Math.abs(k*1.6-d)*5); sc=1-e*.25; }
+    g.fillStyle=PAL[G.b[i]]; const pad=(1-sc)*cs/2; g.fillRect(x+c*cs+pad,y+r*cs+pad,cs-2*pad+.5,cs-2*pad+.5); }
+  g.strokeStyle='#fff'; g.lineWidth=3; rr(x-2,y-2,cs+4,cs+4,4); g.stroke();
+  for(const s of swatches()){ const cur=s.c===G.b[0]; rr(s.x,s.y,s.w,s.h,18); g.fillStyle=PAL[s.c]; g.globalAlpha=cur?.35:1; g.fill(); g.globalAlpha=1; if(!cur){ g.fillStyle='rgba(255,255,255,.25)'; rr(s.x+6,s.y+6,s.w-12,s.h*.35,12); g.fill(); } T(String(s.c+1),s.x+s.w/2,s.y+s.h-16,16,'rgba(255,255,255,.8)','center',700); }
+  if(G.won||G.lost){ g.globalAlpha=Math.min(1,G.endT*3); g.fillStyle='rgba(15,23,42,.8)'; g.fillRect(0,y+S/2-90,W,190); T(G.won?'Flooded! +'+G.lastPts:'Out of moves!',W/2,y+S/2-40,40,G.won?'#fde047':'#fca5a5','center',700);
+    rr(W/2-130,y+S/2+10,260,60,16); g.fillStyle='#facc15'; g.fill(); T(G.won?(G.level>=G.lv?'Finish':'Next board →'):'See score',W/2,y+S/2+40,24,'#0f172a','center',700); g.globalAlpha=1; }
+}
+AK.init({ id:'colorflood', daily:'classic', goals:[[2000,'Score 2,000',50],[4500,'Score 4,500',200],[6500,'Score 6,500',600]],
+  title:'Color Flood', icon:'🎨', W, H, accent:'#ec4899', sub:'Flood the board from the corner. Every move counts!',
+  modes:[{k:'classic',n:'Classic',d:'12×12, 6 colours'},{k:'easy',n:'Easy',d:'9×9, 5 colours, spare moves'},{k:'hard',n:'Hard',d:'15×15, hardly any spare moves'}],
+  how:'Your paint starts in the <b>top-left corner</b> (white box). Tap a colour at the bottom (or press <b>1-7</b>): your whole area turns that colour and soaks up every touching square of it. Fill the <b>entire board</b> within the move limit. Leftover moves are bonus points. Run out of moves and the game ends.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; const d=/^(?:Digit|Numpad)([1-7])$/.exec(c); if(d) pick(+d[1]-1); else if((c==='Enter'||c==='Space')&&(G.won||G.lost)&&G.endT>.3) next(); },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return;
+    if(G.won||G.lost){ if(G.endT<.3) return; const {y,S}=geo(); if(Math.abs(pt.x-W/2)<=130&&pt.y>=y+S/2+10&&pt.y<=y+S/2+70) next(); return; }
+    for(const s of swatches()) if(pt.x>=s.x&&pt.x<=s.x+s.w&&pt.y>=s.y&&pt.y<=s.y+s.h){ pick(s.c); return; }
+    const {x,y,cs,S}=geo(); if(pt.x>=x&&pt.y>=y&&pt.x<x+S&&pt.y<y+S){ const i=Math.floor((pt.y-y)/cs)*G.n+Math.floor((pt.x-x)/cs); pick(G.b[i]); } } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__CF={ get G(){ return G; }, region, apply, solveLen, pick, next };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
