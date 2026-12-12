@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Tile Pairs</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Tile Pairs: tiles are stacked in layers. Tap two matching FREE tiles to clear them.
+   A tile is free when nothing sits on top of it and its left or right side is open.
+   Boards are built by playing a removal order backwards, so every board can be cleared. */
+(function(){
+const W=640, H=820, TW=58, TH=72, DEP=6;
+const {rr,text,clamp,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const SYM=['🍎','🍌','🍇','🍓','🍒','🍑','🍍','🥝','🥕','🌽','🍄','🌸','🌻','🍀','⭐','🌙','⚽','🏀','🎈','🎁','🐶','🐱','🐼','🐸','🐵','🦊','🐧','🐢','🐙','🦋','🐝','🚀','🎸','🧩','🍩','🍪'];
+/* layouts: lists of [x, y, layer] in half-tile units */
+function rect(L,x0,y0,cols,rows,layer){ for(let r=0;r<rows;r++) for(let c=0;c<cols;c++) L.push([x0+c*2,y0+r*2,layer]); }
+const LAYOUTS=[
+  ()=>{ const L=[]; rect(L,0,0,6,4,0); rect(L,2,2,4,2,1); rect(L,4,3,2,1,2); return L; },            // 24+8+2 = 34
+  ()=>{ const L=[]; rect(L,0,0,8,5,0); rect(L,2,1,6,4,1); rect(L,4,3,4,2,2); rect(L,6,3,2,1,3); L.push([6,5,3]); return L.filter((t,i,a)=>a.findIndex(u=>u[0]===t[0]&&u[1]===t[1]&&u[2]===t[2])===i); },
+  ()=>{ const L=[]; rect(L,0,0,9,6,0); rect(L,1,1,8,5,1); rect(L,3,2,6,4,2); rect(L,5,4,4,1,3); return L; } ];
+let G=null;
+function overlap(a,b){ return Math.abs(a.x-b.x)<2&&Math.abs(a.y-b.y)<2; }
+function isFree(t,tiles){ if(t.gone) return false; let left=false, right=false;
+  for(const o of tiles){ if(o===t||o.gone) continue; if(o.z===t.z+1&&overlap(o,t)) return false; if(o.z===t.z&&Math.abs(o.y-t.y)<2){ if(o.x===t.x-2) left=true; if(o.x===t.x+2) right=true; } }
+  return !(left&&right); }
+function build(idx){ const raw=LAYOUTS[idx](); let pos=raw.slice(); if(pos.length%2) pos.pop();
+  for(let attempt=0;attempt<200;attempt++){ const tiles=pos.map(([x,y,z])=>({x,y,z,s:null,gone:false})); const order=[]; let ok=true;
+    while(tiles.some(t=>!t.gone)){ const free=tiles.filter(t=>isFree(t,tiles)); if(free.length<2){ ok=false; break; } const a=free.splice(Math.floor(Math.random()*free.length),1)[0], b=free[Math.floor(Math.random()*free.length)]; a.gone=b.gone=true; order.push([a,b]); }
+    if(!ok) continue; const syms=SYM.slice().sort(()=>Math.random()-.5); order.forEach(([a,b],i)=>{ a.s=b.s=syms[i%syms.length]; }); tiles.forEach(t=>t.gone=false); return tiles; }
+  return null; }
+function layout(){ const ts=G.tiles; const maxX=Math.max(...ts.map(t=>t.x))+2, maxY=Math.max(...ts.map(t=>t.y))+2; const k=Math.min((W-50)/(maxX/2*TW),(H-300)/(maxY/2*TH),1.5); G.tw=TW*k; G.th=TH*k; G.dep=DEP*k; G.k=k; const w=maxX/2*G.tw, h=maxY/2*G.th; G.ox=(W-w)/2+8; G.oy=120+(H-260-h)/2; }
+function tilePos(t){ return {x:G.ox+t.x/2*G.tw-t.z*G.dep, y:G.oy+t.y/2*G.th-t.z*G.dep}; }
+function newGame(mode){ G={mode,lvl:0,score:0,over:false,t:0,fx:[],pairs:0,combo:0,lastMatch:-9}; next(); }
+function next(){ G.lvl++; const idx=G.mode==='easy'?0:Math.min(2,G.lvl-1); let tiles=null; while(!tiles) tiles=build(idx); G.tiles=tiles; G.sel=null; G.hist=[]; G.shuffles=3; G.hints=3; G.hint=null; G.clear=0; G.time=G.mode==='relax'?0:Math.round(tiles.length*3.2+40); layout(); }
+function freeTiles(){ return G.tiles.filter(t=>isFree(t,G.tiles)); }
+function movesLeft(){ const f=freeTiles(), seen={}; for(const t of f){ if(seen[t.s]) return true; seen[t.s]=1; } return false; }
+function tap(t){ if(!isFree(t,G.tiles)){ AK.sfx('hit'); t.shake=.3; return; }
+  if(!G.sel){ G.sel=t; AK.sfx('click'); return; } if(G.sel===t){ G.sel=null; return; }
+  if(G.sel.s===t.s){ const a=G.sel; a.gone=t.gone=true; G.hist.push([a,t]); G.sel=null; G.pairs++; G.combo=G.t-G.lastMatch<3?Math.min(8,G.combo+1):1; G.lastMatch=G.t; const pts=10*G.combo; G.score+=pts; G.hint=null;
+    const pa=tilePos(a), pb=tilePos(t); G.fx.push({x:(pa.x+pb.x)/2+G.tw/2,y:(pa.y+pb.y)/2+G.th/2,t:0,txt:'+'+pts+(G.combo>1?' combo x'+G.combo:'')}); AK.tone(600+G.combo*60,.06,'triangle',.05);
+    if(G.tiles.every(t=>t.gone)){ const bonus=G.mode==='relax'?200:200+Math.round(G.time)*5; G.score+=bonus; G.bonus=bonus; G.clear=.01; AK.sfx('win'); }
+    else if(!movesLeft()) { G.stuck=true; AK.toast('No matches left. Try Shuffle!'); } }
+  else { G.sel=t; AK.sfx('click'); } }
+function undo(){ if(!G.hist.length||G.clear) return; const [a,b]=G.hist.pop(); a.gone=b.gone=false; G.score=Math.max(0,G.score-15); G.sel=null; G.stuck=false; AK.sfx('swish'); }
+function shuffle(){ if(G.shuffles<=0||G.clear) return; G.shuffles--; const live=G.tiles.filter(t=>!t.gone);
+  // reassign symbols on the remaining tiles using the same backwards trick, so the board stays clearable
+  for(let k=0;k<100;k++){ const tmp=live.map(t=>({...t,gone:false})); const all=G.tiles.map(t=>t.gone?{...t}:tmp[live.indexOf(t)]); let ok=true; const order=[];
+    while(tmp.some(t=>!t.gone)){ const f=tmp.filter(t=>isFree(t,all)); if(f.length<2){ ok=false; break; } const a=f.splice(Math.floor(Math.random()*f.length),1)[0], b=f[Math.floor(Math.random()*f.length)]; a.gone=b.gone=true; order.push([a,b]); }
+    if(!ok) continue; const syms=live.map(t=>t.s); const pairs=[]; const cnt={}; syms.forEach(s=>cnt[s]=(cnt[s]||0)+1); for(const s in cnt) for(let i=0;i<cnt[s]/2;i++) pairs.push(s); pairs.sort(()=>Math.random()-.5);
+    order.forEach(([a,b],i)=>{ live[tmp.indexOf(a)].s=pairs[i]; live[tmp.indexOf(b)].s=pairs[i]; }); break; }
+  G.sel=null; G.stuck=false; G.hist=[]; AK.sfx('swish'); }
+function hint(){ if(G.hints<=0||G.clear) return; const f=freeTiles(), by={}; for(const t of f){ if(by[t.s]){ G.hint=[by[t.s],t]; G.hints--; G.score=Math.max(0,G.score-20); AK.sfx('click'); return; } by[t.s]=t; } AK.toast('No pairs, try Shuffle'); }
+function end(win){ if(G.over) return; G.over=true; AK.sfx(win?'win':'lose'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',win,title:win?'Board master!':'Out of time!',stats:[['Boards cleared',G.lvl-(G.clear?0:1)],['Pairs',G.pairs]]}),600); }
+function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1); for(const t of G.tiles) if(t.shake) t.shake=Math.max(0,t.shake-dt);
+  if(G.over) return; if(G.clear){ G.clear+=dt; if(G.clear>1.8){ if((G.mode!=='classic')&&G.lvl>=3) return end(true); next(); } return; }
+  if(G.mode==='classic'){ G.time-=dt; if(G.time<=0){ G.time=0; end(false); } } }
+const BTN=[{k:'undo',l:'↩ Undo',x:20},{k:'hint',l:'💡 Hint',x:176},{k:'shuffle',l:'🔀 Shuffle',x:332},{k:'end',l:'⚑ End',x:488}];
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#064e3b'); bg.addColorStop(1,'#022c22'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  T('⭐ '+G.score.toLocaleString(),20,36,24,'#fde047','left',700); T('Board '+G.lvl,W/2,36,22,'#d1fae5','center',700); if(G.mode==='classic') T('⏱ '+Math.ceil(G.time)+'s',W-20,36,22,G.time<20?'#fca5a5':'#d1fae5','right',700);
+  const left=G.tiles.filter(t=>!t.gone).length; T(left+' tiles left',W/2,72,16,'#6ee7b7','center',600);
+  const order=G.tiles.filter(t=>!t.gone).sort((a,b)=>a.z-b.z||a.y-b.y||b.x-a.x);
+  for(const t of order){ const p=tilePos(t); const free=isFree(t,G.tiles); const sx=t.shake?Math.sin(t.shake*60)*4:0; const x=p.x+sx, y=p.y;
+    g.fillStyle='#a16207'; rr(x+G.dep,y+G.dep,G.tw-2,G.th-2,9); g.fill(); g.fillStyle='#d4a373'; rr(x+3,y+3,G.tw-2,G.th-2,9); g.fill();
+    const sel=G.sel===t, hn=G.hint&&G.hint.includes(t); g.fillStyle=sel?'#fde68a':hn?'#bbf7d0':free?'#fffbeb':'#e7dcc4'; rr(x,y,G.tw-2,G.th-2,9); g.fill();
+    if(sel||hn){ g.strokeStyle=sel?'#f59e0b':'#22c55e'; g.lineWidth=3; g.stroke(); }
+    g.globalAlpha=free?1:.55; T(t.s,x+G.tw/2-1,y+G.th/2,32*G.k,'#000','center',700); g.globalAlpha=1; }
+  for(const f of G.fx){ g.globalAlpha=1-f.t; T(f.txt,f.x,f.y-f.t*40,22,'#fde047','center',700); g.globalAlpha=1; }
+  for(const b of BTN){ const n=b.k==='hint'?G.hints:b.k==='shuffle'?G.shuffles:-1; const dis=(n===0)||(b.k==='undo'&&!G.hist.length); g.globalAlpha=dis?.4:1; g.fillStyle=b.k==='end'?'#7f1d1d':(b.k==='shuffle'&&G.stuck?'#b45309':'#065f46'); rr(b.x,H-84,132,56,14); g.fill(); T(b.l+(n>=0?' '+n:''),b.x+66,H-56,17,'#fff','center',700); g.globalAlpha=1; }
+  if(G.clear){ g.fillStyle='rgba(2,44,34,.85)'; rr(W/2-190,H/2-60,380,110,22); g.fill(); T('Board cleared! 🎉',W/2,H/2-24,30,'#86efac','center',700); T('+'+G.bonus+' bonus',W/2,H/2+20,20,'#fde047','center',700); }
+  if(G.lvl===1&&G.pairs===0) T('Tap two matching tiles that are free (bright)',W/2,H-110,16,'#a7f3d0','center',600);
+}
+function tileAt(pt){ const live=G.tiles.filter(t=>!t.gone).sort((a,b)=>b.z-a.z||b.y-a.y||a.x-b.x); for(const t of live){ const p=tilePos(t); if(pt.x>=p.x&&pt.x<=p.x+G.tw-2&&pt.y>=p.y&&pt.y<=p.y+G.th-2) return t; } return null; }
+AK.init({ id:'tilepairs', daily:'classic', goals:[[1500,'Score 1,500',50],[4000,'Score 4,000',200],[8000,'Score 8,000',600]],
+  title:'Tile Pairs', icon:'🀄', W, H, accent:'#10b981', sub:'Match free tiles in pairs to clear the stack.',
+  modes:[{k:'classic',n:'Classic',d:'Beat the clock, boards grow'},{k:'relax',n:'Relax',d:'3 boards, no timer'},{k:'easy',n:'Easy',d:'3 small boards, no timer'}],
+  how:'Tap two tiles with the <b>same picture</b> to clear them, but only <b>free</b> tiles can be picked. A tile is free when <b>nothing is on top of it</b> and its <b>left or right side is open</b>. Free tiles look bright; blocked ones are faded. Quick matches build a combo! Stuck? Use 💡 Hint, ↩ Undo or 🔀 Shuffle. Every board can be cleared.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; if(c==='KeyZ') undo(); if(c==='KeyH') hint(); if(c==='KeyS') shuffle(); },
+  onPointer:(type,pt)=>{ if(!G||G.over||type!=='down') return; if(pt.y>=H-84&&pt.y<=H-28){ for(const b of BTN) if(pt.x>=b.x&&pt.x<=b.x+132){ if(b.k==='undo') undo(); else if(b.k==='hint') hint(); else if(b.k==='shuffle') shuffle(); else end(G.lvl>1); return; } }
+    if(G.clear) return; const t=tileAt(pt); if(t) tap(t); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__TP={ get G(){ return G; }, tap, isFree, freeTiles, tilePos, shuffle, build, get TW(){ return G.tw; }, get TH(){ return G.th; } };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
