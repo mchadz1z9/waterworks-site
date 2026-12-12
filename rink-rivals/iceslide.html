@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Ice Slide</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Ice Slide: you slide until a rock stops you. Reach the exit in as few slides as you can.
+   Every board is generated and checked with a breadth-first search, so par is the true minimum. */
+(function(){
+const W=640, H=820;
+const {rr,text,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const MODES={classic:{c:8,r:9,lv:10,min:5},easy:{c:6,r:7,lv:8,min:3},hard:{c:9,r:10,lv:10,min:8}};
+const DIRS=[[0,-1],[1,0],[0,1],[-1,0]];
+let G=null;
+// Slide from (x,y) in dir d; returns end cell, or the exit if we pass over it.
+function slide(m,x,y,d){ const [dx,dy]=DIRS[d]; let n=0;
+  while(true){ const nx=x+dx, ny=y+dy; if(nx<0||ny<0||nx>=m.c||ny>=m.r||m.rock[ny*m.c+nx]) break; x=nx; y=ny; n++; if(x===m.ex&&y===m.ey) return {x,y,n,exit:true}; }
+  return {x,y,n,exit:false}; }
+function bfs(m){ const seen=new Map(); const q=[[m.sx,m.sy]]; seen.set(m.sy*m.c+m.sx,0);
+  while(q.length){ const [x,y]=q.shift(); const dist=seen.get(y*m.c+x);
+    for(let d=0;d<4;d++){ const s=slide(m,x,y,d); if(!s.n) continue; if(s.exit) return dist+1; const k=s.y*m.c+s.x; if(!seen.has(k)){ seen.set(k,dist+1); q.push([s.x,s.y]); } } }
+  return -1; }
+function nextMove(m,x,y){ // first move on a shortest path from (x,y), for hints
+  const prev=new Map(); const q=[[x,y]]; prev.set(y*m.c+x,null);
+  while(q.length){ const [cx,cy]=q.shift();
+    for(let d=0;d<4;d++){ const s=slide(m,cx,cy,d); if(!s.n) continue; const k=s.exit?-1:s.y*m.c+s.x;
+      if(s.exit){ let cur=cy*m.c+cx, dd=d; while(prev.get(cur)){ const p=prev.get(cur); dd=p.d; cur=p.k; } return dd; }
+      if(!prev.has(k)){ prev.set(k,{k:cy*m.c+cx,d}); q.push([s.x,s.y]); } } }
+  return -1; }
+function makeLevel(){ const M=MODES[G.mode]; const want=Math.min(M.min+Math.floor(G.level/2),M.min+5); let best=null, tries=0; const t0=performance.now();
+  while(tries++<4000&&performance.now()-t0<600){ const m={c:M.c,r:M.r,rock:new Uint8Array(M.c*M.r)};
+    const dens=.12+rand(0,.1); for(let i=0;i<m.rock.length;i++) if(rand(0,1)<dens) m.rock[i]=1;
+    const free=[]; for(let i=0;i<m.rock.length;i++) if(!m.rock[i]) free.push(i); if(free.length<4) continue;
+    const a=free[Math.floor(rand(0,free.length))], b=free[Math.floor(rand(0,free.length))]; if(a===b) continue;
+    m.sx=a%m.c; m.sy=Math.floor(a/m.c); m.ex=b%m.c; m.ey=Math.floor(b/m.c);
+    const p=bfs(m); if(p<0) continue; if(!best||Math.abs(p-want)<Math.abs(best.par-want)||(p===best.par&&rand(0,1)<.3)){ m.par=p; best=m; } if(p===want) break; }
+  G.m=best; G.px=best.sx; G.py=best.sy; G.ax=G.px; G.ay=G.py; G.moves=0; G.hinted=false; G.hint=-1; G.won=false; G.wonT=0; G.anim=null; G.trail=[]; }
+function newGame(mode){ const M=MODES[mode]||MODES.classic; G={mode,lv:M.lv,level:1,score:0,stars:0,perfect:0,t:0,over:false,fx:[],queue:[]}; makeLevel(); }
+function geo(){ const m=G.m; const cs=Math.floor(Math.min(560/m.c,600/m.r)); const bw=cs*m.c, bh=cs*m.r; return {x:(W-bw)/2,y:110+(600-bh)/2,cs,bw,bh}; }
+function move(d){ if(!G||G.over||G.won) return; if(G.anim){ if(G.queue.length<2) G.queue.push(d); return; }
+  const s=slide(G.m,G.px,G.py,d); if(!s.n){ AK.tone(160,.05,'square',.03); return; }
+  G.moves++; G.hint=-1; G.anim={fx:G.px,fy:G.py,tx:s.x,ty:s.y,t:0,dur:.05+.045*s.n,exit:s.exit}; AK.noise(.12,.03); }
+function arrive(){ const a=G.anim; G.trail.push([a.fx,a.fy,a.tx,a.ty]); if(G.trail.length>6) G.trail.shift(); G.px=a.tx; G.py=a.ty; G.anim=null;
+  if(a.exit) win(); else { AK.tone(300,.05,'triangle',.05); if(G.queue.length) move(G.queue.shift()); } }
+function win(){ G.won=true; G.wonT=0; G.queue=[]; const par=G.m.par; const st=G.hinted?1:G.moves<=par?3:G.moves<=par+2?2:1; G.lastStars=st; G.stars+=st; if(st===3) G.perfect++;
+  const pts=G.level*100*st; G.score+=pts; G.fx.push({txt:'+'+pts,t:0,x:W/2,y:80,col:'#fde047'}); AK.sfx('win'); }
+function next(){ if(G.level>=G.lv){ G.over=true; const sc=G.score;
+    setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Ice cleared!',win:true,stats:[['Stars',G.stars+' / '+G.lv*3],['Perfect boards',G.perfect]]}),300); return; }
+  G.level++; makeLevel(); }
+function reset(){ if(!G||G.won||G.anim) return; G.px=G.m.sx; G.py=G.m.sy; G.moves=0; G.trail=[]; G.hint=-1; AK.sfx('click'); }
+function hint(){ if(!G||G.won||G.anim) return; const d=nextMove(G.m,G.px,G.py); if(d<0) return; G.hint=d; G.hinted=true; AK.sfx('click'); }
+function btns(){ return G.won?[{k:'next',x:W/2-130,y:735,w:260,h:62,l:G.level>=G.lv?'Finish':'Next board →'}]:[{k:'reset',x:70,y:735,w:230,h:62,l:'↺ Reset'},{k:'hint',x:340,y:735,w:230,h:62,l:'💡 Hint'}]; }
+function update(dt){ if(!G) return; G.t+=dt; G.wonT+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1.2);
+  if(G.anim){ const a=G.anim; a.t+=dt; const k=Math.min(1,a.t/a.dur); const e=1-(1-k)*(1-k); G.ax=a.fx+(a.tx-a.fx)*e; G.ay=a.fy+(a.ty-a.fy)*e; if(k>=1) arrive(); }
+  else { G.ax=G.px; G.ay=G.py; } }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0c4a6e'); bg.addColorStop(1,'#082f49'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  T('Board '+G.level+' / '+G.lv,30,34,24,'#e0f2fe','left',700); T(G.score.toLocaleString()+' pts',W-30,34,24,'#fde047','right',700);
+  T('Slides '+G.moves,30,76,22,'#bae6fd','left',600); T('Par '+G.m.par,W-30,76,22,'#a5f3fc','right',600);
+  if(G.won) T('★'.repeat(G.lastStars)+'☆'.repeat(3-G.lastStars),W/2,58,38,'#fde047','center',700);
+  const m=G.m, {x,y,cs,bw,bh}=geo();
+  rr(x-8,y-8,bw+16,bh+16,16); g.fillStyle='#e0f2fe'; g.fill();
+  for(let j=0;j<m.r;j++) for(let i=0;i<m.c;i++){ const cx=x+i*cs, cy=y+j*cs; g.fillStyle=(i+j)%2?'#bae6fd':'#cdeefd'; g.fillRect(cx,cy,cs,cs);
+    g.strokeStyle='rgba(255,255,255,.5)'; g.lineWidth=2; g.beginPath(); g.moveTo(cx+cs*.2,cy+cs*.75); g.lineTo(cx+cs*.45,cy+cs*.5); g.stroke(); }
+  // trail
+  g.strokeStyle='rgba(14,116,144,.25)'; g.lineWidth=cs*.18; g.lineCap='round'; for(const t of G.trail){ g.beginPath(); g.moveTo(x+(t[0]+.5)*cs,y+(t[1]+.5)*cs); g.lineTo(x+(t[2]+.5)*cs,y+(t[3]+.5)*cs); g.stroke(); }
+  // exit
+  const ex=x+(m.ex+.5)*cs, ey=y+(m.ey+.5)*cs; g.save(); g.shadowColor='#22c55e'; g.shadowBlur=18+6*Math.sin(G.t*4); g.fillStyle='#166534'; g.beginPath(); g.ellipse(ex,ey,cs*.38,cs*.3,0,0,7); g.fill(); g.restore();
+  T('🏁',ex,ey,cs*.5,'#fff','center',700);
+  for(let j=0;j<m.r;j++) for(let i=0;i<m.c;i++) if(m.rock[j*m.c+i]){ const cx=x+i*cs, cy=y+j*cs; rr(cx+3,cy+5,cs-6,cs-8,cs*.3); g.fillStyle='#475569'; g.fill(); rr(cx+5,cy+4,cs-12,cs*.45,cs*.2); g.fillStyle='#94a3b8'; g.fill(); rr(cx+cs*.2,cy+3,cs*.6,cs*.18,cs*.09); g.fillStyle='#f8fafc'; g.fill(); }
+  // hint arrow
+  if(G.hint>=0){ const [dx,dy]=DIRS[G.hint]; const hx=x+(G.px+.5)*cs+dx*cs*.9, hy=y+(G.py+.5)*cs+dy*cs*.9; g.globalAlpha=.6+.4*Math.sin(G.t*8); T(['⬆️','➡️','⬇️','⬅️'][G.hint],hx,hy,cs*.6,'#fff','center',700); g.globalAlpha=1; }
+  // penguin
+  const px=x+(G.ax+.5)*cs, py=y+(G.ay+.5)*cs; const s=G.won?Math.max(0,1-G.wonT*2):1;
+  if(s>0){ g.save(); g.translate(px,py); g.scale(s,s); g.fillStyle='rgba(0,0,0,.2)'; g.beginPath(); g.ellipse(0,cs*.32,cs*.3,cs*.08,0,0,7); g.fill();
+    g.fillStyle='#1e293b'; g.beginPath(); g.ellipse(0,0,cs*.3,cs*.36,0,0,7); g.fill(); g.fillStyle='#f8fafc'; g.beginPath(); g.ellipse(0,cs*.06,cs*.2,cs*.26,0,0,7); g.fill();
+    g.fillStyle='#fff'; g.beginPath(); g.arc(-cs*.09,-cs*.16,cs*.07,0,7); g.arc(cs*.09,-cs*.16,cs*.07,0,7); g.fill(); g.fillStyle='#0f172a'; g.beginPath(); g.arc(-cs*.08,-cs*.15,cs*.035,0,7); g.arc(cs*.1,-cs*.15,cs*.035,0,7); g.fill();
+    g.fillStyle='#f97316'; g.beginPath(); g.moveTo(-cs*.06,-cs*.06); g.lineTo(cs*.06,-cs*.06); g.lineTo(0,cs*.02); g.fill(); g.restore(); }
+  if(G.won){ g.globalAlpha=Math.min(1,G.wonT*3); T(G.hinted?'Out! (hint used)':G.moves<=m.par?'Perfect!':'Out!',W/2,y+bh/2,54,'#0c4a6e','center',700); g.globalAlpha=1; }
+  for(const b of btns()){ rr(b.x,b.y,b.w,b.h,18); g.fillStyle=b.k==='next'?'#facc15':'#0e7490'; g.fill(); T(b.l,b.x+b.w/2,b.y+b.h/2,26,b.k==='next'?'#082f49':'#ecfeff','center',700); }
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.2); T(f.txt,f.x,f.y-f.t*20,30,f.col,'center',700); g.globalAlpha=1; }
+}
+let sw=null;
+AK.init({ id:'iceslide', daily:'classic', goals:[[3000,'Score 3,000',50],[8000,'Score 8,000',200],[14000,'Score 14,000',600]],
+  title:'Ice Slide', icon:'🐧', W, H, accent:'#38bdf8', sub:'Slide across the ice. Rocks are the only brakes!',
+  modes:[{k:'classic',n:'Classic',d:'8×9 ice, 10 boards'},{k:'easy',n:'Easy',d:'Smaller boards, shorter routes'},{k:'hard',n:'Hard',d:'Bigger boards, long routes'}],
+  how:'Swipe or use the <b>arrow keys</b>. The penguin slides until it hits a rock or the edge, and it can only stop there. Slide over the <b>🏁 exit</b> to finish. Par is the fewest slides possible: match it for <b>3 stars</b>. Hints show the next best slide but limit that board to 1 star. <b>R</b> resets, <b>H</b> hints.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; const d={ArrowUp:0,KeyW:0,ArrowRight:1,KeyD:1,ArrowDown:2,KeyS:2,ArrowLeft:3,KeyA:3}[c]; if(d!==undefined) move(d);
+    else if(c==='KeyR') reset(); else if(c==='KeyH') hint(); else if((c==='Enter'||c==='Space')&&G.won) next(); },
+  onPointer:(type,pt)=>{ if(!G||G.over) return;
+    if(type==='down'){ for(const b of btns()) if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h){ if(b.k==='next') next(); else if(b.k==='reset') reset(); else hint(); sw=null; return; } sw={x:pt.x,y:pt.y}; }
+    else if(type==='up'&&sw){ const dx=pt.x-sw.x, dy=pt.y-sw.y; sw=null;
+      if(Math.hypot(dx,dy)>24) move(Math.abs(dx)>Math.abs(dy)?(dx>0?1:3):(dy>0?2:0));
+      else { const {x,y,cs}=geo(); const tx=(pt.x-x)/cs-(G.px+.5), ty=(pt.y-y)/cs-(G.py+.5); if(Math.hypot(tx,ty)>.6) move(Math.abs(tx)>Math.abs(ty)?(tx>0?1:3):(ty>0?2:0)); } } } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__IS={ get G(){ return G; }, bfs, nextMove, move, next, geo, slide };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

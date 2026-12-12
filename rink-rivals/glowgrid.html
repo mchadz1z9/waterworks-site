@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Glow Grid</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Glow Grid: tapping a light flips it and its 4 neighbours. Switch every light off.
+   Par is the true minimum, found by solving the board as a linear system over GF(2). */
+(function(){
+const W=640, H=820;
+const {rr,text,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const MODES={classic:{n:5,lv:10},easy:{n:4,lv:8},big:{n:6,lv:10}};
+let G=null;
+function press(b,n,i){ const r=Math.floor(i/n),c=i%n; b[i]^=1; if(r>0)b[i-n]^=1; if(r<n-1)b[i+n]^=1; if(c>0)b[i-1]^=1; if(c<n-1)b[i+1]^=1; }
+// Minimum set of presses that clears board b (or null if unsolvable).
+function solve(b,n){ const N=n*n; const rows=[];
+  for(let i=0;i<N;i++){ const v=new Uint8Array(N+1); const e=new Uint8Array(N); press(e,n,i); for(let j=0;j<N;j++) v[j]=0; rows.push(v); }
+  // column j of matrix = effect of pressing j; row i = cell i
+  for(let j=0;j<N;j++){ const e=new Uint8Array(N); press(e,n,j); for(let i=0;i<N;i++) rows[i][j]=e[i]; }
+  for(let i=0;i<N;i++) rows[i][N]=b[i];
+  const piv=[]; let r=0;
+  for(let c=0;c<N&&r<N;c++){ let p=-1; for(let k=r;k<N;k++) if(rows[k][c]){ p=k; break; } if(p<0) continue;
+    [rows[r],rows[p]]=[rows[p],rows[r]]; for(let k=0;k<N;k++) if(k!==r&&rows[k][c]) for(let m=c;m<=N;m++) rows[k][m]^=rows[r][m]; piv.push(c); r++; }
+  for(let k=r;k<N;k++) if(rows[k][N]) return null;
+  const isPiv=new Uint8Array(N); piv.forEach(c=>isPiv[c]=1); const free=[]; for(let c=0;c<N;c++) if(!isPiv[c]) free.push(c);
+  let best=null, bestK=1e9;
+  for(let mask=0;mask<(1<<free.length);mask++){ const x=new Uint8Array(N); free.forEach((c,k)=>{ x[c]=(mask>>k)&1; });
+    for(let k=r-1;k>=0;k--){ const c=piv[k]; let v=rows[k][N]; for(let m=c+1;m<N;m++) if(rows[k][m]) v^=x[m]; x[c]=v; }
+    let cnt=0; for(let i=0;i<N;i++) cnt+=x[i]; if(cnt<bestK){ bestK=cnt; best=x; } }
+  return best; }
+function makeLevel(){ const n=G.n, N=n*n; let b, sol, tries=0;
+  const want=Math.min(N-2,3+G.level+(n>5?1:0));
+  do { b=new Uint8Array(N); const idx=[...Array(N).keys()]; for(let k=0;k<want;k++){ const j=k+Math.floor(rand(0,N-k)); [idx[k],idx[j]]=[idx[j],idx[k]]; press(b,n,idx[k]); }
+       sol=solve(b,n); tries++; } while((!sol||sol.reduce((a,v)=>a+v,0)<Math.max(2,want-2))&&tries<40);
+  G.b=b; G.start=b.slice(); G.par=sol.reduce((a,v)=>a+v,0); G.moves=0; G.hinted=false; G.hint=-1; G.won=false; G.wonT=0; G.ripples=[]; }
+function newGame(mode){ const M=MODES[mode]||MODES.classic; G={mode,n:M.n,lv:M.lv,level:1,score:0,stars:0,perfect:0,t:0,over:false,fx:[]}; makeLevel(); }
+function geo(){ const S=Math.min(520,560); const cs=S/G.n; return {x:(W-S)/2,y:180,S,cs}; }
+function tap(i){ if(!G||G.over||G.won) return; press(G.b,G.n,i); G.moves++; G.hint=-1;
+  const g=geo(); G.ripples.push({x:g.x+(i%G.n+.5)*g.cs,y:g.y+(Math.floor(i/G.n)+.5)*g.cs,t:0});
+  AK.tone(G.b[i]?660:440,.06,'triangle',.05);
+  if(!G.b.some(v=>v)) win(); }
+function win(){ G.won=true; G.wonT=0; const st=G.hinted?1:G.moves<=G.par?3:G.moves<=G.par+3?2:1; G.lastStars=st; G.stars+=st; if(st===3) G.perfect++;
+  const pts=G.level*100*st; G.score+=pts; G.fx.push({txt:'+'+pts,t:0,x:W/2,y:150,col:'#fde047'}); AK.sfx('win'); }
+function next(){ if(G.level>=G.lv){ G.over=true; const sc=G.score;
+    setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'All lights out!',win:true,stats:[['Stars',G.stars+' / '+G.lv*3],['Perfect boards',G.perfect],['Grid',G.n+'×'+G.n]]}),300); return; }
+  G.level++; makeLevel(); }
+function reset(){ if(!G||G.won) return; G.b=G.start.slice(); G.moves=0; G.hint=-1; AK.sfx('click'); }
+function hint(){ if(!G||G.won) return; const s=solve(G.b,G.n); if(!s) return; const i=s.indexOf(1); if(i<0) return; G.hint=i; G.hinted=true; AK.sfx('click'); }
+function btns(){ return G.won?[{k:'next',x:W/2-130,y:730,w:260,h:64,l:G.level>=G.lv?'Finish':'Next board →'}]:[{k:'reset',x:70,y:730,w:230,h:64,l:'↺ Reset'},{k:'hint',x:340,y:730,w:230,h:64,l:'💡 Hint'}]; }
+function update(dt){ if(!G) return; G.t+=dt; G.wonT+=dt; for(const r of G.ripples) r.t+=dt; G.ripples=G.ripples.filter(r=>r.t<.5); for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1.2); }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#1e1b4b'); bg.addColorStop(1,'#020617'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  T('Board '+G.level+' / '+G.lv,40,40,26,'#e0e7ff','left',700); T(G.score.toLocaleString()+' pts',W-40,40,26,'#fde047','right',700);
+  T('Moves '+G.moves,40,90,24,'#c7d2fe','left',600); T('Par '+G.par,W-40,90,24,'#a5f3fc','right',600);
+  const lit=G.b.reduce((a,v)=>a+v,0); T(G.won?'★'.repeat(G.lastStars)+'☆'.repeat(3-G.lastStars):lit+' lights on',W/2,90,G.won?40:22,G.won?'#fde047':'#94a3b8','center',700);
+  const {x,y,S,cs}=geo(); rr(x-10,y-10,S+20,S+20,22); g.fillStyle='#0f172a'; g.fill();
+  for(let i=0;i<G.n*G.n;i++){ const cx=x+(i%G.n)*cs, cy=y+Math.floor(i/G.n)*cs, on=G.b[i]; const p=6;
+    if(on){ g.save(); g.shadowColor='#facc15'; g.shadowBlur=26+Math.sin(G.t*4+i)*6; rr(cx+p,cy+p,cs-2*p,cs-2*p,14); const gr=g.createRadialGradient(cx+cs/2,cy+cs/2,4,cx+cs/2,cy+cs/2,cs*.6); gr.addColorStop(0,'#fef9c3'); gr.addColorStop(1,'#f59e0b'); g.fillStyle=gr; g.fill(); g.restore(); }
+    else { rr(cx+p,cy+p,cs-2*p,cs-2*p,14); g.fillStyle=G.won?'#1e3a8a':'#1e293b'; g.fill(); }
+    if(i===G.hint){ g.lineWidth=5; g.strokeStyle='rgba(56,189,248,'+(.6+.4*Math.sin(G.t*8))+')'; rr(cx+p-2,cy+p-2,cs-2*p+4,cs-2*p+4,16); g.stroke(); } }
+  for(const r of G.ripples){ g.globalAlpha=1-r.t/.5; g.lineWidth=4; g.strokeStyle='#fde68a'; g.beginPath(); g.arc(r.x,r.y,cs*.3+r.t*cs*1.6,0,7); g.stroke(); g.globalAlpha=1; }
+  if(G.won){ g.globalAlpha=Math.min(1,G.wonT*3); T(G.hinted?'Cleared (hint used)':G.moves<=G.par?'Perfect!':'Cleared!',W/2,y+S/2,54,'#fff','center',700); g.globalAlpha=1; }
+  for(const b of btns()){ rr(b.x,b.y,b.w,b.h,18); g.fillStyle=b.k==='next'?'#facc15':'#334155'; g.fill(); T(b.l,b.x+b.w/2,b.y+b.h/2,26,b.k==='next'?'#1e1b4b':'#e2e8f0','center',700); }
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.2); T(f.txt,f.x,f.y-f.t*20,30,f.col,'center',700); g.globalAlpha=1; }
+}
+AK.init({ id:'glowgrid', daily:'classic', goals:[[3000,'Score 3,000',50],[8000,'Score 8,000',200],[14000,'Score 14,000',600]],
+  title:'Glow Grid', icon:'💡', W, H, accent:'#facc15', sub:'Tap a light to flip it and its neighbours. Switch them all off!',
+  modes:[{k:'classic',n:'Classic',d:'5×5 grid, 10 boards'},{k:'easy',n:'Easy',d:'4×4 grid, 8 boards'},{k:'big',n:'Big',d:'6×6 grid, 10 boards'}],
+  how:'Tapping a light flips it <b>and the lights above, below, left and right</b> of it. Turn <b>every</b> light off to clear the board. Par is the fewest moves possible: match it for <b>3 stars</b>, stay within 3 of par for 2 stars. Hints show a correct tap but limit that board to 1 star. Later boards score more.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; if(c==='KeyR') reset(); else if(c==='KeyH') hint(); else if((c==='Enter'||c==='Space')&&G.won) next(); },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return;
+    for(const b of btns()) if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h){ if(b.k==='next') next(); else if(b.k==='reset') reset(); else hint(); return; }
+    const {x,y,S,cs}=geo(); if(pt.x<x||pt.y<y||pt.x>=x+S||pt.y>=y+S) return; tap(Math.floor((pt.y-y)/cs)*G.n+Math.floor((pt.x-x)/cs)); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__GG={ get G(){ return G; }, solve, tap, next, hint, geo };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
