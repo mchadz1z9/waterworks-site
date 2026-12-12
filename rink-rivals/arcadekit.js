@@ -99,7 +99,8 @@
   AK.best=(k)=>+ls.get('ak_'+cfg.id+'_'+(k||'best'),'0')||0;
   AK.toast=(t,ms)=>{ const el=document.getElementById('akToast'); if(!el) return; el.textContent=t; el.style.opacity='1'; clearTimeout(toastT); toastT=setTimeout(()=>{ el.style.opacity='0'; },ms||1600); };
 
-  AK.menu=function(){ AK.running=false; AK.paused=false; inMenu=true; const best=AK.best();
+  { const st=document.createElement('style'); st.textContent='@media(max-width:760px){html.akPlay #rrMtB{display:none!important}}'; document.head.appendChild(st); }
+  AK.menu=function(){ AK.running=false; document.documentElement.classList.remove('akPlay'); AK.paused=false; inMenu=true; const best=AK.best();
     const modes=(cfg.modes&&cfg.modes.length?cfg.modes:[{k:'play',n:'Play'}]).concat(cfg.daily?[{k:'daily',n:'📅 Daily Challenge',d:'Same level for everyone today'+(AK.best(AK.dailyId())?' · your best: '+(cfg.fmt?cfg.fmt(AK.best(AK.dailyId())):AK.best(AK.dailyId())):'')}]:[]);
     const ov=overlay(`<h1>${esc(cfg.title)}</h1><p>${esc(cfg.sub||'')}</p>
       <div class="akBtns">${modes.map((m,i)=>`<button class="akBtn${i?' alt':''}" data-m="${esc(m.k)}">${esc(m.n)}${m.d?`<small>${esc(m.d)}</small>`:''}${m.best?`<small>Best: ${esc(m.best())}</small>`:''}</button>`).join('')}</div>
@@ -111,7 +112,7 @@
     ov.querySelector('[data-lb]').onclick=()=>{ if(window.RRL) RRL.show(); else AK.toast('Leaderboards are loading…'); };
     if(loopFns) safeDraw(); };
 
-  AK.start=function(mode){ closeOverlay(); inMenu=false; AK.mode=mode; AK.paused=false; AK.running=true; last=performance.now(); seeded=mode==='daily'&&cfg.daily?mul(hashS(cfg.id+':'+ymd())):null; try{ withSeed(()=>cfg.onStart&&cfg.onStart(mode==='daily'&&cfg.daily?cfg.daily:mode)); }catch(e){ console.error(e); } if(mode==='daily'&&AK.toast) setTimeout(()=>AK.toast('📅 Daily Challenge: everyone gets this same level today!',2200),2300); AK.canvas.focus(); };
+  AK.start=function(mode){ closeOverlay(); inMenu=false; AK.mode=mode; AK.paused=false; AK.running=true; document.documentElement.classList.add('akPlay'); last=performance.now(); seeded=mode==='daily'&&cfg.daily?mul(hashS(cfg.id+':'+ymd())):null; try{ withSeed(()=>cfg.onStart&&cfg.onStart(mode==='daily'&&cfg.daily?cfg.daily:mode)); }catch(e){ console.error(e); } if(mode==='daily'&&AK.toast) setTimeout(()=>AK.toast('📅 Daily Challenge: everyone gets this same level today!',2200),2300); AK.canvas.focus(); };
 
   AK.pause=function(p){ if(!AK.running||inMenu) return; AK.paused=p==null?!AK.paused:p; if(AK.paused){ const ov=overlay(`<h2>Paused</h2><div class="akBtns"><button class="akBtn" data-r>Resume</button><button class="akBtn alt" data-q>Quit to menu</button></div><p>P or Esc to resume · M to mute</p>`); ov.querySelector('[data-r]').onclick=()=>AK.pause(false); ov.querySelector('[data-q]').onclick=()=>{ try{ cfg.onQuit&&cfg.onQuit(); }catch(e){} AK.menu(); }; } else { closeOverlay(); last=performance.now(); } };
 
@@ -120,7 +121,7 @@
   const goalGot=i=>{ try{ return (JSON.parse(ls.get('ak_'+cfg.id+'_goals','[]'))||[]).includes(i); }catch(e){ return false; } };
   function checkGoals(sc){ if(!cfg.goals) return []; let got=[]; try{ got=JSON.parse(ls.get('ak_'+cfg.id+'_goals','[]'))||[]; }catch(e){} const now=[];
     cfg.goals.forEach((q,i)=>{ if(sc>=q[0]&&!got.includes(i)){ got.push(i); now.push(q); try{ window.RRCOIN&&RRCOIN.gift(q[2],`🎯 ${cfg.title} goal: ${q[1]||('score '+q[0])}`); }catch(e){} } }); ls.set('ak_'+cfg.id+'_goals',JSON.stringify(got)); return now; }
-  AK.over=function(o){ AK.running=false; inMenu=true; const k=AK.mode==='daily'&&cfg.daily?AK.dailyId():(o.board||'best'), prev=AK.best(k), isNew=o.score>prev&&o.score>0; if(isNew) ls.set('ak_'+cfg.id+'_'+k,String(o.score)); if(AK.mode==='daily'&&cfg.daily){ const dk='rr_dailydone_'+ymd(); let dd=[]; try{ dd=JSON.parse(ls.get(dk,'[]'))||[]; }catch(e){} if(!dd.includes(cfg.id)){ dd.push(cfg.id); ls.set(dk,JSON.stringify(dd)); } }
+  AK.over=function(o){ AK.running=false; document.documentElement.classList.remove('akPlay'); inMenu=true; const k=AK.mode==='daily'&&cfg.daily?AK.dailyId():(o.board||'best'), prev=AK.best(k), isNew=o.score>prev&&o.score>0; if(isNew) ls.set('ak_'+cfg.id+'_'+k,String(o.score)); if(AK.mode==='daily'&&cfg.daily){ const dk='rr_dailydone_'+ymd(); let dd=[]; try{ dd=JSON.parse(ls.get(dk,'[]'))||[]; }catch(e){} if(!dd.includes(cfg.id)){ dd.push(cfg.id); ls.set(dk,JSON.stringify(dd)); } }
     try{ if(window.RRL&&o.score>0) RRL.post(k,o.score,o.txt||String(o.score)); else if(o.score>0) dispatchEvent(new CustomEvent('rr-result',{detail:{id:k,score:o.score}})); }catch(e){}
     AK.sfx(o.win?'win':'lose'); const newG=checkGoals(o.score||0);
     const ov=overlay(`${isNew?'<div class="akNew">NEW BEST!</div>':''}<h2>${esc(o.title||(o.win?'You win!':'Game over'))}</h2>
