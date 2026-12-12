@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Burger Rush</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Burger Rush: an original cooking rush game. Customers line up with burger orders. Put patties on the grill,
+   grab them when they're cooked (not burnt!), and stack the ingredients in the exact order shown. Finish with the top bun
+   and the burger goes to the customer who ordered it. Quick service earns tips. 3 angry customers and the shift is over. */
+(function(){
+const W=540, H=860;
+const {rr,text,rand,clamp,lerp}=AK;
+const ING={bb:['Bottom bun','#d97706'],pt:['Patty','#78350f'],ch:['Cheese','#facc15'],le:['Lettuce','#22c55e'],to:['Tomato','#ef4444'],on:['Onion','#e9d5ff'],tb:['Top bun','#f59e0b']};
+const FACES=['🧒','👧','🧑','👦','👩','🧔','👵','👴','🧑‍🚀','🧑‍🍳','🦸','🧙'];
+const BTN=[['ch','🧀'],['le','🥬'],['to','🍅'],['on','🧅'],['tb','🍔'],['bin','🗑️']];
+let G=null;
+function order(){ const d=clamp(G.served/25,0,1), n=Math.floor(rand(1,2+d*3)), fill=['ch','le','to','on'], o=['bb','pt']; for(let i=0;i<n;i++) o.push(Math.random()<.25+d*.15?'pt':fill[Math.floor(Math.random()*4)]); o.push('tb'); return o; }
+function newGame(mode){ G={mode,cust:[null,null,null],grill:[null,null,null],stack:['bb'],score:0,served:0,angry:0,t:0,spawn:1,fx:[],over:false,time:mode==='shift'?150:0,combo:0}; }
+function addCust(){ const i=G.cust.findIndex(c=>!c); if(i<0) return; const o=order(); const pat=lerp(32,20,clamp(G.served/30,0,1))+o.length*3; G.cust[i]={o,face:FACES[Math.floor(Math.random()*FACES.length)],p:pat,max:pat,in:0}; }
+function float(x,y,txt,c){ G.fx.push({x,y,txt,c:c||'#fde047',t:1}); }
+function tapGrill(i){ const P=G.grill[i]; if(!P){ G.grill[i]={t:0}; AK.sfx('hit'); return; } if(P.t<3){ AK.toast('Not cooked yet!'); return; } if(P.t>7){ G.grill[i]=null; AK.toast('🔥 Burnt! Tossed it.'); AK.sfx('lose'); return; } G.grill[i]=null; addIng('pt'); }
+function addIng(k){ if(G.over) return; if(k==='bin'){ if(G.stack.length>1){ G.stack=['bb']; AK.sfx('swish'); G.combo=0; } return; } if(G.stack.length>=10){ AK.toast('Too tall!'); return; }
+  G.stack.push(k); AK.sfx('pop'); if(k==='tb') serve(); }
+function serve(){ const s=G.stack.join(','); const i=G.cust.findIndex(c=>c&&c.o.join(',')===s);
+  if(i<0){ G.stack=['bb']; AK.toast('❌ Nobody ordered that one!'); AK.sfx('lose'); G.combo=0; G.score=Math.max(0,G.score-20); return; }
+  const C=G.cust[i], tip=Math.round(C.p/C.max*30), pts=(20+C.o.length*10+tip)*(1+Math.min(G.combo,5)*.1); G.combo++; G.score+=Math.round(pts); G.served++; G.cust[i]=null; G.stack=['bb'];
+  float(90+i*180,180,`+${Math.round(pts)}${tip>15?' 😊 tip!':''}`); AK.sfx('coin'); if(G.mode==='shift') G.time=Math.min(150,G.time+2); }
+function update(dt){ G.t+=dt; for(const f of G.fx){ f.t-=dt; f.y-=40*dt; } G.fx=G.fx.filter(f=>f.t>0); if(G.over) return;
+  if(G.mode==='shift'){ G.time-=dt; if(G.time<=0){ G.time=0; end('Shift over!'); return; } }
+  G.spawn-=dt; const free=G.cust.filter(c=>!c).length; if(G.spawn<=0||free===3){ if(free) addCust(); G.spawn=lerp(7,3.5,clamp(G.served/30,0,1)); }
+  for(let i=0;i<3;i++){ const C=G.cust[i]; if(!C) continue; C.in=Math.min(1,C.in+dt*3); C.p-=dt; if(C.p<=0){ G.cust[i]=null; G.angry++; G.combo=0; AK.sfx('lose'); float(90+i*180,180,'😡 Walked out!','#f87171'); if(G.mode!=='shift'&&G.angry>=3){ end('3 angry customers!'); return; } } }
+  for(const P of G.grill) if(P){ const was=P.t; P.t+=dt; if(was<3&&P.t>=3) AK.sfx('click'); if(was<7&&P.t>=7) AK.sfx('hit'); } }
+function end(why){ G.over=true; const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:why,stats:[['Burgers served',G.served],['Walked out',G.angry]]}),500); }
+function layer(g,k,x,y,w,small){ const c=ING[k][1], h=small?8:16; g.fillStyle=c;
+  if(k==='bb'){ rr(x-w/2,y-h,w,h,small?3:6); g.fill(); } else if(k==='tb'){ g.beginPath(); g.ellipse(x,y-h*.2,w/2,h*1.5,0,Math.PI,0); g.fill(); g.fillStyle='#fef3c7'; for(let i=0;i<5;i++){ g.beginPath(); g.ellipse(x-w*.3+i*w*.15,y-h*1.1+(i%2)*3,2,1.2,0,0,7); g.fill(); } }
+  else if(k==='pt'){ rr(x-w/2+2,y-h,w-4,h,h/2); g.fill(); } else if(k==='ch'){ g.beginPath(); g.moveTo(x-w/2,y-h*.5); g.lineTo(x+w/2,y-h*.5); g.lineTo(x+w*.2,y+h*.2); g.lineTo(x,y-h*.5); g.closePath(); g.fill(); g.fillRect(x-w/2,y-h*.6,w,h*.35); }
+  else if(k==='le'){ g.beginPath(); for(let i=0;i<=10;i++) g.lineTo(x-w/2-4+i*(w+8)/10,y-h*.5+(i%2?4:-2)); g.lineTo(x+w/2,y-h*.1); g.lineTo(x-w/2,y-h*.1); g.fill(); }
+  else { rr(x-w/2+6,y-h*.7,w-12,h*.6,h*.3); g.fill(); } }
+function burger(g,o,x,y,w,small){ let yy=y; const step=small?6:13; for(const k of o){ layer(g,k,x,yy,w,small); yy-=k==='tb'?0:step; } }
+function draw(g){ g.fillStyle='#fef3c7'; g.fillRect(0,0,W,H); g.fillStyle='#fde68a'; for(let x=0;x<W;x+=60) for(let y=0;y<H;y+=60) if((x+y)/60%2) g.fillRect(x,y,60,60);
+  if(!G){ text('🍔',W/2,H/2,100,'#fff','center'); return; }
+  g.fillStyle='#b45309'; g.fillRect(0,270,W,22);
+  for(let i=0;i<3;i++){ const C=G.cust[i], cx=90+i*180; if(!C){ text('🪑',cx,220,40,'#fff','center',700,false); continue; } const yo=(1-C.in)*-60;
+    text(C.face,cx,200+yo,64,'#fff','center',700,false); rr(cx-80,30+yo,160,120,14); g.fillStyle='#fff'; g.fill(); g.strokeStyle='#e5e7eb'; g.stroke(); burger(g,C.o,cx,128+yo,70,true);
+    const pr=C.p/C.max; g.fillStyle='#e5e7eb'; g.fillRect(cx-60,250,120,8); g.fillStyle=pr>.5?'#22c55e':pr>.25?'#f59e0b':'#ef4444'; g.fillRect(cx-60,250,120*pr,8); }
+  /* grill */ rr(20,320,W-40,140,18); g.fillStyle='#334155'; g.fill(); text('GRILL · tap an empty spot to add a patty',W/2,340,14,'#cbd5e1','center',600,false);
+  for(let i=0;i<3;i++){ const gx=100+i*170, P=G.grill[i]; g.fillStyle='#1e293b'; g.beginPath(); g.arc(gx,400,48,0,7); g.fill(); g.strokeStyle='#475569'; for(let k=-2;k<=2;k++){ g.beginPath(); g.moveTo(gx-40,400+k*14); g.lineTo(gx+40,400+k*14); g.stroke(); }
+    if(P){ const c=P.t<3?lerp(0,1,P.t/3):1, burnt=P.t>7; g.fillStyle=burnt?'#1c1917':P.t>=3?'#78350f':`rgb(${Math.round(lerp(244,120,c))},${Math.round(lerp(114,53,c))},${Math.round(lerp(182,15,c))})`; g.beginPath(); g.ellipse(gx,400,38,30,0,0,7); g.fill();
+      if(P.t>=3&&!burnt) text('✅',gx+34,372,20,'#fff','center',700,false); if(P.t>5.5&&!burnt) text('⚠️',gx-34,372,20,'#fff','center',700,false); if(burnt) text('💨',gx,370-((G.t*30)%20),24,'#fff','center',700,false); }
+    else text('+',gx,402,40,'rgba(255,255,255,.3)','center'); }
+  /* stack */ rr(150,480,240,190,18); g.fillStyle='#fff'; g.fill(); g.fillStyle='#e5e7eb'; g.beginPath(); g.ellipse(270,650,100,14,0,0,7); g.fill(); burger(g,G.stack,270,645,150,false);
+  for(let i=0;i<BTN.length;i++){ const bx=30+i*83, by=700; rr(bx,by,74,74,16); g.fillStyle=BTN[i][0]==='bin'?'#fecaca':'#fff'; g.fill(); g.strokeStyle='#d6d3d1'; g.lineWidth=2; g.stroke(); text(BTN[i][1],bx+37,by+38,36,'#fff','center',700,false); }
+  rr(10,470,130,90,14); g.fillStyle='rgba(15,23,42,.8)'; g.fill(); text(`⭐ ${G.score}`,22,494,20,'#fff'); text(`🍔 ${G.served}`,22,520,18,'#fde68a'); text(G.mode==='shift'?`⏱ ${Math.ceil(G.time)}`:`😡 ${G.angry}/3`,22,544,18,'#fca5a5');
+  if(G.combo>1) text(`🔥 ×${G.combo}`,W-30,494,22,'#ea580c','right');
+  for(const f of G.fx) text(f.txt,f.x,f.y,22,f.c,'center');
+  if(G.served===0&&G.t<12) text('Patty on the grill → stack it → finish with 🍔',W/2,845,16,'#92400e','center',600,false); }
+AK.init({ id:'burger', daily:'endless', goals:[[500,'Score 500',50],[1500,'Score 1,500',150],[4000,'Score 4,000',400],[9000,'Score 9,000',1000]],
+  title:'Burger Rush', icon:'🍔', W, H, accent:'#f59e0b', sub:'Cook, stack and serve before they get grumpy!',
+  modes:[{k:'endless',n:'Rush',d:'Until 3 customers walk out'},{k:'shift',n:'Shift',d:'150 seconds · serving adds time'}],
+  how:'Each customer shows the burger they want, <b>bottom to top</b>. Tap the <b>grill</b> to cook a patty and tap it again when it shows ✅ (wait too long and it burns!). Tap 🧀 🥬 🍅 🧅 to stack, and finish with 🍔 the top bun to serve. Fast service earns tips. 🗑️ throws your burger away. Every burger starts with a bottom bun for you.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(k,down)=>{ if(!down||!G) return; const m={Digit1:()=>tapGrill(0),Digit2:()=>tapGrill(1),Digit3:()=>tapGrill(2),KeyC:()=>addIng('ch'),KeyL:()=>addIng('le'),KeyT:()=>addIng('to'),KeyO:()=>addIng('on'),Space:()=>addIng('tb'),Backspace:()=>addIng('bin')}; m[k]&&m[k](); },
+  onPointer:(type,pt)=>{ if(type!=='down'||!G||G.over) return; for(let i=0;i<3;i++) if(Math.hypot(pt.x-(100+i*170),pt.y-400)<52) return tapGrill(i);
+    for(let i=0;i<BTN.length;i++){ const bx=30+i*83, by=700; if(pt.x>bx&&pt.x<bx+74&&pt.y>by&&pt.y<by+74) return addIng(BTN[i][0]); } } });
+AK.loop(dt=>{ if(G) update(dt); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__BG={ get G(){ return G; }, tapGrill, addIng };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
