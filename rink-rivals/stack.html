@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Sky Stack</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Sky Stack: an original timing game. A block slides back and forth above your tower; tap to drop it.
+   Whatever hangs over the edge gets chopped off, so the tower gets thinner unless you line it up.
+   Perfect drops (almost exactly lined up) build a streak, and every 5 perfects in a row the block grows back. */
+(function(){
+const W=540, H=860, BH=34;
+const {rr,text,rand,clamp,lerp}=AK;
+let G=null;
+const hue=i=>`hsl(${(200+i*9)%360} 75% 58%)`, hueD=i=>`hsl(${(200+i*9)%360} 70% 38%)`;
+function newGame(mode){ G={mode,blocks:[{x:W/2-110,w:220,y:H-120,c:0}],cur:null,cam:0,camT:0,score:0,perfect:0,bestP:0,falls:[],fx:[],t:0,over:false,shake:0}; spawn(); }
+function spawn(){ const top=G.blocks[G.blocks.length-1], n=G.blocks.length, sp=(G.mode==='speed'?300:200)+Math.min(260,n*6);
+  const fromL=n%2===0; G.cur={x:fromL?-top.w:W,w:top.w,y:top.y-BH,c:n,vx:fromL?sp:-sp}; G.camT=Math.max(0,(H-120)-top.y-H*.45); }
+function drop(){ if(!G||G.over||!G.cur) return; const c=G.cur, top=G.blocks[G.blocks.length-1]; const l=Math.max(c.x,top.x), r=Math.min(c.x+c.w,top.x+top.w);
+  if(r-l<=0){ G.falls.push({x:c.x,y:c.y,w:c.w,c:c.c,vy:0,vr:rand(-2,2),r:0}); G.cur=null; G.over=true; AK.sfx('lose'); G.shake=.4;
+    const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc+' floors',title:'The tower stopped!',stats:[['Floors',sc],['Best perfect streak',G.bestP]]}),900); return; }
+  const off=Math.abs(c.x-top.x);
+  if(off<6){ c.x=top.x; G.perfect++; G.bestP=Math.max(G.bestP,G.perfect); AK.sfx('coin',G.perfect);
+    let grow=0; if(G.perfect%5===0){ grow=Math.min(22,W*.6-top.w); }
+    G.blocks.push({x:top.x-grow/2,w:top.w+grow,y:c.y,c:c.c}); G.fx.push({x:W/2,y:c.y-30,t:1,txt:G.perfect>1?`PERFECT ×${G.perfect}`:'PERFECT!',col:'#fde047'});
+    for(let i=0;i<14;i++) G.fx.push({x:top.x+Math.random()*top.w,y:c.y+BH/2,vx:rand(-60,60),vy:rand(-160,-40),t:.7,col:'#fff'}); if(grow) AK.toast('🧱 Block grew back!'); }
+  else { G.perfect=0; AK.sfx('hit'); const keep={x:l,w:r-l,y:c.y,c:c.c}; G.blocks.push(keep);
+    const cut=c.x<l?{x:c.x,w:l-c.x}:{x:r,w:c.x+c.w-r}; G.falls.push({x:cut.x,y:c.y,w:cut.w,c:c.c,vy:0,vr:(c.x<l?-1:1)*rand(1,3),r:0}); }
+  G.score=G.blocks.length-1; spawn(); }
+function update(dt){ G.t+=dt; const c=G.cur; if(c){ c.x+=c.vx*dt; if(c.x<-c.w*.5&&c.vx<0||c.x>W-c.w*.5&&c.vx>0) c.vx*=-1; }
+  G.cam=lerp(G.cam,G.camT,Math.min(1,dt*4)); G.shake=Math.max(0,G.shake-dt);
+  for(const f of G.falls){ f.vy+=1400*dt; f.y+=f.vy*dt; f.r+=f.vr*dt; } G.falls=G.falls.filter(f=>f.y-G.cam<H+200&&f.y<G.blocks[0].y+H*2);
+  for(const f of G.fx){ f.t-=dt; if(f.vx!=null){ f.x+=f.vx*dt; f.y+=f.vy*dt; f.vy+=400*dt; } else f.y-=30*dt; } G.fx=G.fx.filter(f=>f.t>0); }
+function block(g,b,y){ g.fillStyle=hue(b.c); g.fillRect(b.x,y,b.w,BH); g.fillStyle=hueD(b.c); g.fillRect(b.x,y+BH-7,b.w,7); g.fillStyle='rgba(255,255,255,.25)'; g.fillRect(b.x,y,b.w,4);
+  if(b.w>30){ g.fillStyle='rgba(255,255,255,.35)'; for(let wx=b.x+10;wx<b.x+b.w-14;wx+=22) g.fillRect(wx,y+10,10,10); } }
+function draw(g){ const lv=G?G.blocks.length:0, k=clamp(lv/60,0,1); const sky=g.createLinearGradient(0,0,0,H);
+  sky.addColorStop(0,`hsl(${lerp(205,250,k)} ${lerp(80,60,k)}% ${lerp(70,12,k)}%)`); sky.addColorStop(1,`hsl(${lerp(200,280,k)} 70% ${lerp(88,25,k)}%)`); g.fillStyle=sky; g.fillRect(0,0,W,H);
+  if(k>.5){ for(let i=0;i<60;i++){ g.fillStyle=`rgba(255,255,255,${(k-.5)*1.6*((i*37)%10)/10})`; g.fillRect((i*97)%W,(i*53)%H,2,2); } }
+  if(!G){ text('🏗️',W/2,H/2,100,'#fff','center'); return; }
+  g.save(); const sh=G.shake>0?rand(-6,6)*G.shake*2:0; g.translate(sh,G.cam);
+  /* clouds drifting past as you climb */ for(let i=0;i<8;i++){ const cy=H-300-i*420, cx=((i*173+G.t*(10+i*3))%(W+200))-100; g.fillStyle='rgba(255,255,255,.6)'; g.beginPath(); g.ellipse(cx,cy,60,20,0,0,7); g.ellipse(cx+40,cy-10,40,18,0,0,7); g.fill(); }
+  g.fillStyle='#16a34a'; g.fillRect(0,G.blocks[0].y+BH,W,400); g.fillStyle='#64748b'; g.fillRect(G.blocks[0].x-30,G.blocks[0].y+BH,G.blocks[0].w+60,16);
+  for(const b of G.blocks) if(b.y+G.cam>-BH&&b.y+G.cam<H+BH) block(g,b,b.y);
+  for(const f of G.falls){ g.save(); g.translate(f.x+f.w/2,f.y+BH/2); g.rotate(f.r); block(g,{x:-f.w/2,w:f.w,c:f.c},-BH/2); g.restore(); }
+  if(G.cur){ const top=G.blocks[G.blocks.length-1]; g.fillStyle='rgba(255,255,255,.12)'; g.fillRect(top.x,G.cur.y,top.w,BH); block(g,G.cur,G.cur.y); }
+  for(const f of G.fx){ if(f.txt) text(f.txt,f.x,f.y,30,f.col,'center'); else { g.fillStyle=f.col; g.globalAlpha=f.t; g.fillRect(f.x,f.y,4,4); g.globalAlpha=1; } }
+  g.restore();
+  text(String(G.score),W/2,70,64,'#fff','center',700); if(G.perfect>1) text(`🔥 ${G.perfect} perfect in a row`,W/2,118,20,'#fde047','center');
+  if(G.score===0&&G.cur) text('Tap or press Space to drop',W/2,H-50,22,'#fff','center'); }
+AK.init({ id:'stack', title:'Sky Stack', icon:'🏗️', W, H, accent:'#38bdf8', sub:'Drop the blocks and build the tallest tower!',
+  modes:[{k:'classic',n:'Classic',d:'Build as high as you can'},{k:'speed',n:'Speed',d:'Blocks slide faster'}],
+  how:'A block slides across the top of your tower. <b>Tap, click or press Space</b> to drop it. Anything hanging over the edge gets chopped off, so line it up! A <b>perfect drop</b> keeps the whole block, and 5 perfects in a row make it grow back. The sky turns to space as you climb.',
+  boards:[{id:'best',name:'Tallest tower',mode:'max'}], noRepeat:true,
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(k,down)=>{ if(down&&(k==='Space'||k==='ArrowDown'||k==='Enter')) drop(); },
+  onPointer:type=>{ if(type==='down') drop(); } });
+AK.loop(dt=>{ if(G) update(dt); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__ST={ get G(){ return G; }, drop };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
