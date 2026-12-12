@@ -1,7 +1,7 @@
 /* Arcade Rivals polish: site-wide extras that make the site feel nicer.
    Command palette (Ctrl/Cmd+K), scroll progress bar, page-load bar + fade,
    cursor sparkles, click bursts, card tilt + shine, away-tab title, Konami egg,
-   December snow, holiday countdown, shortcut help (?), idle screensaver, nicer
+   December snow, shortcut help (?), idle screensaver, nicer
    scrollbars/selection. Everything can be switched off in the ✨ menu, and all
    motion respects "reduce motion". */
 (function(){ if(window.RRPOLISH) return;
@@ -92,10 +92,10 @@
 
   /* ---------- holiday countdown (home) ---------- */
   function holiday(){ const now=new Date(), y=now.getFullYear(), day=864e5, today=new Date(y,now.getMonth(),now.getDate());
-    const H=[['🎆','New Year',0,1],['💝',"Valentine's Day",1,14],['🍀',"St. Patrick's Day",2,17],['😎','Summer break',5,15],['🎃','Halloween',9,31],['🎄','Christmas',11,25]];
+    const H=[['🎆','New Year',0,1],['💝',"Valentine's Day",1,14],['🍀',"St. Patrick's Day",2,17],['😎','Summer break',5,15],['🎃','Halloween',9,31]];
     let best=null; for(const [i,n,m,d] of H) for(const yy of [y,y+1]){ const t=new Date(yy,m,d), k=Math.round((t-today)/day); if(k>=0&&(!best||k<best.k)) best={i,n,k}; }
     if(!best) return ''; return best.k===0?`${best.i} Happy ${best.n}!`:`${best.i} ${best.k} day${best.k===1?'':'s'} until ${best.n}`; }
-  if(HOME){ const h=document.getElementById('hello')||document.querySelector('header h1, h1'); const t=holiday(); if(h&&t){ const s=document.createElement('div'); s.style.textAlign='center'; s.innerHTML=`<span id="rrHoli">${esc(t)}</span>`; h.insertAdjacentElement('afterend',s); } }
+  /* holiday countdown chip removed */
 
   /* ---------- Konami code ---------- */
   const KON=['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','b','a']; let kp=0;
@@ -272,7 +272,6 @@
   let typed=''; addEventListener('keydown',e=>{ if(e.key.length!==1||e.ctrlKey||e.metaKey) return; const t=document.activeElement; if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable)) return; typed=(typed+e.key.toLowerCase()).slice(-12); if(typed.endsWith('arcade')&&isContent()){ typed=''; confetti(90); const k='rrSecretWord'; if(!LSg(k,0)){ LSs(k,1); try{ window.RRCOIN&&RRCOIN.add(75,'Secret word'); }catch(x){} toast('🤫 You typed the secret word! <b>+75 coins</b>',4500); } else toast('🤫 Shhh… you already know the secret word.'); } });
 
   /* ---------- holiday party: confetti on the day itself ---------- */
-  if(HOME&&/^\S+ Happy /.test(holiday())) setTimeout(()=>confetti(110),1800);
 
   /* ---------- looks: retro TV, bigger text, colour shift (content pages only) ---------- */
   function looks(){ const H=document.documentElement, c=isContent(); let st=document.getElementById('rrLooks'); if(!st){ st=document.createElement('style'); st.id='rrLooks'; document.head.appendChild(st); }
