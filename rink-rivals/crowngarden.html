@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Crown Garden</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Crown Garden: place exactly one crown in every row, every column and every colored flower bed. Crowns can't touch, not even at the corners. Each puzzle has one answer. */
+(function(){
+const W=640, H=860, BX=40, BY=150, BW=560;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const BED=['#fca5a5','#fdba74','#fde047','#bef264','#86efac','#67e8f9','#a5b4fc','#f0abfc','#d6d3d1','#fda4af'];
+const SIZES={easy:6,classic:7,hard:9};
+const PUZ={easy:3,classic:3,hard:2};
+let G=null;
+const rnd=n=>Math.floor(Math.random()*n);
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=rnd(i+1); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function perm(n){ const p=new Array(n); const used=new Array(n).fill(false); function rec(r){ if(r===n) return true; for(const c of shuffle([...Array(n).keys()])){ if(used[c]||(r&&Math.abs(c-p[r-1])<=1)) continue; used[c]=true; p[r]=c; if(rec(r+1)) return true; used[c]=false; } return false; } return rec(0)?p:null; }
+function regions(n,p){ const reg=new Int8Array(n*n).fill(-1); const fr=[]; for(let r=0;r<n;r++){ reg[r*n+p[r]]=r; fr.push([r*n+p[r]]); }
+  let left=n*n-n; while(left>0){ const k=rnd(n); const f=fr[k]; if(!f.length) continue; const c=f[rnd(f.length)]; const x=c%n,y=c/n|0; const nb=shuffle([[1,0],[-1,0],[0,1],[0,-1]]).map(([dx,dy])=>[x+dx,y+dy]).filter(([a,b])=>a>=0&&b>=0&&a<n&&b<n&&reg[b*n+a]<0);
+    if(!nb.length){ f.splice(f.indexOf(c),1); continue; } const [a,b]=nb[0]; reg[b*n+a]=k; f.push(b*n+a); left--; }
+  return reg; }
+function solve(n,reg,cap){ const col=new Array(n).fill(false), rg=new Array(n).fill(false), p=new Array(n); let count=0, nodes=0; const sol=[];
+  function rec(r){ if(++nodes>cap) return; if(r===n){ count++; if(count===1) sol.push(...p); return; } for(let c=0;c<n;c++){ const g=reg[r*n+c]; if(col[c]||rg[g]||(r&&Math.abs(c-p[r-1])<=1)) continue; col[c]=rg[g]=true; p[r]=c; rec(r+1); col[c]=rg[g]=false; if(count>1) return; } }
+  rec(0); return {count,sol,capped:nodes>cap}; }
+function generate(n){ for(let t=0;t<4000;t++){ const p=perm(n); if(!p) continue; const reg=regions(n,p); const r=solve(n,reg,200000); if(r.count===1&&!r.capped) return {n,reg,sol:p}; } return null; }
+function newGame(mode){ G={mode,n:SIZES[mode],puz:0,total:PUZ[mode],score:0,over:false,t:0,fx:[],hints:0}; nextPuzzle(); }
+function nextPuzzle(){ G.puz++; let P=null; while(!P) P=generate(G.n); G.reg=P.reg; G.sol=P.sol; G.st=new Uint8Array(G.n*G.n); G.pt=0; G.done=false; G.doneT=0; G.ph=0; }
+// st: 0 empty, 1 dot (no crown), 2 crown
+function conflicts(){ const n=G.n, bad=new Set(); const cr=[]; for(let i=0;i<n*n;i++) if(G.st[i]===2) cr.push(i);
+  for(let a=0;a<cr.length;a++) for(let b=a+1;b<cr.length;b++){ const i=cr[a], j=cr[b]; const xi=i%n, yi=i/n|0, xj=j%n, yj=j/n|0;
+    if(xi===xj||yi===yj||G.reg[i]===G.reg[j]||(Math.abs(xi-xj)<=1&&Math.abs(yi-yj)<=1)){ bad.add(i); bad.add(j); } }
+  return bad; }
+function tap(i,dbl){ if(G.done) return; G.st[i]=dbl?(G.st[i]===2?0:2):(G.st[i]+1)%3; AK.tone(G.st[i]===2?620:G.st[i]===1?380:260,.05,'triangle',.05); if(G.st[i]===2) autoDots(i); check(); }
+function autoDots(i){ if(!G.auto) return; const n=G.n, x=i%n, y=i/n|0; for(let j=0;j<n*n;j++){ if(j===i||G.st[j]) continue; const a=j%n, b=j/n|0; if(a===x||b===y||G.reg[j]===G.reg[i]||(Math.abs(a-x)<=1&&Math.abs(b-y)<=1)) G.st[j]=1; } }
+function check(){ const n=G.n; for(let r=0;r<n;r++) for(let c=0;c<n;c++){ if((G.st[r*n+c]===2)!==(G.sol[r]===c)) return; }
+  G.done=true; G.doneT=0; const base={easy:350,classic:600,hard:1100}[G.mode], tp={easy:3,classic:4,hard:5}[G.mode]; const pts=Math.max(Math.round(base*.3),Math.round(base-G.pt*tp-G.ph*120)); G.score+=pts; G.lastPts=pts; AK.sfx('win'); }
+function hint(){ if(G.done) return; const n=G.n; for(let i=0;i<n*n;i++){ if(G.st[i]===2&&G.sol[i/n|0]!==i%n){ G.st[i]=0; G.fx.push({i,t:0}); G.ph++; G.hints++; AK.sfx('click'); return; } }
+  const rows=shuffle([...Array(n).keys()]).filter(r=>G.st[r*n+G.sol[r]]!==2); if(!rows.length) return; const r=rows[0]; G.st[r*n+G.sol[r]]=2; G.fx.push({i:r*n+G.sol[r],t:0}); G.ph++; G.hints++; AK.sfx('coin'); check(); }
+const HB={x:40,y:BY+BW+40,w:260,h:56}, AB={x:W-300,y:BY+BW+40,w:260,h:56};
+function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1); if(G.over) return; if(G.done) G.doneT+=dt; else G.pt+=dt; }
+function crown(g,x,y,s,col){ g.fillStyle=col; g.beginPath(); g.moveTo(x-s*.32,y+s*.2); g.lineTo(x-s*.36,y-s*.18); g.lineTo(x-s*.16,y); g.lineTo(x,y-s*.26); g.lineTo(x+s*.16,y); g.lineTo(x+s*.36,y-s*.18); g.lineTo(x+s*.32,y+s*.2); g.closePath(); g.fill(); g.strokeStyle='rgba(0,0,0,.35)'; g.lineWidth=2; g.stroke(); g.fillStyle='#fff'; g.beginPath(); g.arc(x,y+s*.08,s*.05,0,7); g.fill(); }
+function draw(g){ g.fillStyle='#1f2937'; g.fillRect(0,0,W,H); if(!G) return; const n=G.n, S=BW/n; const bad=conflicts();
+  const m=Math.floor(G.pt/60), s=Math.floor(G.pt%60); T('Garden '+G.puz+'/'+G.total,24,56,24,'#f9fafb','left',700); T(G.score.toLocaleString(),W-24,56,26,'#fde047','right',700);
+  T('⏱ '+m+':'+String(s).padStart(2,'0')+'  ·  '+n+'×'+n,W/2,100,18,'#d1d5db','center',600);
+  for(let i=0;i<n*n;i++){ const x=BX+(i%n)*S, y=BY+(i/n|0)*S; g.fillStyle=BED[G.reg[i]]; g.fillRect(x,y,S,S); }
+  // thick borders between beds
+  g.strokeStyle='#111827'; g.lineWidth=4; for(let i=0;i<n*n;i++){ const c=i%n, r=i/n|0, x=BX+c*S, y=BY+r*S; if(c<n-1&&G.reg[i]!==G.reg[i+1]){ g.beginPath(); g.moveTo(x+S,y); g.lineTo(x+S,y+S); g.stroke(); } if(r<n-1&&G.reg[i]!==G.reg[i+n]){ g.beginPath(); g.moveTo(x,y+S); g.lineTo(x+S,y+S); g.stroke(); } }
+  g.strokeStyle='rgba(17,24,39,.25)'; g.lineWidth=1; for(let k=1;k<n;k++){ g.beginPath(); g.moveTo(BX+k*S,BY); g.lineTo(BX+k*S,BY+BW); g.stroke(); g.beginPath(); g.moveTo(BX,BY+k*S); g.lineTo(BX+BW,BY+k*S); g.stroke(); }
+  g.strokeStyle='#111827'; g.lineWidth=5; g.strokeRect(BX,BY,BW,BW);
+  for(let i=0;i<n*n;i++){ const x=BX+(i%n)*S+S/2, y=BY+(i/n|0)*S+S/2; if(G.st[i]===1){ g.fillStyle='rgba(17,24,39,.45)'; g.beginPath(); g.arc(x,y,S*.08,0,7); g.fill(); } else if(G.st[i]===2) crown(g,x,y+S*.04,S,bad.has(i)?'#ef4444':G.done?'#facc15':'#eab308');
+    const f=G.fx.find(q=>q.i===i); if(f){ g.strokeStyle=`rgba(255,255,255,${1-f.t})`; g.lineWidth=4; g.strokeRect(x-S/2+3,y-S/2+3,S-6,S-6); } }
+  rr(HB.x,HB.y,HB.w,HB.h,16); g.fillStyle='#ca8a04'; g.fill(); T('💡 Hint (−120)',HB.x+HB.w/2,HB.y+37,21,'#1c1917','center',700);
+  rr(AB.x,AB.y,AB.w,AB.h,16); g.fillStyle=G.auto?'#16a34a':'#374151'; g.fill(); T('Auto-dots: '+(G.auto?'ON':'OFF'),AB.x+AB.w/2,AB.y+37,20,'#fff','center',700);
+  T('Tap: dot → crown → clear · double-tap for a crown',W/2,BY+BW+130,16,'#d1d5db','center',600);
+  T('One 👑 per row, column and color · crowns never touch',W/2,H-32,17,'#f9fafb','center',700);
+  if(G.done){ g.fillStyle='rgba(17,24,39,.82)'; g.fillRect(0,BY+BW/2-70,W,140); T('Garden complete! 👑',W/2,BY+BW/2-14,36,'#fde047','center',700); T('+'+G.lastPts+(G.doneT>.6?(G.puz<G.total?' · tap for the next garden':' · tap to finish'):''),W/2,BY+BW/2+30,20,'#e5e7eb','center',600); } }
+let lastTap={i:-1,t:0};
+function advance(){ if(G.puz<G.total) nextPuzzle(); else { G.over=true; AK.over({score:G.score,txt:G.total+' gardens',title:'Royal gardener!',win:true,stats:[['Gardens',G.total],['Time',Math.round(G.t)+' s'],['Hints',G.hints]]}); } }
+AK.init({ id:'crowngarden', title:'Crown Garden', icon:'👑', W, H, accent:'#eab308', sub:'One crown per row, column and color',
+  modes:[{k:'classic',n:'Classic',d:'3 gardens, 7×7'},{k:'easy',n:'Easy',d:'3 gardens, 6×6'},{k:'hard',n:'Royal',d:'2 gardens, 9×9'}],
+  goals:[[900,'Score 900',50],[1400,'Score 1,400',200],[1900,'Score 1,900',600]],
+  how:'Place exactly <b>one crown</b> in every <b>row</b>, every <b>column</b> and every <b>colored flower bed</b>. Two crowns can never <b>touch</b>, not even diagonally. Tap a square once to mark it with a <b>dot</b> (no crown here), again for a <b>crown</b>, and again to clear it. <b>Double-tap</b> to drop a crown straight away. Turn on <b>Auto-dots</b> to mark the squares a new crown rules out. Every garden has exactly one answer.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!G||!down||G.over) return; if(G.done&&G.doneT>.6&&(c==='Enter'||c==='Space')) advance(); if(c==='KeyH') hint(); },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return; if(G.done){ if(G.doneT>.6) advance(); return; } const S=BW/G.n;
+    if(pt.x>=BX&&pt.x<BX+BW&&pt.y>=BY&&pt.y<BY+BW){ const i=Math.floor((pt.y-BY)/S)*G.n+Math.floor((pt.x-BX)/S); const dbl=lastTap.i===i&&G.t-lastTap.t<.32; if(dbl){ G.st[i]=lastTap.prev; } lastTap={i,t:G.t,prev:G.st[i]}; tap(i,dbl); return; }
+    if(pt.x>=HB.x&&pt.x<=HB.x+HB.w&&pt.y>=HB.y&&pt.y<=HB.y+HB.h) return hint();
+    if(pt.x>=AB.x&&pt.x<=AB.x+AB.w&&pt.y>=AB.y&&pt.y<=AB.y+AB.h){ G.auto=!G.auto; AK.sfx('click'); } } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__CG={ get G(){ return G; }, generate, solve, tap, hint, advance };
+})();
+</script>
+</body>
+</html>
