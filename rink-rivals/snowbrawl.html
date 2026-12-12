@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Snowball Brawl</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Snowball Brawl: a top-down snowball fight. Hide behind snow forts, throw, and be the last kid standing.
+   Each round you win, the other kids get sharper. Three hits and you're out of the round. */
+(function(){
+const W=900, H=640, R=16, TOPB=50;
+const {rr,text,clamp,rand,lerp}=AK;
+const KIDS=[['You','#3b82f6','🧢'],['Pip','#ef4444','🎀'],['Moss','#22c55e','🧶'],['Juno','#f59e0b','⭐']];
+let G=null, mouse={x:W/2,y:H/2}, stick=null;
+function newGame(mode){ G={mode,round:0,score:0,hits:0,over:false,t:0,fx:[],wins:0,flakes:Array.from({length:80},()=>[Math.random()*W,Math.random()*H,rand(.4,1)])}; nextRound(); }
+function nextRound(){ G.round++; const walls=[]; for(let k=0;k<200&&walls.length<7;k++){ const w=rand(40,120), h=rand(26,70), x=rand(120,W-120-w), y=rand(TOPB+70,H-70-h); if(walls.some(o=>x<o[0]+o[2]+50&&x+w+50>o[0]&&y<o[1]+o[3]+50&&y+h+50>o[1])) continue; walls.push([x,y,w,h]); }
+  G.walls=walls; const spots=[[80,TOPB+60],[W-80,H-60],[W-80,TOPB+60],[80,H-60]]; const n=G.mode==='duel'?2:4;
+  G.kids=[]; for(let i=0;i<n;i++){ const sp=G.mode==='duel'&&i===1?spots[1]:spots[i]; G.kids.push({i,x:sp[0],y:sp[1],vx:0,vy:0,hp:3,ammo:3,reload:0,cool:0,stun:0,alive:true,charge:0,ai:{tx:sp[0],ty:sp[1],think:0,react:rand(.3,.6)},col:KIDS[i][1],name:KIDS[i][0],hat:KIDS[i][2],face:0}); }
+  G.balls=[]; G.state='go'; G.msg={t:1.6,txt:`Round ${G.round}${G.round>1?' · they\'re getting sharper!':''}`}; AK.sfx('power'); }
+const me=()=>G.kids[0];
+function skill(){ return Math.min(1,.35+G.round*.1+(G.mode==='duel'?.15:0)); }
+function wallHit(x,y,r){ for(const w of G.walls){ const cx=clamp(x,w[0],w[0]+w[2]), cy=clamp(y,w[1],w[1]+w[3]); if((x-cx)**2+(y-cy)**2<r*r) return w; } return null; }
+function push(k){ for(const w of G.walls){ const cx=clamp(k.x,w[0],w[0]+w[2]), cy=clamp(k.y,w[1],w[1]+w[3]); let dx=k.x-cx, dy=k.y-cy, d=Math.hypot(dx,dy); if(d<R){ if(d<.01){ dx=0; dy=-1; d=1; } k.x=cx+dx/d*R; k.y=cy+dy/d*R; } }
+  k.x=clamp(k.x,R+6,W-R-6); k.y=clamp(k.y,TOPB+R+6,H-R-6); }
+function los(a,b){ const n=Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/12); for(let i=1;i<n;i++){ if(wallHit(a.x+(b.x-a.x)*i/n,a.y+(b.y-a.y)*i/n,4)) return false; } return true; }
+function throwBall(k,tx,ty,power){ if(k.ammo<=0||k.cool>0||!k.alive) return; const a=Math.atan2(ty-k.y,tx-k.x), sp=420+power*320; k.ammo--; k.cool=.35; k.reload=0; k.face=a;
+  G.balls.push({x:k.x+Math.cos(a)*(R+6),y:k.y+Math.sin(a)*(R+6),vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:.55+power*.5,by:k.i}); if(k.i===0) AK.sfx('swish'); }
+function hit(k,b){ if(k.inv>0) return; k.hp--; k.inv=.7; k.stun=.45; k.vx+=b.vx*.5; k.vy+=b.vy*.5; G.fx.push({x:k.x,y:k.y,t:.6,c:'#fff',puff:1}); AK.sfx('hit');
+  if(b.by===0){ G.hits++; G.score+=50; } if(k.hp<=0){ k.alive=false; G.fx.push({x:k.x,y:k.y-20,t:1.2,txt:k.i===0?'You\'re out!':`${k.name} is out!`}); if(b.by===0) G.score+=150; } }
+function botThink(k,dt){ const sk=skill(), foes=G.kids.filter(o=>o!==k&&o.alive); if(!foes.length) return; if(!k.ai.tgt||!k.ai.tgt.alive||Math.random()<dt*.3){ foes.sort((a,b)=>Math.hypot(a.x-k.x,a.y-k.y)-Math.hypot(b.x-k.x,b.y-k.y)); k.ai.tgt=foes[Math.random()<.6?0:Math.floor(Math.random()*foes.length)]; } const tgt=k.ai.tgt;
+  k.ai.think-=dt; if(k.ai.think<=0){ k.ai.think=rand(.6,1.4); const d=Math.hypot(tgt.x-k.x,tgt.y-k.y), want=k.ammo>0?rand(170,280):380;
+    const a=Math.atan2(k.y-tgt.y,k.x-tgt.x)+rand(-1,1); let tx=tgt.x+Math.cos(a)*want, ty=tgt.y+Math.sin(a)*want;
+    if(k.ammo===0||k.hp===1&&Math.random()<.5){ // duck behind the nearest fort
+      const w=G.walls.slice().sort((p,q)=>Math.hypot(p[0]+p[2]/2-k.x,p[1]+p[3]/2-k.y)-Math.hypot(q[0]+q[2]/2-k.x,q[1]+q[3]/2-k.y))[0]; if(w){ const cx=w[0]+w[2]/2, cy=w[1]+w[3]/2, aa=Math.atan2(cy-tgt.y,cx-tgt.x); tx=cx+Math.cos(aa)*(Math.max(w[2],w[3])/2+R+8); ty=cy+Math.sin(aa)*(Math.max(w[2],w[3])/2+R+8); } }
+    k.ai.tx=clamp(tx,40,W-40); k.ai.ty=clamp(ty,TOPB+40,H-40); }
+  const dx=k.ai.tx-k.x, dy=k.ai.ty-k.y, d=Math.hypot(dx,dy), sp=140+sk*60; if(d>10){ k.vx=lerp(k.vx,dx/d*sp,.15); k.vy=lerp(k.vy,dy/d*sp,.15); } else { k.vx*=.8; k.vy*=.8; }
+  // dodge incoming snowballs
+  for(const b of G.balls){ if(b.by===k.i) continue; const rx=k.x-b.x, ry=k.y-b.y, along=(rx*b.vx+ry*b.vy)/Math.hypot(b.vx,b.vy); if(along>0&&along<140){ const px=-b.vy, py=b.vx, side=Math.sign(rx*px+ry*py)||1, l=Math.hypot(px,py); if(Math.random()<sk*.08){ k.vx+=px/l*side*220; k.vy+=py/l*side*220; } } }
+  k.ai.react-=dt; if(k.ai.react<=0&&k.ammo>0&&k.cool<=0&&los(k,tgt)){ const dist=Math.hypot(tgt.x-k.x,tgt.y-k.y); if(dist<480){ const t=dist/600, err=(1-sk)*150+12;
+      throwBall(k,tgt.x+tgt.vx*t*sk+rand(-err,err),tgt.y+tgt.vy*t*sk+rand(-err,err),clamp(dist/480,.3,1)); k.ai.react=rand(.9,1.7)-sk*.5; } } }
+function update(dt){ G.t+=dt; for(const f of G.flakes){ f[1]+=30*f[2]*dt; f[0]+=Math.sin(G.t+f[1]*.01)*8*dt; if(f[1]>H){ f[1]=0; f[0]=Math.random()*W; } }
+  for(const f of G.fx){ f.t-=dt; if(f.txt) f.y-=20*dt; } G.fx=G.fx.filter(f=>f.t>0); if(G.msg){ G.msg.t-=dt; if(G.msg.t<=0) G.msg=null; }
+  if(G.over||G.state!=='go') return; const P=me(), K=AK.keys;
+  if(P.alive){ let mx=0,my=0; if(K.has('KeyA')||K.has('ArrowLeft')) mx--; if(K.has('KeyD')||K.has('ArrowRight')) mx++; if(K.has('KeyW')||K.has('ArrowUp')) my--; if(K.has('KeyS')||K.has('ArrowDown')) my++;
+    if(stick&&stick.drag){ const dx=stick.x-stick.sx, dy=stick.y-stick.sy, d=Math.hypot(dx,dy); if(d>8){ mx=dx/Math.max(d,50); my=dy/Math.max(d,50); } }
+    const l=Math.hypot(mx,my); const sp=220; if(l>0){ P.vx=lerp(P.vx,mx/Math.max(1,l)*sp,.25); P.vy=lerp(P.vy,my/Math.max(1,l)*sp,.25); } else { P.vx*=.75; P.vy*=.75; }
+    if(G.charging) P.charge=Math.min(1,P.charge+dt*1.6); P.face=Math.atan2(mouse.y-P.y,mouse.x-P.x); }
+  for(const k of G.kids){ if(!k.alive) continue; if(k.i>0) botThink(k,dt); k.cool=Math.max(0,k.cool-dt); k.stun=Math.max(0,k.stun-dt); k.inv=Math.max(0,(k.inv||0)-dt); const slow=k.stun>0?.35:1;
+    k.x+=k.vx*dt*slow; k.y+=k.vy*dt*slow; push(k); if(k.ammo<5){ k.reload+=dt*(Math.hypot(k.vx,k.vy)<30?1.6:.7); if(k.reload>=.9){ k.reload=0; k.ammo++; } } }
+  for(const b of G.balls){ b.x+=b.vx*dt; b.y+=b.vy*dt; b.life-=dt; if(b.life<=0||wallHit(b.x,b.y,5)||b.x<0||b.x>W||b.y<TOPB||b.y>H){ b.dead=true; G.fx.push({x:b.x,y:b.y,t:.35,c:'#e0f2fe',puff:.5}); continue; }
+    for(const k of G.kids){ if(!k.alive||k.i===b.by) continue; if(Math.hypot(k.x-b.x,k.y-b.y)<R+5){ b.dead=true; hit(k,b); break; } } }
+  G.balls=G.balls.filter(b=>!b.dead);
+  const alive=G.kids.filter(k=>k.alive);
+  if(!P.alive){ G.state='lost'; AK.sfx('lose'); setTimeout(()=>end(),1400); }
+  else if(alive.length===1){ G.state='won'; G.wins++; const bonus=300+G.round*100+P.hp*100; G.score+=bonus; AK.sfx('win'); G.msg={t:2,txt:`🏆 You win round ${G.round}! +${bonus}`}; setTimeout(()=>{ if(G&&!G.over) nextRound(); },2000); } }
+function end(){ if(G.over) return; G.over=true; const sc=G.score; AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:`Out in round ${G.round}`,stats:[['Rounds won',G.wins],['Hits',G.hits]]}); }
+function kid(g,k){ const sq=k.stun>0?.85:1; g.save(); g.translate(k.x,k.y); g.globalAlpha=k.alive?1:.35;
+  g.beginPath(); g.ellipse(3,R*.7,R,R*.45,0,0,7); g.fillStyle='rgba(30,58,138,.18)'; g.fill();
+  g.beginPath(); g.arc(0,0,R,0,7); g.fillStyle=k.col; g.fill(); g.lineWidth=3; g.strokeStyle='rgba(255,255,255,.8)'; g.stroke();
+  g.beginPath(); g.arc(0,-2,R*.62*sq,0,7); g.fillStyle='#fde2c4'; g.fill(); g.fillStyle='#1e293b'; const fx=Math.cos(k.face)*3, fy=Math.sin(k.face)*3; g.beginPath(); g.arc(-4+fx,-4+fy,2,0,7); g.arc(4+fx,-4+fy,2,0,7); g.fill();
+  g.restore(); text(k.hat,k.x,k.y-R-4,16,'#fff','center',700,false);
+  if(k.alive){ for(let i=0;i<3;i++){ g.fillStyle=i<k.hp?'#f43f5e':'rgba(255,255,255,.3)'; g.beginPath(); g.arc(k.x-10+i*10,k.y+R+9,3.5,0,7); g.fill(); }
+    for(let i=0;i<k.ammo;i++){ g.fillStyle='#fff'; g.strokeStyle='#3b82f6'; g.lineWidth=1.5; g.beginPath(); g.arc(k.x-12+i*6,k.y+R+18,2.6,0,7); g.fill(); g.stroke(); } } }
+function draw(g){ g.fillStyle='#e0f2fe'; g.fillRect(0,0,W,H); if(!G){ text('☃️',W/2,H/2,100,'#fff','center'); return; }
+  g.fillStyle='#f8fafc'; g.fillRect(0,TOPB,W,H-TOPB); g.fillStyle='rgba(148,163,184,.12)'; for(let i=0;i<40;i++){ g.beginPath(); g.ellipse((i*137)%W,TOPB+(i*251)%(H-TOPB),30,8,0,0,7); g.fill(); }
+  for(const w of G.walls){ rr(w[0],w[1]+6,w[2],w[3],12); g.fillStyle='#bfdbfe'; g.fill(); rr(w[0],w[1],w[2],w[3],12); g.fillStyle='#fff'; g.fill(); g.strokeStyle='#93c5fd'; g.lineWidth=2; g.stroke(); }
+  for(const k of G.kids) kid(g,k);
+  const P=me(); if(P.alive&&G.charging){ const len=60+P.charge*120; g.strokeStyle='rgba(59,130,246,.6)'; g.setLineDash([6,6]); g.lineWidth=3; g.beginPath(); g.moveTo(P.x,P.y); g.lineTo(P.x+Math.cos(P.face)*len,P.y+Math.sin(P.face)*len); g.stroke(); g.setLineDash([]); }
+  for(const b of G.balls){ g.beginPath(); g.ellipse(b.x+3,b.y+6,6,3,0,0,7); g.fillStyle='rgba(30,58,138,.25)'; g.fill(); g.beginPath(); g.arc(b.x,b.y,7,0,7); g.fillStyle='#fff'; g.fill(); g.strokeStyle='#1d4ed8'; g.lineWidth=2.5; g.stroke(); }
+  for(const f of G.fx){ if(f.puff){ g.globalAlpha=f.t; g.fillStyle=f.c; for(let i=0;i<6;i++){ const a=i*1.05; g.beginPath(); g.arc(f.x+Math.cos(a)*(1-f.t)*30*f.puff,f.y+Math.sin(a)*(1-f.t)*30*f.puff,4,0,7); g.fill(); } g.globalAlpha=1; } if(f.txt) text(f.txt,f.x,f.y,18,'#1e3a8a','center'); }
+  for(const f of G.flakes){ g.fillStyle='rgba(255,255,255,.9)'; g.beginPath(); g.arc(f[0],f[1],1.5*f[2]+.5,0,7); g.fill(); }
+  if(stick&&stick.drag){ g.globalAlpha=.35; g.beginPath(); g.arc(stick.sx,stick.sy,50,0,7); g.fillStyle='#1e3a8a'; g.fill(); g.beginPath(); g.arc(clamp(stick.x,stick.sx-50,stick.sx+50),clamp(stick.y,stick.sy-50,stick.sy+50),22,0,7); g.fillStyle='#fff'; g.fill(); g.globalAlpha=1; }
+  g.fillStyle='#1e3a8a'; g.fillRect(0,0,W,TOPB); text(`Round ${G.round}`,18,26,22,'#fff'); text(`⭐ ${G.score.toLocaleString()}`,150,26,22,'#fde047');
+  G.kids.forEach((k,i)=>{ text(`${k.hat}${k.alive?'❤️'.repeat(k.hp):' 💤'}`,W-20-(G.kids.length-1-i)*100,26,15,'#fff','right'); });
+  if(G.msg){ g.globalAlpha=Math.min(1,G.msg.t*2); rr(W/2-230,H/2-36,460,66,18); g.fillStyle='rgba(30,58,138,.85)'; g.fill(); text(G.msg.txt,W/2,H/2-2,22,'#fff','center'); g.globalAlpha=1; }
+  if(G.round===1&&G.t<5) text('WASD to move · hold the mouse to aim, let go to throw · phone: drag to move, tap to throw',W/2,H-16,14,'#1e3a8a','center'); }
+AK.init({ id:'snowbrawl', goals:[[1000,'Score 1,000',60],[3000,'Score 3,000',200],[6000,'Score 6,000',600]],
+  title:'Snowball Brawl', icon:'☃️', W, H, accent:'#3b82f6', sub:'Last kid standing wins the round!',
+  modes:[{k:'ffa',n:'Free-for-all',d:'You vs 3 kids, everyone for themselves'},{k:'duel',n:'Duel',d:'1 on 1 against a sharp shooter'}],
+  how:'Move with <b>WASD</b> or the arrow keys. <b>Hold</b> the mouse to aim (longer = harder throw) and <b>let go</b> to throw. On a phone, <b>drag</b> to move and <b>tap</b> to throw where you tap. You carry up to 5 snowballs and scoop more over time (faster when standing still). Hide behind the snow forts! Three hits and you\'re out of the round. Win rounds to keep going.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; stick=null; },
+  onPointer:(type,pt,e)=>{ if(!G) return; mouse.x=pt.x; mouse.y=pt.y; const touch=e&&e.pointerType==='touch';
+    if(touch){ if(type==='down') stick={sx:pt.x,sy:pt.y,x:pt.x,y:pt.y,drag:false,t:performance.now()}; else if(type==='move'&&stick){ stick.x=pt.x; stick.y=pt.y; if(Math.hypot(pt.x-stick.sx,pt.y-stick.sy)>14) stick.drag=true; }
+      else if(type==='up'&&stick){ if(!stick.drag&&performance.now()-stick.t<350){ const P=me(); throwBall(P,pt.x,pt.y,clamp(Math.hypot(pt.x-P.x,pt.y-P.y)/480,.3,1)); } stick=null; } return; }
+    if(type==='down'){ G.charging=true; me().charge=0; } else if(type==='up'&&G.charging){ G.charging=false; throwBall(me(),pt.x,pt.y,.3+me().charge*.7); } } });
+AK.loop(dt=>{ if(G) update(Math.min(dt,1/30)); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__SB={ get G(){ return G; }, throwBall, me };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
