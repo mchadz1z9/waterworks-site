@@ -25,10 +25,19 @@ function regions(n,p){ const reg=new Int8Array(n*n).fill(-1); const fr=[]; for(l
   let left=n*n-n; while(left>0){ const k=rnd(n); const f=fr[k]; if(!f.length) continue; const c=f[rnd(f.length)]; const x=c%n,y=c/n|0; const nb=shuffle([[1,0],[-1,0],[0,1],[0,-1]]).map(([dx,dy])=>[x+dx,y+dy]).filter(([a,b])=>a>=0&&b>=0&&a<n&&b<n&&reg[b*n+a]<0);
     if(!nb.length){ f.splice(f.indexOf(c),1); continue; } const [a,b]=nb[0]; reg[b*n+a]=k; f.push(b*n+a); left--; }
   return reg; }
-function solve(n,reg,cap){ const col=new Array(n).fill(false), rg=new Array(n).fill(false), p=new Array(n); let count=0, nodes=0; const sol=[];
-  function rec(r){ if(++nodes>cap) return; if(r===n){ count++; if(count===1) sol.push(...p); return; } for(let c=0;c<n;c++){ const g=reg[r*n+c]; if(col[c]||rg[g]||(r&&Math.abs(c-p[r-1])<=1)) continue; col[c]=rg[g]=true; p[r]=c; rec(r+1); col[c]=rg[g]=false; if(count>1) return; } }
-  rec(0); return {count,sol,capped:nodes>cap}; }
-function generate(n){ for(let t=0;t<4000;t++){ const p=perm(n); if(!p) continue; const reg=regions(n,p); const r=solve(n,reg,200000); if(r.count===1&&!r.capped) return {n,reg,sol:p}; } return null; }
+function solve(n,reg,cap){ const col=new Array(n).fill(false), rg=new Array(n).fill(false), p=new Array(n); let count=0, nodes=0; const sol=[], sol2=[];
+  function rec(r){ if(++nodes>cap) return; if(r===n){ count++; if(count===1) sol.push(...p); else if(count===2) sol2.push(...p); return; } for(let c=0;c<n;c++){ const g=reg[r*n+c]; if(col[c]||rg[g]||(r&&Math.abs(c-p[r-1])<=1)) continue; col[c]=rg[g]=true; p[r]=c; rec(r+1); col[c]=rg[g]=false; if(count>1) return; } }
+  rec(0); return {count,sol,sol2,capped:nodes>cap}; }
+function connected(n,reg,k){ const cells=[]; for(let i=0;i<n*n;i++) if(reg[i]===k) cells.push(i); if(!cells.length) return false; const seen=new Set([cells[0]]), q=[cells[0]]; while(q.length){ const c=q.pop(), x=c%n, y=c/n|0; for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){ const a=x+dx,b=y+dy, j=b*n+a; if(a>=0&&b>=0&&a<n&&b<n&&reg[j]===k&&!seen.has(j)){ seen.add(j); q.push(j); } } } return seen.size===cells.length; }
+function generate(n){ for(let t=0;t<200;t++){ const p=perm(n); if(!p) continue; const reg=regions(n,p); const crown=new Set(p.map((c,r)=>r*n+c));
+    for(let step=0;step<120;step++){ const r=solve(n,reg,200000); if(r.capped) break; if(r.count===1) return {n,reg,sol:p};
+      // reshape a bed so the other answer stops working: move one of its crown squares into a neighbouring bed
+      const rows=shuffle([...Array(n).keys()]).filter(k=>r.sol2[k]!==p[k]); let moved=false;
+      for(const row of rows){ const c=row*n+r.sol2[row]; if(crown.has(c)) continue; const x=c%n, y=c/n|0; const old=reg[c];
+        for(const [dx,dy] of shuffle([[1,0],[-1,0],[0,1],[0,-1]])){ const a=x+dx,b=y+dy; if(a<0||b<0||a>=n||b>=n) continue; const nk=reg[b*n+a]; if(nk===old) continue; reg[c]=nk; if(connected(n,reg,old)){ moved=true; break; } reg[c]=old; }
+        if(moved) break; }
+      if(!moved) break; } }
+  return null; }
 function newGame(mode){ G={mode,n:SIZES[mode],puz:0,total:PUZ[mode],score:0,over:false,t:0,fx:[],hints:0}; nextPuzzle(); }
 function nextPuzzle(){ G.puz++; let P=null; while(!P) P=generate(G.n); G.reg=P.reg; G.sol=P.sol; G.st=new Uint8Array(G.n*G.n); G.pt=0; G.done=false; G.doneT=0; G.ph=0; }
 // st: 0 empty, 1 dot (no crown), 2 crown
@@ -42,7 +51,7 @@ function check(){ const n=G.n; for(let r=0;r<n;r++) for(let c=0;c<n;c++){ if((G.
   G.done=true; G.doneT=0; const base={easy:350,classic:600,hard:1100}[G.mode], tp={easy:3,classic:4,hard:5}[G.mode]; const pts=Math.max(Math.round(base*.3),Math.round(base-G.pt*tp-G.ph*120)); G.score+=pts; G.lastPts=pts; AK.sfx('win'); }
 function hint(){ if(G.done) return; const n=G.n; for(let i=0;i<n*n;i++){ if(G.st[i]===2&&G.sol[i/n|0]!==i%n){ G.st[i]=0; G.fx.push({i,t:0}); G.ph++; G.hints++; AK.sfx('click'); return; } }
   const rows=shuffle([...Array(n).keys()]).filter(r=>G.st[r*n+G.sol[r]]!==2); if(!rows.length) return; const r=rows[0]; G.st[r*n+G.sol[r]]=2; G.fx.push({i:r*n+G.sol[r],t:0}); G.ph++; G.hints++; AK.sfx('coin'); check(); }
-const HB={x:40,y:BY+BW+40,w:260,h:56}, AB={x:W-300,y:BY+BW+40,w:260,h:56};
+const HB={x:40,y:BY+BW+52,w:260,h:56}, AB={x:W-300,y:BY+BW+52,w:260,h:56};
 function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1); if(G.over) return; if(G.done) G.doneT+=dt; else G.pt+=dt; }
 function crown(g,x,y,s,col){ g.fillStyle=col; g.beginPath(); g.moveTo(x-s*.32,y+s*.2); g.lineTo(x-s*.36,y-s*.18); g.lineTo(x-s*.16,y); g.lineTo(x,y-s*.26); g.lineTo(x+s*.16,y); g.lineTo(x+s*.36,y-s*.18); g.lineTo(x+s*.32,y+s*.2); g.closePath(); g.fill(); g.strokeStyle='rgba(0,0,0,.35)'; g.lineWidth=2; g.stroke(); g.fillStyle='#fff'; g.beginPath(); g.arc(x,y+s*.08,s*.05,0,7); g.fill(); }
 function draw(g){ g.fillStyle='#1f2937'; g.fillRect(0,0,W,H); if(!G) return; const n=G.n, S=BW/n; const bad=conflicts();
@@ -57,8 +66,8 @@ function draw(g){ g.fillStyle='#1f2937'; g.fillRect(0,0,W,H); if(!G) return; con
     const f=G.fx.find(q=>q.i===i); if(f){ g.strokeStyle=`rgba(255,255,255,${1-f.t})`; g.lineWidth=4; g.strokeRect(x-S/2+3,y-S/2+3,S-6,S-6); } }
   rr(HB.x,HB.y,HB.w,HB.h,16); g.fillStyle='#ca8a04'; g.fill(); T('💡 Hint (−120)',HB.x+HB.w/2,HB.y+37,21,'#1c1917','center',700);
   rr(AB.x,AB.y,AB.w,AB.h,16); g.fillStyle=G.auto?'#16a34a':'#374151'; g.fill(); T('Auto-dots: '+(G.auto?'ON':'OFF'),AB.x+AB.w/2,AB.y+37,20,'#fff','center',700);
-  T('Tap: dot → crown → clear · double-tap for a crown',W/2,BY+BW+130,16,'#d1d5db','center',600);
-  T('One 👑 per row, column and color · crowns never touch',W/2,H-32,17,'#f9fafb','center',700);
+  T('One 👑 per row, column and color · crowns never touch',W/2,BY+BW+30,16,'#f9fafb','center',700);
+  T('Tap: dot → crown → clear · double-tap for a crown',W/2,H-22,15,'#d1d5db','center',600);
   if(G.done){ g.fillStyle='rgba(17,24,39,.82)'; g.fillRect(0,BY+BW/2-70,W,140); T('Garden complete! 👑',W/2,BY+BW/2-14,36,'#fde047','center',700); T('+'+G.lastPts+(G.doneT>.6?(G.puz<G.total?' · tap for the next garden':' · tap to finish'):''),W/2,BY+BW/2+30,20,'#e5e7eb','center',600); } }
 let lastTap={i:-1,t:0};
 function advance(){ if(G.puz<G.total) nextPuzzle(); else { G.over=true; AK.over({score:G.score,txt:G.total+' gardens',title:'Royal gardener!',win:true,stats:[['Gardens',G.total],['Time',Math.round(G.t)+' s'],['Hints',G.hints]]}); } }
