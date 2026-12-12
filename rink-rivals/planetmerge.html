@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Planet Merge</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Planet Merge: drop space rocks into the jar. Two of the same size touching merge into the next size up,
+   from a tiny pebble all the way to a star. Don't let the pile reach the red line! */
+(function(){
+const W=540, H=860, X0=36, X1=504, Y1=830, TOP=200, DROPY=140;
+const {rr,text,clamp,lerp}=AK;
+const T=[ // name, radius, colour, ring
+ ['Pebble',15,'#94a3b8'],['Moon Rock',20,'#cbd5e1'],['Asteroid',26,'#a16207'],['Comet',33,'#38bdf8'],['Mini Moon',41,'#e2e8f0'],
+ ['Red Planet',50,'#ef4444'],['Ocean World',60,'#3b82f6'],['Gas Giant',71,'#f59e0b',1],['Ice Giant',83,'#22d3ee',1],['Ringed Giant',96,'#c084fc',1],['Star',110,'#fde047']];
+let G=null, uid=0;
+function newGame(mode){ G={mode,bodies:[],score:0,x:W/2,next:rnd(),cur:rnd(),cool:0,danger:0,over:false,t:0,fx:[],best:0,merges:0,stars:0}; }
+function rnd(){ return Math.floor(Math.random()*4.6); }
+function drop(){ if(!G||G.over||G.cool>0) return; const r=T[G.cur][1]; const x=clamp(G.x,X0+r,X1-r);
+  G.bodies.push({id:++uid,t:G.cur,x,y:DROPY,vx:0,vy:0,r,age:0,pop:0}); G.cur=G.next; G.next=rnd(); G.cool=.55; AK.sfx('pop'); }
+function merge(a,b){ const nt=a.t+1; a.dead=b.dead=true; const x=(a.x+b.x)/2, y=(a.y+b.y)/2; G.merges++;
+  if(nt>=T.length){ G.score+=5000; G.stars++; AK.sfx('win'); AK.toast('🌟 SUPERNOVA! +5,000',1800); G.fx.push({x,y,txt:'+5000',t:1.4,ring:1}); return; }
+  const pts=(nt*(nt+1))/2*10; G.score+=pts; G.best=Math.max(G.best,nt); G.fx.push({x,y,txt:'+'+pts,t:1,ring:T[nt][1]});
+  G.bodies.push({id:++uid,t:nt,x,y,vx:(a.vx+b.vx)/2,vy:Math.min(a.vy,b.vy)-60,r:T[nt][1],age:1,pop:1});
+  if(nt>=7) AK.toast(`✨ ${T[nt][0]}!`); AK.tone(220+nt*70,.12,'sine',.12); }
+function update(dt){ G.t+=dt; G.cool=Math.max(0,G.cool-dt); for(const f of G.fx){ f.t-=dt; f.y-=30*dt; } G.fx=G.fx.filter(f=>f.t>0); if(G.over) return;
+  const S=8, sd=dt/S, B=G.bodies;
+  for(let s=0;s<S;s++){
+    for(const o of B){ o.vy+=1500*sd; o.x+=o.vx*sd; o.y+=o.vy*sd; o.vx*=Math.exp(-.6*sd); }
+    for(let i=0;i<B.length;i++){ const a=B[i]; if(a.dead) continue; for(let j=i+1;j<B.length;j++){ const b=B[j]; if(b.dead) continue;
+      const dx=b.x-a.x, dy=b.y-a.y, rr2=a.r+b.r, d2=dx*dx+dy*dy; if(d2>=rr2*rr2) continue; const d=Math.sqrt(d2)||.01, nx=dx/d, ny=dy/d;
+      if(a.t===b.t&&a.age>.05&&b.age>.05){ merge(a,b); break; }
+      const ov=rr2-d, ma=a.r*a.r, mb=b.r*b.r, ta=mb/(ma+mb), tb=ma/(ma+mb); a.x-=nx*ov*ta; a.y-=ny*ov*ta; b.x+=nx*ov*tb; b.y+=ny*ov*tb;
+      const rv=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny; if(rv<0){ const j2=-(1.15)*rv; a.vx-=nx*j2*ta; a.vy-=ny*j2*ta; b.vx+=nx*j2*tb; b.vy+=ny*j2*tb;
+        const tx=-ny, ty=nx, rt=(b.vx-a.vx)*tx+(b.vy-a.vy)*ty, f=rt*.1; a.vx+=tx*f*ta; a.vy+=ty*f*ta; b.vx-=tx*f*tb; b.vy-=ty*f*tb; } } }
+    for(const o of B){ if(o.x<X0+o.r){ o.x=X0+o.r; if(o.vx<0) o.vx*=-.2; } if(o.x>X1-o.r){ o.x=X1-o.r; if(o.vx>0) o.vx*=-.2; } if(o.y>Y1-o.r){ o.y=Y1-o.r; if(o.vy>0) o.vy*=-.15; o.vx*=Math.exp(-4*sd); } }
+    if(B.some(o=>o.dead)){ G.bodies=B.filter(o=>!o.dead); return update2(dt); }
+  }
+  update2(dt); }
+function update2(dt){ let over=false; for(const o of G.bodies){ o.age+=dt; o.pop=Math.max(0,o.pop-dt*4); if(o.age>1.2&&o.y-o.r<TOP&&Math.abs(o.vy)<120) over=true; }
+  G.danger=over?G.danger+dt:Math.max(0,G.danger-dt*2);
+  if(G.danger>2.5&&!G.over){ G.over=true; AK.sfx('lose'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'The jar overflowed!',stats:[['Biggest',T[G.best][0]],['Merges',G.merges],['Supernovas',G.stars]]}),700); } }
+function body(g,x,y,t,sc=1){ const [,r0,c,ring]=T[t], r=r0*sc; g.save(); g.translate(x,y);
+  if(ring){ g.strokeStyle='rgba(255,255,255,.45)'; g.lineWidth=r*.12; g.beginPath(); g.ellipse(0,0,r*1.35,r*.38,-.35,Math.PI,Math.PI*2); g.stroke(); }
+  const gr=g.createRadialGradient(-r*.35,-r*.35,r*.1,0,0,r); gr.addColorStop(0,'#fff'); gr.addColorStop(.25,c); gr.addColorStop(1,shade(c)); g.fillStyle=gr; g.beginPath(); g.arc(0,0,r,0,7); g.fill();
+  if(t===10){ g.shadowColor='#fde047'; g.shadowBlur=30; g.stroke(); g.shadowBlur=0; }
+  if(t>=5&&t<10){ g.globalAlpha=.25; g.fillStyle='#000'; for(let i=0;i<3;i++){ g.beginPath(); g.ellipse(0,(i-1)*r*.45,r*.9*Math.sqrt(1-((i-1)*.45)**2),r*.08,0,0,7); g.fill(); } g.globalAlpha=1; }
+  if(t<=2){ g.fillStyle='rgba(0,0,0,.2)'; g.beginPath(); g.arc(r*.3,r*.1,r*.22,0,7); g.arc(-r*.25,r*.35,r*.14,0,7); g.fill(); }
+  if(ring){ g.strokeStyle='rgba(255,255,255,.6)'; g.lineWidth=r*.12; g.beginPath(); g.ellipse(0,0,r*1.35,r*.38,-.35,0,Math.PI); g.stroke(); }
+  // little face
+  if(r>18){ g.fillStyle='#0f172a'; g.beginPath(); g.arc(-r*.25,-r*.05,r*.08,0,7); g.arc(r*.25,-r*.05,r*.08,0,7); g.fill(); g.strokeStyle='#0f172a'; g.lineWidth=Math.max(1.5,r*.05); g.beginPath(); g.arc(0,r*.12,r*.18,.3,Math.PI-.3); g.stroke(); }
+  g.restore(); }
+function shade(c){ const n=parseInt(c.slice(1),16), f=.55; return `rgb(${(n>>16)*f|0},${(n>>8&255)*f|0},${(n&255)*f|0})`; }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0b1026'); bg.addColorStop(1,'#1e1b4b'); g.fillStyle=bg; g.fillRect(0,0,W,H);
+  g.fillStyle='rgba(255,255,255,.6)'; for(let i=0;i<60;i++){ const x=(i*97)%W, y=(i*233)%H, tw=.5+.5*Math.sin((G?G.t:0)*2+i); g.globalAlpha=tw*.7; g.fillRect(x,y,2,2); } g.globalAlpha=1;
+  if(!G){ text('🪐',W/2,H/2,100,'#fff','center'); return; }
+  rr(X0-6,TOP-30,X1-X0+12,Y1-TOP+36,20); g.fillStyle='rgba(255,255,255,.06)'; g.fill(); g.strokeStyle='rgba(165,180,252,.5)'; g.lineWidth=4; g.stroke();
+  g.setLineDash([10,8]); g.strokeStyle=G.danger>0?`rgba(239,68,68,${.5+.5*Math.sin(G.t*20)})`:'rgba(239,68,68,.4)'; g.lineWidth=3; g.beginPath(); g.moveTo(X0,TOP); g.lineTo(X1,TOP); g.stroke(); g.setLineDash([]);
+  for(const o of G.bodies) body(g,o.x,o.y,o.t,1+o.pop*.15);
+  for(const f of G.fx){ if(f.ring){ g.strokeStyle=`rgba(255,255,255,${f.t})`; g.lineWidth=3; g.beginPath(); g.arc(f.x,f.y+30*(1-f.t),(f.ring||40)*(1.6-f.t*.5),0,7); g.stroke(); } text(f.txt,f.x,f.y,22,'#fde047','center'); }
+  if(!G.over){ const r=T[G.cur][1], x=clamp(G.x,X0+r,X1-r); g.strokeStyle='rgba(255,255,255,.2)'; g.lineWidth=2; g.setLineDash([4,6]); g.beginPath(); g.moveTo(x,DROPY); g.lineTo(x,Y1); g.stroke(); g.setLineDash([]);
+    g.globalAlpha=G.cool>0?.5:1; body(g,x,DROPY,G.cur); g.globalAlpha=1; }
+  // HUD
+  text(`⭐ ${G.score.toLocaleString()}`,24,40,26,'#fde047'); text('Next',W-90,30,15,'#c7d2fe','center'); body(g,W-90,70,G.next,Math.min(1,24/T[G.next][1]));
+  text(G.danger>0?'⚠️ Too high!':'Drop & merge',W/2,40,18,G.danger>0?'#fca5a5':'#a5b4fc','center');
+  // evolution strip
+  const sx=24; for(let i=0;i<T.length;i++){ const x=sx+i*28+(W-48-T.length*28)/2+14; body(g,x,H-12-0,i,9/T[i][1]); if(i===G.best){ g.strokeStyle='#fde047'; g.lineWidth=2; g.beginPath(); g.arc(x,H-12,12,0,7); g.stroke(); } } }
+AK.init({ id:'planetmerge', daily:'classic', goals:[[3000,'Score 3,000',50],[10000,'Score 10,000',150],[25000,'Score 25,000',500]],
+  title:'Planet Merge', icon:'🪐', W, H, accent:'#8b5cf6', sub:'Drop, merge, grow a star!',
+  modes:[{k:'classic',n:'Classic',d:'Grow the biggest planet you can'}],
+  how:'Move left and right, then <b>tap</b> (or press <b>Space</b>) to drop a space rock. When two of the <b>same kind</b> touch, they merge into the next size up: pebble → moon rock → asteroid → … → gas giant → star! Merge two stars for a <b>Supernova</b> (+5,000). If the pile stays above the red line too long, it\'s game over. Arrow keys or A/D move.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!G||!down) return; if(c==='ArrowLeft'||c==='KeyA') G.x=clamp(G.x-24,X0,X1); else if(c==='ArrowRight'||c==='KeyD') G.x=clamp(G.x+24,X0,X1); else if(c==='Space'||c==='ArrowDown'||c==='Enter') drop(); },
+  onPointer:(type,pt)=>{ if(!G) return; if(type==='move'||type==='down') G.x=clamp(pt.x,X0,X1); if(type==='up') drop(); } });
+AK.loop(dt=>{ if(G) update(Math.min(dt,1/30)); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__PM={ get G(){ return G; }, drop, T };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
