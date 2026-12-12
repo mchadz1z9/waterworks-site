@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Wall Splitter</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Wall Splitter: build walls to trap the bouncing balls into smaller and smaller spaces. Fill 75% of the field to clear a level.
+   If a ball hits a wall while it is still growing, that wall breaks and you lose a life. */
+(function(){
+const W=640, H=860, CS=20, COLS=30, ROWS=34, OX=20, OY=112, BR=8;
+const {rr,text,clamp}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+let G=null;
+const idx=(r,c)=>r*COLS+c;
+function newGame(mode){ G={mode,level:0,score:0,over:false,t:0,orient:'v',fx:[],flash:0}; nextLevel(); }
+function nextLevel(){ G.level++; const f=new Uint8Array(ROWS*COLS); for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) if(r===0||c===0||r===ROWS-1||c===COLS-1) f[idx(r,c)]=1;
+  G.f=f; G.age=new Float32Array(ROWS*COLS); G.wall=null; G.lives=G.mode==='hard'?G.level:G.level+1; G.clear=false; G.clearT=0;
+  const nb=G.level+1, sp=(G.mode==='hard'?190:150)+G.level*10; G.balls=[];
+  for(let i=0;i<nb;i++){ const a=Math.random()*Math.PI*2; const dx=Math.cos(a)>=0?1:-1, dy=Math.sin(a)>=0?1:-1; G.balls.push({x:CS*3+Math.random()*(COLS-6)*CS,y:CS*3+Math.random()*(ROWS-6)*CS,vx:dx*sp*.7071,vy:dy*sp*.7071,hue:(i*67)%360}); }
+  G.pct=0; }
+function filledAt(x,y){ const c=Math.floor(x/CS), r=Math.floor(y/CS); if(c<0||r<0||c>=COLS||r>=ROWS) return true; return G.f[idx(r,c)]===1; }
+function hitsFilled(x,y){ return filledAt(x-BR,y-BR)||filledAt(x+BR,y-BR)||filledAt(x-BR,y+BR)||filledAt(x+BR,y+BR); }
+function pct(){ let n=0; for(let r=1;r<ROWS-1;r++) for(let c=1;c<COLS-1;c++) n+=G.f[idx(r,c)]; return n/((ROWS-2)*(COLS-2)); }
+function startWall(r,c,o){ if(G.wall||G.clear||G.over) return; if(r<1||c<1||r>=ROWS-1||c>=COLS-1||G.f[idx(r,c)]) return;
+  G.wall={o,r,c,halves:[{dir:-1,len:0,cells:[],done:false},{dir:1,len:0,cells:[],done:false}]}; AK.sfx('laser'); }
+function halfCell(w,h,k){ // k-th cell of half h (0-based); half 0 starts at the origin cell
+  const off=h.dir<0?-k:k+1; return w.o==='h'?[w.r,w.c+off]:[w.r+off,w.c]; }
+function fillRegions(){ const seen=new Uint8Array(ROWS*COLS); const st=[];
+  for(const b of G.balls){ const c=Math.floor(b.x/CS), r=Math.floor(b.y/CS); const i=idx(r,c); if(!G.f[i]&&!seen[i]){ seen[i]=1; st.push(i); } }
+  const grow=G.wall?new Set(G.wall.halves.filter(h=>!h.done).flatMap(h=>h.cells)):new Set();
+  while(st.length){ const i=st.pop(); for(const d of [1,-1,COLS,-COLS]){ const j=i+d; if(!G.f[j]&&!seen[j]){ seen[j]=1; st.push(j); } } }
+  let gained=0; for(let i=0;i<ROWS*COLS;i++) if(!G.f[i]&&!seen[i]&&!grow.has(i)){ G.f[i]=1; G.age[i]=0; gained++; }
+  if(gained){ G.score+=gained*G.level; AK.sfx(gained>60?'combo':'pop'); }
+  const before=G.pct; G.pct=pct(); if(G.pct>=.75&&!G.clear){ G.clear=true; G.clearT=0; const bonus=Math.round((G.pct-.75)*100)*50*G.level+G.lives*100*G.level; G.bonus=bonus; G.score+=bonus; AK.sfx('win'); } }
+function update(dt){ if(!G||G.over) return; G.t+=dt; for(let i=0;i<G.age.length;i++) if(G.age[i]<1) G.age[i]+=dt*3; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1); G.flash=Math.max(0,G.flash-dt*3);
+  if(G.clear){ G.clearT+=dt; if(G.clearT>2.2) nextLevel(); return; }
+  const steps=4, h=dt/steps;
+  for(let s=0;s<steps;s++){
+    for(const b of G.balls){ const nx=b.x+b.vx*h; if(hitsFilled(nx,b.y)) { b.vx=-b.vx; AK.tone(700+Math.random()*80,.02,'sine',.012); } else b.x=nx;
+      const ny=b.y+b.vy*h; if(hitsFilled(b.x,ny)) { b.vy=-b.vy; } else b.y=ny; }
+    const w=G.wall; if(w){ for(const hf of w.halves){ if(hf.done) continue; hf.len+=420*h; const want=Math.ceil(hf.len/CS);
+        while(hf.cells.length<want){ const [r,c]=halfCell(w,hf,hf.cells.length); const i=idx(r,c); if(G.f[i]){ hf.done=true; break; } hf.cells.push(i); }
+        if(hf.done){ for(const i of hf.cells){ G.f[i]=1; G.age[i]=0; } hf.solid=true; fillRegions(); } }
+      // a ball touching a growing half breaks it
+      for(const hf of w.halves){ if(hf.done) continue; for(const b of G.balls){ let hit=false; for(const i of hf.cells){ const r=Math.floor(i/COLS), c=i%COLS; const cx=clamp(b.x,c*CS,c*CS+CS), cy=clamp(b.y,r*CS,r*CS+CS); if(Math.hypot(b.x-cx,b.y-cy)<BR){ hit=true; break; } }
+          if(hit){ hf.done=true; hf.broken=true; hf.cells=[]; G.lives--; G.flash=1; AK.sfx('boom'); G.fx.push({txt:'Wall broke! -1 ❤️',x:b.x+OX,y:b.y+OY,t:0}); if(G.lives<=0){ end(); return; } break; } } }
+      if(w.halves.every(hf=>hf.done)) G.wall=null; } } }
+function end(){ G.over=true; AK.sfx('lose'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Out of lives!',stats:[['Level',G.level],['Field filled',Math.round(G.pct*100)+'%']]}),700); }
+function draw(g){ g.fillStyle='#0f172a'; g.fillRect(0,0,W,H); if(!G) return;
+  T('Level '+G.level,24,36,26,'#e2e8f0','left',700); T(G.score.toLocaleString()+' pts',W-24,36,26,'#fbbf24','right',700);
+  T('❤️ '+G.lives,24,80,22,'#fca5a5','left',700); T('🎯 '+G.balls.length+' balls',W/2,80,20,'#93c5fd','center',700);
+  // progress
+  rr(W-224,68,200,24,12); g.fillStyle='#1e293b'; g.fill(); rr(W-224,68,200*Math.min(1,G.pct/.75),24,12); g.fillStyle=G.pct>=.75?'#22c55e':'#0ea5e9'; g.fill(); T(Math.round(G.pct*100)+'% / 75%',W-124,80,16,'#fff','center',700);
+  g.save(); g.translate(OX,OY);
+  g.fillStyle='#1e293b'; g.fillRect(0,0,COLS*CS,ROWS*CS); g.strokeStyle='rgba(148,163,184,.08)'; g.lineWidth=1; for(let c=0;c<=COLS;c++){ g.beginPath(); g.moveTo(c*CS,0); g.lineTo(c*CS,ROWS*CS); g.stroke(); } for(let r=0;r<=ROWS;r++){ g.beginPath(); g.moveTo(0,r*CS); g.lineTo(COLS*CS,r*CS); g.stroke(); }
+  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){ const i=idx(r,c); if(!G.f[i]) continue; const a=Math.min(1,G.age[i]); g.fillStyle=`hsl(${210+((r+c)%2)*8},${40+30*(1-a)}%,${32+30*(1-a)}%)`; g.fillRect(c*CS,r*CS,CS,CS); }
+  const w=G.wall; if(w) for(const hf of w.halves){ if(hf.done) continue; g.fillStyle=hf.dir<0?'#f43f5e':'#3b82f6'; for(const i of hf.cells){ const r=Math.floor(i/COLS), c=i%COLS; g.fillRect(c*CS+2,r*CS+2,CS-4,CS-4); } }
+  for(const b of G.balls){ const gr=g.createRadialGradient(b.x-3,b.y-3,1,b.x,b.y,BR); gr.addColorStop(0,'#fff'); gr.addColorStop(1,`hsl(${b.hue},85%,55%)`); g.fillStyle=gr; g.beginPath(); g.arc(b.x,b.y,BR,0,7); g.fill(); }
+  g.restore();
+  if(G.flash){ g.fillStyle=`rgba(239,68,68,${G.flash*.25})`; g.fillRect(0,0,W,H); }
+  for(const f of G.fx){ g.globalAlpha=1-f.t; T(f.txt,f.x,f.y-f.t*40,22,'#fecaca','center',700); g.globalAlpha=1; }
+  // orientation button
+  rr(W/2-150,H-70,300,56,16); g.fillStyle='#334155'; g.fill(); T('Wall: '+(G.orient==='v'?'↕ Up-down':'↔ Side-to-side')+'  (tap to flip)',W/2,H-42,19,'#fff','center',700);
+  if(G.clear){ g.globalAlpha=Math.min(1,G.clearT*3); rr(W/2-210,H/2-80,420,140,22); g.fillStyle='rgba(22,101,52,.94)'; g.fill(); T('Level '+G.level+' clear!',W/2,H/2-36,36,'#fff','center',700); T('Bonus +'+G.bonus.toLocaleString(),W/2,H/2+16,26,'#fde68a','center',700); g.globalAlpha=1; }
+  if(G.level===1&&G.pct===0&&!G.wall&&G.t<6){ T('Tap the field to build a wall. Swipe to pick its direction.',W/2,OY+ROWS*CS/2,18,'#cbd5e1','center',700); } }
+let down=null;
+AK.init({ id:'wallsplit', title:'Wall Splitter', icon:'🧱', W, H, accent:'#0ea5e9', sub:'Trap the balls, claim the field',
+  modes:[{k:'classic',n:'Classic',d:'Lives = balls + 1'},{k:'hard',n:'Hard',d:'Faster balls, fewer lives'}],
+  goals:[[3000,'Score 3,000',50],[10000,'Score 10,000',200],[25000,'Score 25,000',600]],
+  how:'<b>Tap</b> the field to start a wall. It grows both ways until it reaches the edge. <b>Swipe</b> instead to choose a side-to-side or up-and-down wall, or flip it with the button (or <b>Space</b>). Space with no balls in it is claimed. Fill <b>75%</b> to clear the level. If a ball touches a wall <b>while it is still growing</b>, that half breaks and you lose a life.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,dn)=>{ if(!dn||!G) return; if(c==='Space'||c==='KeyR'){ G.orient=G.orient==='v'?'h':'v'; AK.sfx('click'); } },
+  onPointer:(type,pt)=>{ if(!G||G.over) return;
+    if(type==='down'){ if(pt.y>H-74&&pt.x>W/2-150&&pt.x<W/2+150){ G.orient=G.orient==='v'?'h':'v'; AK.sfx('click'); down=null; return; } down={x:pt.x,y:pt.y}; return; }
+    if(type==='up'&&down){ const dx=pt.x-down.x, dy=pt.y-down.y; let o=G.orient; if(Math.hypot(dx,dy)>24){ o=Math.abs(dx)>Math.abs(dy)?'h':'v'; G.orient=o; }
+      const c=Math.floor((down.x-OX)/CS), r=Math.floor((down.y-OY)/CS); down=null; startWall(r,c,o); } } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__WS={ get G(){ return G; }, startWall, pct, OX, OY, CS };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
