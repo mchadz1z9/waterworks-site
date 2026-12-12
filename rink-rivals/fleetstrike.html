@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Fleet Strike</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Fleet Strike: find and sink the CPU's hidden fleet before it sinks yours. */
+(function(){
+const W=640, H=820, N=10, SHIPS=[5,4,3,3,2], NAMES=['Carrier','Cruiser','Sub','Frigate','Patrol'];
+const BIG={x:90,y:140,cs:46}, MINI={x:40,y:642,cs:16};
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+let G=null;
+function place(){ const grid=new Array(N*N).fill(-1); const ships=[];
+  for(let s=0;s<SHIPS.length;s++){ const L=SHIPS[s]; for(let tries=0;tries<500;tries++){ const hz=Math.random()<.5, x=Math.floor(Math.random()*(hz?N-L+1:N)), y=Math.floor(Math.random()*(hz?N:N-L+1));
+      const cells=[]; for(let k=0;k<L;k++) cells.push((y+(hz?0:k))*N+x+(hz?k:0)); if(cells.some(i=>grid[i]>=0)) continue; cells.forEach(i=>grid[i]=s); ships.push({L,cells,hits:0,name:NAMES[s]}); break; } }
+  return {grid,ships,shot:new Array(N*N).fill(0)}; } // shot: 0 none, 1 miss, 2 hit
+function newGame(mode){ G={mode,me:place(),cpu:place(),phase:'setup',turn:'me',t:0,over:false,fx:[],shots:0,cpuT:0,splash:[],msg:'',msgT:9,targets:[]}; }
+function fire(board,i){ if(board.shot[i]) return null; const s=board.grid[i]; if(s<0){ board.shot[i]=1; return {hit:false}; } board.shot[i]=2; const sh=board.ships[s]; sh.hits++; return {hit:true,sunk:sh.hits===sh.L?sh:null}; }
+const allSunk=b=>b.ships.every(s=>s.hits===s.L);
+function cpuPick(){ const b=G.me; const open=[]; for(let i=0;i<N*N;i++) if(!b.shot[i]) open.push(i);
+  if(G.mode==='easy'&&Math.random()<.8) return open[Math.floor(Math.random()*open.length)];
+  // probability density over remaining ships, weighting cells next to unresolved hits
+  const live=b.ships.filter(s=>s.hits<s.L).map(s=>s.L); const sunkCells=new Set(); b.ships.forEach(s=>{ if(s.hits===s.L) s.cells.forEach(c=>sunkCells.add(c)); });
+  const hitOpen=[]; for(let i=0;i<N*N;i++) if(b.shot[i]===2&&!sunkCells.has(i)) hitOpen.push(i);
+  const score=new Array(N*N).fill(0);
+  for(const L of live) for(let y=0;y<N;y++) for(let x=0;x<N;x++) for(const hz of [true,false]){ if(hz?x+L>N:y+L>N) continue; let ok=true, cover=0; const cells=[];
+    for(let k=0;k<L;k++){ const i=(y+(hz?0:k))*N+x+(hz?k:0); if(b.shot[i]===1||sunkCells.has(i)){ ok=false; break; } if(b.shot[i]===2) cover++; cells.push(i); }
+    if(!ok) continue; if(hitOpen.length&&!cover) continue; const w=cover?1+cover*20:1; for(const i of cells) if(!b.shot[i]) score[i]+=w; }
+  let best=open[0], bv=-1; for(const i of open){ const v=score[i]+(G.mode==='hard'&&!hitOpen.length&&((i%N+Math.floor(i/N))%2===0)?.5:0)+Math.random()*.01; if(v>bv){ bv=v; best=i; } }
+  return best; }
+function boom(r,big,i){ const g=big?BIG:MINI; G.splash.push({x:g.x+(i%N+.5)*g.cs,y:g.y+(Math.floor(i/N)+.5)*g.cs,t:0,hit:r.hit,big}); }
+function myShot(i){ if(G.over||G.phase!=='play'||G.turn!=='me') return; const r=fire(G.cpu,i); if(!r) return; G.shots++; boom(r,true,i);
+  if(r.hit){ AK.sfx('boom'); if(r.sunk){ say('You sank their '+r.sunk.name+'!'); AK.sfx('win'); } else say('Hit! Fire again.'); if(allSunk(G.cpu)){ end(true); return; } }
+  else { AK.sfx('swish'); say('Miss.'); G.turn='cpu'; G.cpuT=0; } }
+function cpuShot(){ const i=cpuPick(); const r=fire(G.me,i); boom(r,false,i);
+  if(r.hit){ AK.sfx('hit'); if(r.sunk) say('CPU sank your '+r.sunk.name+'!'); else say('CPU hit your ship!'); if(allSunk(G.me)){ end(false); return; } G.cpuT=0; }
+  else { AK.tone(300,.08,'sine',.04); G.turn='me'; } }
+function say(m){ G.msg=m; G.msgT=0; }
+function end(win){ G.over=true; const myHits=G.cpu.ships.reduce((a,s)=>a+s.hits,0); const left=G.me.ships.reduce((a,s)=>a+s.L-s.hits,0);
+  const sc=win?(G.mode==='hard'?1500:600)+Math.max(0,100-G.shots)*15+left*20:myHits*20;
+  if(!win) AK.sfx('lose'); setTimeout(()=>AK.over({score:sc,txt:win?'Fleet sunk in '+G.shots+' shots':myHits+' hits',title:win?'Victory!':'Your fleet sank!',win,stats:[['Shots',G.shots],['Accuracy',Math.round(myHits/Math.max(1,G.shots)*100)+'%'],['Your ship cells left',left]]}),900); }
+function update(dt){ if(!G) return; G.t+=dt; G.msgT+=dt; for(const s of G.splash) s.t+=dt; G.splash=G.splash.filter(s=>s.t<.6);
+  if(G.over||G.phase!=='play') return; if(G.turn==='cpu'){ G.cpuT+=dt; if(G.cpuT>.75) cpuShot(); } }
+function drawGrid(g,geo,b,showShips,label){ const {x,y,cs}=geo; const S=cs*N;
+  rr(x-4,y-4,S+8,S+8,8); g.fillStyle='#0c4a6e'; g.fill();
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){ g.fillStyle=(r+c)%2?'#075985':'#0369a1'; g.fillRect(x+c*cs,y+r*cs,cs,cs); }
+  g.strokeStyle='rgba(186,230,253,.15)'; g.lineWidth=1; for(let i=0;i<=N;i++){ g.beginPath(); g.moveTo(x+i*cs,y); g.lineTo(x+i*cs,y+S); g.stroke(); g.beginPath(); g.moveTo(x,y+i*cs); g.lineTo(x+S,y+i*cs); g.stroke(); }
+  for(const sh of b.ships){ const sunk=sh.hits===sh.L; if(!showShips&&!sunk) continue; const xs=sh.cells.map(i=>i%N), ys=sh.cells.map(i=>Math.floor(i/N));
+    const x0=Math.min(...xs), y0=Math.min(...ys), w=(Math.max(...xs)-x0+1)*cs, h=(Math.max(...ys)-y0+1)*cs; const p=Math.max(2,cs*.12);
+    rr(x+x0*cs+p,y+y0*cs+p,w-2*p,h-2*p,cs*.4); g.fillStyle=sunk?'#7f1d1d':'#94a3b8'; g.fill(); if(!sunk){ rr(x+x0*cs+p*2,y+y0*cs+p*2,w-4*p,h-4*p,cs*.3); g.fillStyle='#cbd5e1'; g.fill(); } }
+  for(let i=0;i<N*N;i++){ const s=b.shot[i]; if(!s) continue; const cx=x+(i%N+.5)*cs, cy=y+(Math.floor(i/N)+.5)*cs;
+    if(s===1){ g.fillStyle='rgba(224,242,254,.75)'; g.beginPath(); g.arc(cx,cy,cs*.14,0,7); g.fill(); }
+    else { g.fillStyle='#f97316'; g.beginPath(); g.arc(cx,cy,cs*.3,0,7); g.fill(); g.fillStyle='#fde047'; g.beginPath(); g.arc(cx,cy,cs*.15,0,7); g.fill(); } }
+  if(label) T(label,x,y-18,18,'#bae6fd','left',700); }
+function btn(){ return G.phase==='setup'?[{k:'shuffle',x:80,y:700,w:220,h:60,l:'🔀 Shuffle'},{k:'start',x:340,y:700,w:220,h:60,l:'Start battle ▶'}]:[]; }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#082f49'); bg.addColorStop(1,'#020617'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  if(G.phase==='setup'){ T('Your fleet',W/2,50,34,'#e0f2fe','center',700); T('Shuffle until you like it, then start!',W/2,92,20,'#7dd3fc','center',500);
+    drawGrid(g,BIG,G.me,true,''); for(const b of btn()){ rr(b.x,b.y,b.w,b.h,16); g.fillStyle=b.k==='start'?'#facc15':'#0e7490'; g.fill(); T(b.l,b.x+b.w/2,b.y+b.h/2,24,b.k==='start'?'#082f49':'#ecfeff','center',700); } return; }
+  T('Shots '+G.shots,30,40,22,'#bae6fd','left',700);
+  const lt=G.cpu.ships.filter(s=>s.hits<s.L).length; T('Enemy ships left: '+lt,W-30,40,22,'#fca5a5','right',700);
+  const turnTxt=G.over?'':G.turn==='me'?'Your turn: tap the enemy waters':'CPU is aiming…';
+  T(G.msgT<1.4&&G.msg?G.msg:turnTxt,W/2,92,22,G.msgT<1.4&&G.msg?'#fde047':'#e0f2fe','center',700);
+  drawGrid(g,BIG,G.cpu,G.over,'ENEMY WATERS');
+  drawGrid(g,MINI,G.me,true,'YOUR FLEET');
+  // fleet status
+  let yy=650; for(const [lbl,b,col] of [['Enemy',G.cpu,'#fca5a5'],['You',G.me,'#86efac']]){ T(lbl,240,yy,18,col,'left',700); let xx=310; for(const s of b.ships){ for(let k=0;k<s.L;k++){ g.fillStyle=s.hits===s.L?'#7f1d1d':(lbl==='You'&&k<s.hits?'#f97316':'#94a3b8'); g.fillRect(xx+k*10,yy-7,8,14); } xx+=s.L*10+12; } yy+=40; }
+  if(G.turn==='me'&&!G.over){ g.strokeStyle='rgba(250,204,21,'+(.4+.3*Math.sin(G.t*5))+')'; g.lineWidth=4; rr(BIG.x-6,BIG.y-6,BIG.cs*N+12,BIG.cs*N+12,10); g.stroke(); }
+  for(const s of G.splash){ const k=s.t/.6; g.globalAlpha=1-k; g.strokeStyle=s.hit?'#fb923c':'#e0f2fe'; g.lineWidth=s.big?5:3; g.beginPath(); g.arc(s.x,s.y,(s.big?10:4)+k*(s.big?40:16),0,7); g.stroke(); g.globalAlpha=1; }
+}
+AK.init({ id:'fleetstrike', goals:[[600,'Beat the Easy CPU',100],[1500,'Beat the Hard CPU',400],[2200,'Score 2,200 vs Hard CPU',800]],
+  title:'Fleet Strike', icon:'⚓', W, H, accent:'#38bdf8', sub:'Hunt the hidden fleet. Sink them before they sink you!',
+  modes:[{k:'easy',n:'vs Easy CPU',d:'Fires a bit wild'},{k:'hard',n:'vs Hard CPU',d:'Hunts like a pro'}],
+  how:'Both sides hide 5 ships. On your turn, <b>tap a square</b> in the enemy waters to fire. A <b>hit</b> (orange) lets you fire again; a <b>miss</b> (white dot) passes the turn. Sink every enemy ship to win. Fewer shots means a bigger score.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return;
+    for(const b of btn()) if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h){ if(b.k==='shuffle'){ G.me=place(); AK.sfx('click'); } else { G.phase='play'; AK.sfx('power'); say('Battle stations!'); } return; }
+    if(G.phase!=='play') return; const c=Math.floor((pt.x-BIG.x)/BIG.cs), r=Math.floor((pt.y-BIG.y)/BIG.cs); if(c<0||r<0||c>=N||r>=N) return; myShot(r*N+c); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__FS={ get G(){ return G; }, cpuPick, fire, place, myShot, BIG };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
