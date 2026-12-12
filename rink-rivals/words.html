@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Word Lab</title>
+<link rel="stylesheet" href="apps.css">
+<style>
+body{background:radial-gradient(900px 600px at 80% 0,#7c2d1244,transparent),radial-gradient(700px 500px at 0 60%,#4c1d9544,transparent),#07070c}
+.sc{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}.sc::-webkit-scrollbar{display:none}
+.big{display:flex;gap:8px;margin:12px 0}.big input{flex:1;font-size:20px!important;padding:14px 16px!important}
+.grp h3{margin:16px 0 8px;font:800 14px system-ui;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+.ws{display:flex;flex-wrap:wrap;gap:8px}
+.w{background:var(--p2);border:1px solid var(--line);border-radius:12px;padding:7px 12px;font:700 15px system-ui;cursor:pointer;color:var(--tx)}
+.w:hover{border-color:var(--acc);background:var(--p3)}
+.w.pop{background:linear-gradient(135deg,#7c3aed55,#db277755);border-color:#c084fc}
+#battle{text-align:center}
+.word{font:900 clamp(40px,10vw,72px) system-ui;background:linear-gradient(135deg,#fbbf24,#f472b6,#a78bfa);-webkit-background-clip:text;background-clip:text;color:transparent;margin:6px 0}
+.timer{height:10px;border-radius:6px;background:var(--p3);overflow:hidden;margin:10px auto;max-width:520px}.timer i{display:block;height:100%;background:var(--grad);transition:width .25s linear}
+.got{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:12px;min-height:40px}
+.got span{background:#16a34a;border-radius:10px;padding:5px 10px;font:800 14px system-ui;animation:pop .25s}
+@keyframes pop{from{transform:scale(.4)}to{transform:scale(1)}}
+.shake{animation:sh .3s}@keyframes sh{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+.score{font:900 30px system-ui}
+</style>
+</head>
+<body>
+<script src="apps.js"></script>
+<script>APP.header('Word Lab','🔤')</script>
+<main>
+  <div class="sc" id="tabs"></div>
+  <div id="view"></div>
+  <div class="credit">Word data: Datamuse API. Some words are hidden to keep things friendly.</div>
+</main>
+<script>
+const {$,esc,get,toast,LSg,LSs,coins,daily,shuffle}=APP;
+const r13=s=>s.replace(/[a-z]/g,c=>String.fromCharCode((c.charCodeAt(0)-97+13)%26+97));
+const BSUB=r13('shpx fuvg phag avtt cbea fyhg juber ovgpu qvyqb cravf intva znfgheo betnfz ubeal frkhny obbo nffubyr onfgneq').split(' ');
+const BEX=new Set(r13('frk frkl nff nefr nefrf nffrf pbpx pbpxf qvpx qvpxf gvg gvgf gvggl ohgg ohggf uryy qnza qnzarq penc cvff cvffrq encr encrq encvat encvfg xvyy xvyyf xvyyrq xvyyre zheqre fhvpvqr qeht qehtf orre obbmr qehax jrrq ahqr anxrq ahqrf fhpx fhpxf fhpxre snt sntf ubr ubrf qlxr ubzb ergneq ergneqrq fcvp puvax xvxr tnl tnlf onat fperj fperjrq jnax gjng cevpx obyybpxf ohttre penpx zrgu urebva tha thaf fubbg fubg fgno qrnq qvr qvrq qrngu tbq tbqqnza wrex crr cbb chxr ones uhzc uhzcrq ohz ohzf fynir fynirf qebja unat unatrq xavsr obzo obzof jne jnef oybbq oybbql anmv greebe phz wvmm fchax gubat oen cnagvrf').split(' '));
+const ok=w=>{ w=String(w||'').toLowerCase().trim(); if(!/^[a-z][a-z' -]*$/.test(w)||w.length>24) return false; if(BEX.has(w)||/s?c?h?muck|^(boner|turd|nob|knob)s?$/.test(w)) return false; return !BSUB.some(b=>w.includes(b)) && !w.split(/[ -]/).some(p=>BEX.has(p)); };
+const TABS=[['rhyme','🎤 Rhymes'],['same','🔁 Same meaning'],['opp','↔️ Opposites'],['desc','🎨 Describe it'],['sound','🔊 Sounds like'],['battle','⚔️ Rhyme Battle']];
+let tab=LSg('wlTab','rhyme'), q=LSg('wlQ','star');
+const Q={rhyme:'rel_rhy',same:'ml',opp:'rel_ant',desc:'rel_jjb',sound:'sl'};
+const HINT={rhyme:'Words that rhyme with',same:'Words that mean about the same as',opp:'Opposites of',desc:'Words that describe',sound:'Words that sound like'};
+function tabs(){ $('#tabs').innerHTML=TABS.map(t=>`<button class="chip ${t[0]===tab?'on':''}" data-k="${t[0]}">${t[1]}</button>`).join(''); $('#tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{ tab=b.dataset.k; LSs('wlTab',tab); stopBattle(); tabs(); view(); }); }
+function view(){ if(tab==='battle') return battleHome();
+  $('#view').innerHTML=`<div class="big"><input class="in" id="q" value="${esc(q)}" placeholder="Type a word" autocomplete="off" autocapitalize="off"><button class="btn" id="go">Go</button></div><div class="muted" id="hint"></div><div id="res"></div>`;
+  $('#go').onclick=search; $('#q').onkeydown=e=>{ if(e.key==='Enter') search(); }; search(); }
+async function search(){ const v=$('#q').value.trim().toLowerCase(); if(!v) return; if(!ok(v)){ $('#res').innerHTML='<div class="card muted">Try a different word!</div>'; return; } q=v; LSs('wlQ',q);
+  $('#hint').innerHTML=`${HINT[tab]} <b>${esc(q)}</b>`; $('#res').innerHTML='<div class="load">Thinking…</div>';
+  try{ let d=await get(`https://api.datamuse.com/words?${Q[tab]}=${encodeURIComponent(q)}&md=f${tab==='desc'?'':'s'}&max=300`,{ttl:86400});
+    const fq0=x=>{ const t=(x.tags||[]).find(t=>t.startsWith('f:')); return t?+t.slice(2):0; }; d=d.filter(x=>ok(x.word)&&x.word!==q&&(tab==='desc'||fq0(x)>=.05)); if(tab==='desc'||tab==='same'||tab==='sound') d=d.slice(0,80);
+    const fq=x=>{ const t=(x.tags||[]).find(t=>t.startsWith('f:')); return t?+t.slice(2):0; };
+    if(!d.length){ $('#res').innerHTML='<div class="card muted">No words found. Try another one!</div>'; return; }
+    let html='';
+    if(tab==='rhyme'){ const by={}; d.forEach(x=>{ const n=x.numSyllables||1; (by[n]=by[n]||[]).push(x); }); Object.keys(by).sort((a,b)=>a-b).slice(0,5).forEach(n=>{ html+=`<div class="grp"><h3>${n} syllable${n>1?'s':''}</h3><div class="ws">${by[n].slice(0,60).map(x=>`<button class="w ${fq(x)>5?'pop':''}">${esc(x.word)}</button>`).join('')}</div></div>`; }); }
+    else html=`<div class="grp"><h3>${d.length} words</h3><div class="ws">${d.map(x=>`<button class="w ${fq(x)>5?'pop':''}">${esc(x.word)}</button>`).join('')}</div></div>`;
+    $('#res').innerHTML=html+'<div class="muted small" style="margin-top:12px">💜 Highlighted words are the most common ones. Tap any word to explore it.</div>';
+    document.querySelectorAll('#res .w').forEach(b=>b.onclick=()=>{ $('#q').value=b.textContent; search(); scrollTo({top:0,behavior:'smooth'}); });
+    daily('wordlab',10,'Word explorer');
+  }catch(e){ APP.err($('#res')); } }
+/* Rhyme Battle: type as many rhymes as you can before time runs out */
+const STARTS=['cat','star','cake','moon','bee','fun','game','light','snow','tree','king','play','ball','rain','blue','cool','sky','frog','fish','bear','car','day','hop','bell','pie','sing','toy','boat','cold','hat','zoom','dream','sweet','glow','space','spin','team','jump','rock','fly'];
+let B=null;
+const best=()=>LSg('wlBest',0);
+addEventListener('load',()=>{ try{ RRL.boards('words',[{id:'battle',name:'Rhyme Battle',mode:'max'}]); }catch(e){} });
+function battleHome(){ $('#view').innerHTML=`<div class="card" id="battle" style="margin-top:12px"><div style="font-size:44px">⚔️</div><h2 style="margin:6px 0">Rhyme Battle</h2><p class="muted">You get a word. Type as many rhymes as you can in 45 seconds! Longer words score more points.</p><div class="row" style="justify-content:center"><button class="btn" id="st">▶ Start</button><button class="btn g" id="lb">🏆 Leaderboard</button></div><p class="muted small">Your best: <b>${best()}</b> points</p></div>`;
+  $('#st').onclick=startBattle; $('#lb').onclick=()=>{ try{ RRL.show(); }catch(e){ toast('Leaderboard is loading'); } }; }
+async function startBattle(){ const w=shuffle(STARTS.slice())[0]; $('#battle').innerHTML='<div class="load">Getting ready…</div>';
+  let L=[]; try{ L=await get(`https://api.datamuse.com/words?rel_rhy=${w}&md=f&max=1000`,{ttl:86400}); }catch(e){ return APP.err($('#battle')); }
+  const set=new Map(); L.filter(x=>ok(x.word)&&!x.word.includes(' ')).forEach(x=>set.set(x.word,x));
+  B={w,set,got:[],score:0,end:Date.now()+45000,t:0};
+  $('#battle').innerHTML=`<div class="muted">Rhyme with…</div><div class="word">${esc(w)}</div><div class="timer"><i id="bar" style="width:100%"></i></div>
+    <div class="big" style="max-width:520px;margin:12px auto"><input class="in" id="ty" placeholder="Type a rhyme + Enter" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn" id="add">✔</button></div>
+    <div class="score"><span id="sc">0</span> pts</div><div class="got" id="got"></div>`;
+  const add=()=>{ const i=$('#ty'), v=i.value.trim().toLowerCase(); i.value=''; if(!v) return; const x=B.set.get(v);
+    if(x&&!B.got.includes(v)){ B.got.push(v); const pts=10*(x.numSyllables||1)+(v.length>5?5:0); B.score+=pts; $('#sc').textContent=B.score; $('#got').insertAdjacentHTML('beforeend',`<span>${esc(v)} +${pts}</span>`); }
+    else { i.classList.remove('shake'); void i.offsetWidth; i.classList.add('shake'); if(B.got.includes(v)) toast('Already got that one!',1200); } i.focus(); };
+  $('#add').onclick=add; $('#ty').onkeydown=e=>{ if(e.key==='Enter') add(); }; $('#ty').focus();
+  B.t=setInterval(()=>{ const left=B.end-Date.now(); const bar=$('#bar'); if(bar) bar.style.width=Math.max(0,left/450)+'%'; if(left<=0) endBattle(); },250); }
+function stopBattle(){ if(B&&B.t) clearInterval(B.t); B=null; }
+function endBattle(){ clearInterval(B.t); const b=B; B=null; const nb=b.score>best(); if(nb) LSs('wlBest',b.score);
+  try{ RRL.post('battle',b.score,b.score+' pts · '+b.got.length+' rhymes'); }catch(e){}
+  const day=new Date().toDateString(), pc=LSg('wlPlays',{d:'',n:0}); if(pc.d!==day){ pc.d=day; pc.n=0; } if(pc.n<5&&b.score>0){ pc.n++; LSs('wlPlays',pc); coins(Math.min(60,Math.round(b.score/4)),'Rhyme Battle'); }
+  const fq=x=>{ const t=(x.tags||[]).find(t=>t.startsWith('f:')); return t?+t.slice(2):0; };
+  const missed=[...b.set.values()].filter(x=>!b.got.includes(x.word)).sort((a,c)=>fq(c)-fq(a)).slice(0,14).map(x=>x.word);
+  $('#battle').innerHTML=`<div style="font-size:44px">${b.score>=150?'🏆':b.score>=60?'🎉':'👏'}</div><h2 style="margin:4px 0">${b.score} points${nb?' · New best!':''}</h2><p class="muted">You found ${b.got.length} rhyme${b.got.length===1?'':'s'} for <b>${esc(b.w)}</b>.</p>
+    <div class="got">${b.got.map(g=>`<span>${esc(g)}</span>`).join('')}</div>${missed.length?`<p class="muted small" style="margin-top:14px">Some you missed:</p><div class="ws" style="justify-content:center">${missed.map(m=>`<span class="w">${esc(m)}</span>`).join('')}</div>`:''}
+    <div class="row" style="justify-content:center;margin-top:16px"><button class="btn" id="st">🔁 Play again</button><button class="btn g" id="lb">🏆 Leaderboard</button></div>`;
+  $('#st').onclick=startBattle; $('#lb').onclick=()=>{ try{ RRL.show(); }catch(e){} }; }
+tabs(); view();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

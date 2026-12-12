@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Live Scores</title>
+<link rel="stylesheet" href="apps.css">
+<style>
+body{background:radial-gradient(900px 600px at 80% 0,#14532d44,transparent),radial-gradient(700px 500px at 0 60%,#1e3a8a33,transparent),#07070c}
+.sc{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}.sc::-webkit-scrollbar{display:none}
+.days{display:flex;gap:6px;align-items:center;justify-content:center;margin:12px 0}
+.days b{min-width:160px;text-align:center;font:900 17px system-ui}
+#games{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.g{background:var(--p1);border:1px solid var(--line);border-radius:18px;padding:12px 14px;position:relative}
+.g.live{border-color:#ef4444aa;box-shadow:0 0 0 1px #ef444433,0 8px 30px #ef444422}
+.tm{display:flex;align-items:center;gap:10px;padding:6px 0;border-radius:10px}
+.tm .bd{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font:900 12px system-ui;color:#fff;flex:none;text-shadow:0 1px 2px #0008}
+.tm .nm{flex:1;min-width:0}.tm .nm b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tm .nm span{font-size:12px;color:var(--mut)}
+.tm .pt{font:900 26px system-ui;min-width:44px;text-align:right}
+.tm.lose{opacity:.55}
+.tm.pick{cursor:pointer}.tm.pick:hover{background:var(--p2)}
+.tm.mine .nm b::after{content:' ⭐ your pick';font:700 11px system-ui;color:#fbbf24}
+.st{display:flex;justify-content:space-between;align-items:center;font:700 13px system-ui;color:var(--mut);margin-bottom:4px}
+.lv{color:#fca5a5}.lv::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#ef4444;margin-right:6px;animation:pl 1s infinite alternate}
+@keyframes pl{to{opacity:.2}}
+.ft{font-size:12px;color:var(--mut);margin-top:4px}
+.tip{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:10px 12px;margin-top:12px;font-size:14px}
+</style>
+</head>
+<body>
+<script src="apps.js"></script>
+<script>APP.header('Live Scores','🏆')</script>
+<main>
+  <p class="sub">Real scores from real games, updating live. Before a game starts, tap the team you think will win. Get it right for coins!</p>
+  <div class="sc" id="lg"></div>
+  <div class="days"><button class="chip" id="prev">◀</button><b id="day">Today</b><button class="chip" id="next">▶</button><button class="chip" id="tod">Today</button></div>
+  <div id="games"><div class="load">Getting scores…</div></div>
+  <div class="tip" id="tally"></div>
+  <div class="credit">Scores: ESPN public scoreboard. Updates every 30 seconds while a game is live. Team names belong to their leagues and teams.</div>
+</main>
+<script>
+const {$,esc,get,toast,LSg,LSs,coins}=APP;
+const LG=[['nba','🏀 NBA','basketball/nba'],['nfl','🏈 NFL','football/nfl'],['nhl','🏒 NHL','hockey/nhl'],['mlb','⚾ MLB','baseball/mlb'],['epl','⚽ Premier League','soccer/eng.1'],['mls','⚽ MLS','soccer/usa.1'],['ucl','⚽ Champions League','soccer/uefa.champions'],['wnba','🏀 WNBA','basketball/wnba'],['cfb','🏈 College Football','football/college-football'],['cbb','🏀 College Hoops','basketball/mens-college-basketball']];
+let lg=LSg('scLg','nba'), off=0, timer=0;
+const ymd=d=>d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');
+const picks=()=>LSg('scPicks',{});
+function tabs(){ $('#lg').innerHTML=LG.map(l=>`<button class="chip ${l[0]===lg?'on':''}" data-k="${l[0]}">${l[1]}</button>`).join(''); $('#lg').querySelectorAll('button').forEach(b=>b.onclick=()=>{ lg=b.dataset.k; LSs('scLg',lg); tabs(); load(); }); }
+function dayLabel(){ const d=new Date(Date.now()+off*864e5); $('#day').textContent=off===0?'Today':off===-1?'Yesterday':off===1?'Tomorrow':d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}); return d; }
+function hex(c){ return /^[0-9a-f]{6}$/i.test(c||'')?'#'+c:'#475569'; }
+function team(c,ev,state,P){ const t=c.team||{}, rec=(c.records&&c.records[0]&&c.records[0].summary)||'';
+  const lose=state==='post'&&c.winner===false&&!ev.tie, mine=P[ev.id]===t.id, canPick=state==='pre';
+  return `<div class="tm ${lose?'lose':''} ${mine?'mine':''} ${canPick?'pick':''}" data-ev="${ev.id}" data-t="${esc(t.id)}" data-n="${esc(t.shortDisplayName||t.displayName||'')}"><span class="bd" style="background:linear-gradient(135deg,${hex(t.color)},${hex(t.alternateColor)})">${esc(t.abbreviation||'?')}</span>
+    <span class="nm"><b>${esc(t.displayName||t.name||'')}</b><span>${c.homeAway==='home'?'Home':'Away'}${rec?' · '+esc(rec):''}</span></span><span class="pt">${state==='pre'?'':esc(c.score==null?'':c.score)}</span></div>`; }
+function settle(evs){ const P=picks(), done=LSg('scDone',{}); let won=0,n=0;
+  evs.forEach(ev=>{ const id=ev.id; if(!P[id]||done[id]) return; const c=ev.competitions[0]; if(c.status.type.state!=='post') return; const w=c.competitors.find(x=>x.winner); done[id]=w?(w.team.id===P[id]?'W':'L'):'D'; if(done[id]==='W'){ won++; } n++; });
+  if(n){ LSs('scDone',done); if(won){ coins(30*won,'Called it! Sports pick'); toast(`🎯 You called ${won} game${won>1?'s':''} right!`); } } }
+function tally(){ const d=Object.values(LSg('scDone',{})), w=d.filter(x=>x==='W').length, l=d.filter(x=>x==='L').length, open=Object.keys(picks()).length-d.length;
+  $('#tally').innerHTML=`🎯 Your picks: <b>${w}</b> right · <b>${l}</b> wrong${open>0?` · <b>${open}</b> waiting`:''}${w+l?` · ${Math.round(100*w/(w+l))}% correct`:''}. Each correct pick earns coins.`; }
+async function load(quiet){ clearTimeout(timer); const L=LG.find(x=>x[0]===lg), d=dayLabel(); if(!quiet) $('#games').innerHTML='<div class="load">Getting scores…</div>';
+  try{ const data=await get(`https://site.api.espn.com/apis/site/v2/sports/${L[2]}/scoreboard?dates=${ymd(d)}`,{ttl:off<0?600:25});
+    const evs=data.events||[]; settle(evs); tally(); const P=picks();
+    if(!evs.length){ $('#games').innerHTML=`<div class="card muted">No ${esc(L[1].replace(/^\S+ /,''))} games on this day. Try another day or sport.</div>`; return; }
+    evs.sort((a,b)=>{ const o={in:0,pre:1,post:2}; return o[a.status.type.state]-o[b.status.type.state]||new Date(a.date)-new Date(b.date); });
+    let live=false;
+    $('#games').innerHTML=evs.map(ev=>{ const c=ev.competitions[0], s=c.status.type, state=s.state; if(state==='in') live=true;
+      const cs=[...c.competitors].sort((a,b)=>a.homeAway==='away'?-1:1);
+      const when=state==='pre'?new Date(ev.date).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'';
+      const tv=(c.broadcasts&&c.broadcasts[0]&&c.broadcasts[0].names||[]).join(', ');
+      const res=LSg('scDone',{})[ev.id];
+      return `<div class="g ${state==='in'?'live':''}"><div class="st"><span class="${state==='in'?'lv':''}">${state==='pre'?'⏰ '+esc(when):esc(s.shortDetail||s.detail||'')}</span><span>${res==='W'?'🎯 You called it!':res==='L'?'❌ Missed it':P[ev.id]&&state!=='pre'?'⭐ Picked':''}</span></div>
+        ${cs.map(x=>team(x,ev,state,P)).join('')}<div class="ft">${esc((c.venue&&c.venue.fullName)||'')}${tv?' · 📺 '+esc(tv):''}${state==='pre'&&!P[ev.id]?' · Tap a team to pick':''}</div></div>`; }).join('');
+    document.querySelectorAll('.tm.pick').forEach(el=>el.onclick=()=>{ const P=picks(); P[el.dataset.ev]=el.dataset.t; LSs('scPicks',P); toast(`⭐ You picked ${el.dataset.n}!`); load(true); });
+    if(live&&off===0) timer=setTimeout(()=>load(true),30000);
+  }catch(e){ if(!quiet) APP.err($('#games')); } }
+$('#prev').onclick=()=>{ off--; load(); }; $('#next').onclick=()=>{ off++; load(); }; $('#tod').onclick=()=>{ off=0; load(); };
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&off===0) load(true); });
+tabs(); tally(); load();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

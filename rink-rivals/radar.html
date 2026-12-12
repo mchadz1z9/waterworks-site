@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Storm Radar</title>
+<link rel="stylesheet" href="apps.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+main{max-width:1280px}
+#mapw{position:relative;border-radius:18px;overflow:hidden;border:1px solid var(--line);height:min(68vh,640px);min-height:360px}
+#map{position:absolute;inset:0;background:#0b0f19}
+.leaflet-container{font:600 13px system-ui}
+.leaflet-control-attribution{background:#0008!important;color:#cbd5e1!important}.leaflet-control-attribution a{color:#93c5fd!important}
+.leaflet-bar a{background:#1b1b28!important;color:#fff!important;border-color:#2a2a3c!important}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#12121b;color:#f2f2f7;border:1px solid #2a2a3c}
+.ctl{position:absolute;left:10px;right:10px;bottom:28px;z-index:500;display:flex;gap:10px;align-items:center;background:#07070cdd;backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:16px;padding:8px 12px}
+.ctl input{flex:1;accent-color:#a855f7}
+.ctl b{min-width:92px;text-align:right;font:800 14px system-ui}
+#pl{width:42px;height:42px;border-radius:12px;border:0;background:var(--grad);color:#fff;font-size:18px;cursor:pointer;flex:none}
+.leg{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);margin-top:10px;flex-wrap:wrap}
+.leg i{display:inline-block;width:150px;height:10px;border-radius:6px;background:linear-gradient(90deg,#9be1ff,#0ea5e9,#22c55e,#facc15,#f97316,#ef4444,#d946ef)}
+.wx{display:flex;gap:10px;align-items:center}.wx .e{font-size:30px}
+</style>
+</head>
+<body>
+<script src="apps.js"></script>
+<script>APP.header('Storm Radar','🌧️')</script>
+<main>
+  <p class="sub">Live rain and snow radar for the whole world. Press play to watch storms move! Tap anywhere on the map to check the weather there.</p>
+  <div class="row" style="margin-bottom:10px"><button class="chip" id="me">📍 My location</button><button class="chip" data-z="2">🌍 Whole world</button><button class="chip" data-p="39,-97,4">🇺🇸 USA</button><button class="chip" data-p="52,5,4">🇪🇺 Europe</button><button class="chip" data-p="-25,134,4">🇦🇺 Australia</button><button class="chip" data-p="22,80,4">🌏 Asia</button><button class="chip" id="snow">❄️ Snow colours: on</button></div>
+  <div id="mapw"><div id="map"></div><div class="ctl"><button id="pl" aria-label="Play">▶</button><input type="range" id="sl" min="0" max="0" value="0"><b id="tm">…</b></div></div>
+  <div class="leg">Light <i></i> Heavy · Radar shows the past 2 hours. "Now" is the latest picture.</div>
+  <div class="card" id="here" style="margin-top:12px"><span class="muted">Tap the map to see the weather anywhere.</span></div>
+  <div class="credit">Radar: RainViewer. Map: Esri, © OpenStreetMap contributors. Weather: Open-Meteo. Never go outside during thunder and lightning.</div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const {$,esc,get,toast,LSg,LSs,daily}=APP;
+const c0=LSg('dgCity',null);
+const map=L.map('map',{worldCopyJump:true,zoomControl:true,minZoom:2,maxZoom:10}).setView(c0?[c0.la,c0.lo]:[30,0],c0?6:2);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16,attribution:'Map © Esri, HERE, Garmin, © OpenStreetMap contributors'}).addTo(map);
+const labels=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',{maxZoom:16,pane:'shadowPane'}).addTo(map);
+let frames=[],host='',layers={},idx=0,playing=false,tmr=0,snow=LSg('rdSnow',true);
+const fmt=t=>new Date(t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+function layerFor(f){ const k=f.path+(snow?'s':''); if(!layers[k]) layers[k]=L.tileLayer(host+f.path+'/256/{z}/{x}/{y}/2/1_'+(snow?1:0)+'.png',{opacity:0,maxNativeZoom:7,maxZoom:10,zIndex:5,attribution:'Radar © RainViewer'}); return layers[k]; }
+function show(i){ if(!frames.length) return; idx=(i+frames.length)%frames.length; const f=frames[idx], cur=layerFor(f); if(!map.hasLayer(cur)) cur.addTo(map);
+  Object.values(layers).forEach(l=>{ if(l!==cur&&map.hasLayer(l)) l.setOpacity(0); }); cur.setOpacity(.75);
+  const nx=frames[(idx+1)%frames.length], nl=layerFor(nx); if(!map.hasLayer(nl)) nl.addTo(map);
+  $('#sl').value=idx; $('#tm').textContent=idx===frames.length-1?'Now':fmt(f.time); }
+async function loadFrames(){ if(playing&&frames.length) return; try{ const d=await get('https://api.rainviewer.com/public/weather-maps.json',{ttl:300}); host=d.host; frames=(d.radar.past||[]).concat(d.radar.nowcast||[]); $('#sl').max=frames.length-1; show(frames.length-1); }catch(e){ $('#tm').textContent='offline'; toast('Radar could not load. Try again soon.'); } }
+function play(on){ playing=on; $('#pl').textContent=on?'⏸':'▶'; clearInterval(tmr); if(on){ tmr=setInterval(()=>show(idx+1),650); daily('radar',20,'Storm watcher'); } }
+$('#pl').onclick=()=>play(!playing); $('#sl').oninput=e=>{ play(false); show(+e.target.value); };
+$('#snow').textContent='❄️ Snow colours: '+(snow?'on':'off');
+$('#snow').onclick=()=>{ snow=!snow; LSs('rdSnow',snow); Object.values(layers).forEach(l=>map.removeLayer(l)); layers={}; $('#snow').textContent='❄️ Snow colours: '+(snow?'on':'off'); show(idx); };
+document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{ const [a,o,z]=b.dataset.p.split(',').map(Number); map.flyTo([a,o],z); });
+document.querySelector('[data-z]').onclick=()=>map.flyTo([25,0],2);
+$('#me').onclick=()=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>{ const la=+p.coords.latitude.toFixed(2), lo=+p.coords.longitude.toFixed(2); LSs('dgCity',{n:'Your location',la,lo}); map.flyTo([la,lo],7); wx(la,lo); },()=>toast('Location was not allowed.')):toast('Location is not available.');
+const WMO={0:['☀️','Clear'],1:['🌤️','Mostly clear'],2:['⛅','Partly cloudy'],3:['☁️','Cloudy'],45:['🌫️','Fog'],48:['🌫️','Frosty fog'],51:['🌦️','Light drizzle'],53:['🌦️','Drizzle'],55:['🌧️','Heavy drizzle'],61:['🌦️','Light rain'],63:['🌧️','Rain'],65:['🌧️','Heavy rain'],66:['🧊','Freezing rain'],67:['🧊','Freezing rain'],71:['🌨️','Light snow'],73:['🌨️','Snow'],75:['❄️','Heavy snow'],77:['🌨️','Snow grains'],80:['🌦️','Showers'],81:['🌧️','Showers'],82:['⛈️','Big showers'],85:['🌨️','Snow showers'],86:['❄️','Snow showers'],95:['⛈️','Thunderstorm'],96:['⛈️','Storm with hail'],99:['⛈️','Storm with hail']};
+let pin=null;
+async function wx(la,lo){ const F=LSg('dgF',false); $('#here').innerHTML='<div class="load">Checking…</div>'; if(pin) map.removeLayer(pin); pin=L.circleMarker([la,lo],{radius:8,color:'#f0abfc',weight:3,fillColor:'#a855f7',fillOpacity:.8}).addTo(map);
+  try{ const d=await get(`https://api.open-meteo.com/v1/forecast?latitude=${la.toFixed(2)}&longitude=${lo.toFixed(2)}&current=temperature_2m,weather_code,wind_speed_10m,precipitation,is_day&timezone=auto${F?'&temperature_unit=fahrenheit&wind_speed_unit=mph':''}`,{ttl:600});
+    let nm=''; try{ const g=await get(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${la.toFixed(2)}&longitude=${lo.toFixed(2)}&localityLanguage=en`,{ttl:86400}); nm=[g.locality||g.city,g.countryName].filter(Boolean).join(', '); }catch(e){}
+    const c=d.current, w=WMO[c.weather_code]||['🌡️','Weather'], e=(!c.is_day&&c.weather_code<=1)?'🌙':w[0];
+    $('#here').innerHTML=`<div class="wx"><span class="e">${e}</span><div><b style="font:900 22px system-ui">${Math.round(c.temperature_2m)}°${F?'F':'C'}</b> · ${esc(w[1])}<div class="muted small">${esc(nm||la.toFixed(1)+', '+lo.toFixed(1))} · 💨 ${Math.round(c.wind_speed_10m)} ${F?'mph':'km/h'}${c.precipitation?` · 💧 ${c.precipitation} mm`:''}</div></div></div>`;
+  }catch(e){ APP.err($('#here'),'Weather is busy right now. Try again.'); } }
+map.on('click',e=>{ const ll=e.latlng.wrap(); wx(ll.lat,ll.lng); });
+loadFrames(); setInterval(loadFrames,5*60*1000);
+if(c0) wx(c0.la,c0.lo);
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

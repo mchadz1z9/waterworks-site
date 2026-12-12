@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Nature Near You</title>
+<link rel="stylesheet" href="apps.css">
+<style>
+body{background:radial-gradient(900px 600px at 80% 0,#16653444,transparent),radial-gradient(700px 500px at 0 60%,#0c4a6e33,transparent),#07070c}
+.place{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.place b{font:900 18px system-ui}
+.sc{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}.sc::-webkit-scrollbar{display:none}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-top:12px}
+.spc{background:var(--p1);border:1px solid var(--line);border-radius:16px;overflow:hidden;cursor:pointer;position:relative;transition:transform .15s}
+.spc:hover{transform:translateY(-3px)}
+.spc img{width:100%;aspect-ratio:1;object-fit:cover;display:block;background:var(--p2)}
+.spc .t{padding:8px 10px}.spc .t b{display:block;font:800 14px system-ui;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spc .t span{font-size:12px;color:var(--mut)}
+.spc .ok{position:absolute;top:8px;right:8px;background:#16a34a;border-radius:999px;padding:2px 8px;font:800 12px system-ui}
+#dlg{position:fixed;inset:0;z-index:60;background:#000b;display:none;align-items:center;justify-content:center;padding:14px}
+#dlg.on{display:flex}
+#dlg .box{background:var(--p1);border:1px solid var(--line);border-radius:20px;max-width:640px;width:100%;max-height:90vh;overflow:auto}
+#dlg img{width:100%;max-height:52vh;object-fit:contain;background:#000;display:block}
+#dlg .in2{padding:14px}
+.cs{display:inline-block;border-radius:999px;padding:3px 10px;font:800 12px system-ui;margin:4px 6px 0 0;background:var(--p3)}
+.stat{font:900 26px system-ui}
+</style>
+</head>
+<body>
+<script src="apps.js"></script>
+<script>APP.header('Nature Near You','🦉')</script>
+<main>
+  <p class="sub">Real animals and plants that people spotted near you, from the iNaturalist community. Go outside and see how many you can find!</p>
+  <div class="card">
+    <div class="place"><span>📍</span><b id="pn">…</b><span class="sp0" style="flex:1"></span><button class="chip" id="chg">Change place</button></div>
+    <div id="pform" style="display:none;margin-bottom:10px">
+      <div class="row"><input class="in" id="city" placeholder="Type a city or town" style="flex:1;min-width:180px"><button class="btn" id="go">Search</button><button class="btn g" id="gl">📍 Use my location</button></div>
+      <div class="muted small" style="margin:10px 0 6px">Or visit a wild place:</div>
+      <div class="sc" id="famous"></div>
+    </div>
+    <div class="sc" id="grp"></div>
+    <div class="sc" id="when" style="margin-top:6px"></div>
+  </div>
+  <div class="row" style="margin-top:14px;justify-content:space-between">
+    <div><span class="stat" id="nSp">0</span> <span class="muted">kinds found here</span></div>
+    <div><span class="stat" id="nMe">0</span> <span class="muted">on your spotted list</span> <button class="chip" id="mine">⭐ My list</button></div>
+  </div>
+  <div id="list"><div class="load">Looking for wildlife…</div></div>
+  <div class="row" style="justify-content:center;margin-top:14px"><button class="btn g" id="more" style="display:none">Show more</button></div>
+  <div class="credit">Sightings and photos: iNaturalist community (each photo's credit is shown). Descriptions: Wikipedia. Always explore outdoors with a grown-up, and never touch or feed wild animals.</div>
+</main>
+<div id="dlg"><div class="box" id="dbox"></div></div>
+<script>
+const {$,esc,get,toast,LSg,LSs,coins}=APP;
+const GROUPS=[['all','🌎 Everything',''],['Aves','🐦 Birds','Aves'],['Mammalia','🦊 Mammals','Mammalia'],['Insecta','🦋 Bugs','Insecta'],['Reptilia','🦎 Reptiles','Reptilia'],['Amphibia','🐸 Frogs','Amphibia'],['Actinopterygii','🐟 Fish','Actinopterygii'],['Mollusca','🐚 Shells','Mollusca'],['Plantae','🌳 Plants','Plantae'],['Fungi','🍄 Mushrooms','Fungi']];
+const WHEN=[['m','This month',30],['y','This year',365],['a','All time',0]];
+const FAMOUS=[['Yellowstone, USA',44.6,-110.5],['Amazon rainforest',-3.1,-60.0],['Serengeti, Tanzania',-2.3,34.8],['Great Barrier Reef',-18.3,147.7],['Galápagos Islands',-0.7,-90.4],['Borneo',1.5,114.0],['Scottish Highlands',57.1,-4.7],['Costa Rica',10.3,-84.8],['Madagascar',-19.0,46.9],['Alaska',61.2,-149.9],['Tokyo, Japan',35.68,139.7],['Sydney, Australia',-33.87,151.2]];
+let st={g:LSg('ntG','Aves'),w:LSg('ntW','y'),page:1,items:[],mine:false};
+const spotted=()=>LSg('ntSpot',{});
+function place(){ return LSg('ntPlace',null)||LSg('dgCity',null); }
+function chips(el,arr,cur,on){ el.innerHTML=arr.map(a=>`<button class="chip ${a[0]===cur?'on':''}" data-k="${a[0]}">${a[1]}</button>`).join(''); el.querySelectorAll('button').forEach(b=>b.onclick=()=>on(b.dataset.k)); }
+function draw(){ chips($('#grp'),GROUPS,st.g,k=>{ st.g=k; LSs('ntG',k); st.mine=false; load(true); draw(); }); chips($('#when'),WHEN,st.w,k=>{ st.w=k; LSs('ntW',k); st.mine=false; load(true); draw(); }); $('#nMe').textContent=Object.keys(spotted()).length; }
+function setPlace(p){ LSs('ntPlace',p); $('#pform').style.display='none'; $('#pn').textContent=p.n; st.mine=false; load(true); }
+$('#chg').onclick=()=>{ const f=$('#pform'); f.style.display=f.style.display==='none'?'block':'none'; };
+$('#famous').innerHTML=FAMOUS.map((f,i)=>`<button class="chip" data-i="${i}">${esc(f[0])}</button>`).join('');
+$('#famous').querySelectorAll('button').forEach(b=>b.onclick=()=>{ const f=FAMOUS[+b.dataset.i]; setPlace({n:f[0],la:f[1],lo:f[2],wild:1}); });
+const go=async()=>{ const q=$('#city').value.trim(); if(!q) return; try{ const r=(await get('https://geocoding-api.open-meteo.com/v1/search?count=1&name='+encodeURIComponent(q),{ttl:86400})).results; if(!r||!r[0]) return toast('Place not found. Try another spelling.'); setPlace({n:r[0].name+(r[0].country_code?', '+r[0].country_code:''),la:r[0].latitude,lo:r[0].longitude}); }catch(e){ toast('Search is busy. Try again.'); } };
+$('#go').onclick=go; $('#city').onkeydown=e=>{ if(e.key==='Enter') go(); };
+$('#gl').onclick=()=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>setPlace({n:'Near you',la:+p.coords.latitude.toFixed(2),lo:+p.coords.longitude.toFixed(2)}),()=>toast('Location was not allowed. Type a place instead.')):toast('Location is not available. Type a place.');
+function card(t,count){ const s=spotted()[t.id]; const nm=t.preferred_common_name||t.name; const ph=t.default_photo&&(t.default_photo.medium_url||t.default_photo.square_url);
+  return `<div class="spc" data-id="${t.id}">${s?'<span class="ok">✓ spotted</span>':''}<img loading="lazy" alt="${esc(nm)}" src="${esc(ph||'')}"><div class="t"><b>${esc(nm.replace(/^\w/,c=>c.toUpperCase()))}</b><span>${count!=null?count.toLocaleString()+' sightings':esc(t.name)}</span></div></div>`; }
+function bind(){ document.querySelectorAll('#list .spc').forEach(el=>el.onclick=()=>detail(+el.dataset.id)); }
+async function load(reset){ const p=place(); if(!p){ $('#pn').textContent='Pick a place'; $('#pform').style.display='block'; $('#list').innerHTML='<div class="card muted">Choose your town, use your location, or visit a famous wild place to see what lives there.</div>'; return; }
+  $('#pn').textContent=p.n; if(reset){ st.page=1; st.items=[]; $('#list').innerHTML='<div class="load">Looking for wildlife…</div>'; }
+  const w=WHEN.find(x=>x[0]===st.w), g=GROUPS.find(x=>x[0]===st.g);
+  let u=`https://api.inaturalist.org/v1/observations/species_counts?lat=${p.la}&lng=${p.lo}&radius=${p.wild?80:40}&quality_grade=research&photos=true&per_page=30&page=${st.page}&locale=en`;
+  if(g&&g[2]) u+='&iconic_taxa='+g[2]; if(w&&w[2]){ const d=new Date(Date.now()-w[2]*864e5); u+='&d1='+d.toISOString().slice(0,10); }
+  try{ const d=await get(u,{ttl:3600}); $('#nSp').textContent=(d.total_results||0).toLocaleString();
+    const rs=(d.results||[]).filter(r=>r.taxon&&r.taxon.default_photo); rs.forEach(r=>st.items.push(r));
+    if(!st.items.length){ $('#list').innerHTML='<div class="card muted">Nobody has posted any of these here yet. Try "All time", a different group, or another place.</div>'; $('#more').style.display='none'; return; }
+    $('#list').innerHTML=st.items.map(r=>card(r.taxon,r.count)).join(''); bind();
+    $('#more').style.display=(d.total_results>st.page*30)?'inline-flex':'none';
+  }catch(e){ APP.err($('#list')); $('#more').style.display='none'; } }
+$('#more').onclick=()=>{ st.page++; load(false); };
+$('#mine').onclick=()=>{ st.mine=!st.mine; if(!st.mine) return load(true); const S=Object.values(spotted()).sort((a,b)=>b.at-a.at); $('#more').style.display='none';
+  $('#list').innerHTML=S.length?S.map(s=>card({id:s.id,preferred_common_name:s.n,name:s.sci,default_photo:{medium_url:s.ph}},null)).join(''):'<div class="card muted">Your spotted list is empty. When you see one of these in real life, open it and tap "I spotted this!".</div>'; bind(); };
+async function detail(id){ $('#dlg').classList.add('on'); $('#dbox').innerHTML='<div class="load">Loading…</div>';
+  try{ const t=(await get('https://api.inaturalist.org/v1/taxa/'+id+'?locale=en',{ttl:86400})).results[0]; const nm=(t.preferred_common_name||t.name).replace(/^\w/,c=>c.toUpperCase());
+    const ph=t.default_photo||{}; const big=(ph.medium_url||'').replace('/medium.','/large.');
+    const txt=(t.wikipedia_summary||'').replace(/<[^>]+>/g,'').replace(/\s+/g,' ').trim();
+    const cons=t.conservation_status&&t.conservation_status.status_name; const S=spotted(), on=!!S[id];
+    $('#dbox').innerHTML=`<img src="${esc(big||ph.medium_url||'')}" alt="${esc(nm)}" onerror="this.src='${esc(ph.medium_url||'')}'"><div class="in2"><h2 style="margin:0">${esc(nm)}</h2><div class="muted"><i>${esc(t.name)}</i></div>
+      <div><span class="cs">${(t.observations_count||0).toLocaleString()} sightings worldwide</span>${cons?`<span class="cs" style="background:#7c2d12">⚠️ ${esc(cons)}</span>`:''}${t.extinct?'<span class="cs">Extinct</span>':''}</div>
+      <p>${esc(txt||'No description yet.')}</p><div class="muted small">${esc(ph.attribution||'')}</div>
+      <div class="row" style="margin-top:12px"><button class="btn ${on?'g':''}" id="spot">${on?'✓ On your list (tap to remove)':'👀 I spotted this!'}</button>${t.wikipedia_url?`<a class="btn g" href="${esc(t.wikipedia_url)}" target="_blank" rel="noopener">📖 Read more</a>`:''}<button class="btn g" id="cls">Close</button></div></div>`;
+    $('#cls').onclick=close; $('#spot').onclick=()=>{ const S=spotted(); if(S[id]) delete S[id]; else { S[id]={id,n:nm,sci:t.name,ph:ph.medium_url||'',at:Date.now()}; const day=new Date().toDateString(), dc=LSg('ntCoins',{d:'',n:0}); if(dc.d!==day){ dc.d=day; dc.n=0; } if(dc.n<10){ dc.n++; LSs('ntCoins',dc); coins(15,'Nature spotter'); } toast('👀 Added to your spotted list!'); } LSs('ntSpot',S); draw(); detail(id); document.querySelectorAll(`#list .spc[data-id="${id}"]`).forEach(el=>{ const k=el.querySelector('.ok'); if(S[id]&&!k) el.insertAdjacentHTML('afterbegin','<span class="ok">✓ spotted</span>'); if(!S[id]&&k) k.remove(); }); };
+  }catch(e){ $('#dbox').innerHTML='<div class="in2"><div class="err">Could not load this one.</div><button class="btn g" onclick="close()">Close</button></div>'; } }
+function close(){ $('#dlg').classList.remove('on'); }
+$('#dlg').onclick=e=>{ if(e.target.id==='dlg') close(); }; document.addEventListener('keydown',e=>{ if(e.key==='Escape') close(); });
+draw(); load(true);
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
