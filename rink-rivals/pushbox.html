@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Push Box</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Push Box: a warehouse pushing puzzle. Every room is built backwards from the solved state, so it can always be solved,
+   and a breadth-first solver works out the fewest moves (par). */
+(function(){
+const W=640, H=860, {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const CFG={easy:{n:7,boxes:2,lv:8,par0:8},classic:{n:8,boxes:3,lv:10,par0:12},hard:{n:8,boxes:4,lv:10,par0:16,wp:.2}};
+let G=null;
+function seeded(seed){ let s=seed>>>0||1; return ()=>{ s^=s<<13; s>>>=0; s^=s>>17; s^=s<<5; s>>>=0; return s/4294967296; }; }
+function solve(n,wall,goals,p,boxes,cap){ const D=[1,-1,n,-n]; const gs=new Set(goals); const key=(p,b)=>p+':'+b.join(',');
+  const live=new Array(n*n).fill(false); const st=goals.slice(); for(const g of goals) live[g]=true;
+  while(st.length){ const t=st.pop(); for(const d of D){ const a=t-d, b=t-2*d; if(a<0||b<0||a>=n*n||b>=n*n) continue; if(!wall[a]&&!wall[b]&&!live[a]){ live[a]=true; st.push(a); } } }
+  const start=boxes.slice().sort((a,b)=>a-b); if(start.some(b=>!live[b])) return null; const seen=new Map([[key(p,start),null]]); let fr=[[p,start]], d=0;
+  while(fr.length){ const nx=[]; for(const [pp,bb] of fr){ if(bb.every(x=>gs.has(x))) return {par:d,seen:seen.size,first:firstMove(seen,key(pp,bb))};
+      for(let k=0;k<4;k++){ const np=pp+D[k]; if(wall[np]) continue; let nb=bb; const bi=bb.indexOf(np);
+        if(bi>=0){ const t=np+D[k]; if(wall[t]||!live[t]||bb.includes(t)) continue; nb=bb.slice(); nb[bi]=t; nb.sort((a,b)=>a-b); }
+        const kk=key(np,nb); if(!seen.has(kk)){ seen.set(kk,[key(pp,bb),k]); nx.push([np,nb]); } } }
+    fr=nx; d++; if(seen.size>cap) return null; }
+  return null; }
+function firstMove(seen,k){ let last=null; while(seen.get(k)){ last=seen.get(k)[1]; k=seen.get(k)[0]; } return last; }
+function gen(c,level,rnd){ const n=c.n; const want=Math.round(c.par0+level*2.2);
+  let best=null;
+  for(let tries=0;tries<400&&!(best&&tries>=140);tries++){ const wall=new Array(n*n).fill(false);
+    for(let i=0;i<n*n;i++){ const x=i%n, y=i/n|0; if(x===0||y===0||x===n-1||y===n-1||rnd()<(c.wp||.16)) wall[i]=true; }
+    // keep the biggest floor region only
+    const comp=new Array(n*n).fill(-1); let bigId=-1, bigN=0, id=0;
+    for(let i=0;i<n*n;i++){ if(wall[i]||comp[i]>=0) continue; const st=[i]; comp[i]=id; let cnt=0; while(st.length){ const a=st.pop(); cnt++; for(const d of [1,-1,n,-n]){ const b=a+d; if(!wall[b]&&comp[b]<0){ comp[b]=id; st.push(b); } } } if(cnt>bigN){ bigN=cnt; bigId=id; } id++; }
+    for(let i=0;i<n*n;i++) if(!wall[i]&&comp[i]!==bigId) wall[i]=true;
+    const floor=[]; for(let i=0;i<n*n;i++) if(!wall[i]) floor.push(i); if(floor.length<c.boxes*4+6) continue;
+    const pick=()=>floor[Math.floor(rnd()*floor.length)];
+    const goals=[]; while(goals.length<c.boxes){ const g=pick(); if(!goals.includes(g)) goals.push(g); }
+    let boxes=goals.slice(), p; do p=pick(); while(boxes.includes(p));
+    const D=[1,-1,n,-n]; const steps=60+level*20;
+    for(let s=0;s<steps;s++){ const d=D[Math.floor(rnd()*4)]; const np=p+d; if(wall[np]||boxes.includes(np)) continue; const bi=boxes.indexOf(p-d); if(bi>=0&&rnd()<.75) boxes[bi]=p; p=np; }
+    if(boxes.some(b=>goals.includes(b))) continue;
+    const r=solve(n,wall,goals,p,boxes,120000); if(!r) continue;
+    const cand={n,wall,goals,p,boxes,par:r.par}; if(!best||Math.abs(r.par-want)<Math.abs(best.par-want)) best=cand; if(r.par>=want&&r.par<=want+14) break; }
+  return best||gen(c,0,rnd); }
+function newGame(mode){ const c=CFG[mode==='daily'?'classic':mode]; G={mode,c,level:1,score:0,over:false,rnd:mode==='daily'?seeded(Number(new Date().toISOString().slice(0,10).replace(/-/g,''))):Math.random,fx:[],t:0,stars:0}; makeLevel(); }
+function makeLevel(){ const L=gen(G.c,G.level,G.rnd); G.L=L; G.p=L.p; G.boxes=L.boxes.slice(); G.hist=[]; G.moves=0; G.done=false; G.doneT=0; G.face=1; G.hint=null; G.usedHint=false; }
+function onGoal(b){ return G.L.goals.includes(b); }
+function move(k){ if(!G||G.done||G.over) return; const n=G.L.n, D=[1,-1,n,-n]; const d=D[k]; const np=G.p+d; if(G.L.wall[np]) return; const bi=G.boxes.indexOf(np);
+  if(bi>=0){ const t=np+d; if(G.L.wall[t]||G.boxes.includes(t)) { AK.tone(140,.05,'square',.04); return; } G.hist.push([G.p,G.boxes.slice()]); G.boxes[bi]=t; AK.sfx(onGoal(t)?'pop':'step'); }
+  else { G.hist.push([G.p,G.boxes.slice()]); AK.sfx('click'); }
+  if(k<2) G.face=k===0?1:-1; G.p=np; G.moves++; G.hint=null;
+  if(G.boxes.every(onGoal)) clearLevel(); }
+function undo(){ if(!G||G.done||!G.hist.length) return; const h=G.hist.pop(); G.p=h[0]; G.boxes=h[1]; G.moves++; AK.sfx('swish'); }
+function restart(){ if(!G||G.done) return; G.p=G.L.p; G.boxes=G.L.boxes.slice(); G.hist=[]; G.moves=0; AK.sfx('swish'); }
+function hint(){ if(!G||G.done) return; const r=solve(G.L.n,G.L.wall,G.L.goals,G.p,G.boxes,400000); if(r&&r.first!=null){ G.hint=r.first; G.usedHint=true; } else { G.hint=-1; } }
+function clearLevel(){ G.done=true; G.doneT=0; const par=G.L.par; const st=G.usedHint?1:G.moves<=par?3:G.moves<=par*1.5+4?2:1; G.lastStars=st; G.stars+=st; const pts=G.level*80+st*120; G.lastPts=pts; G.score+=pts; AK.sfx('win'); }
+function next(){ if(G.level>=G.c.lv){ G.over=true; const sc=G.score; AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Warehouse cleared!',win:true,stats:[['Stars',G.stars+' / '+G.c.lv*3],['Rooms',G.c.lv]]}); return; } G.level++; makeLevel(); }
+function geo(){ const n=G.L.n, S=Math.min(580,560), cs=Math.floor(S/n); return {n,cs,ox:(W-cs*n)/2,oy:150}; }
+function btns(){ if(G.done) return [{k:'next',x:W/2-130,y:H-92,w:260,h:64,l:G.level>=G.c.lv?'Finish':'Next room →'}];
+  return [{k:'undo',x:24,y:H-92,w:180,h:64,l:'↶ Undo'},{k:'restart',x:230,y:H-92,w:180,h:64,l:'⟲ Restart'},{k:'hint',x:436,y:H-92,w:180,h:64,l:'💡 Hint'}]; }
+function update(dt){ if(!G) return; G.t+=dt; G.doneT+=dt; }
+function draw(g){ g.fillStyle='#292524'; g.fillRect(0,0,W,H); if(!G||!G.L) return; const {n,cs,ox,oy}=geo();
+  T('Room '+G.level+' / '+G.c.lv,24,40,26,'#fafaf9','left',700); T(G.score.toLocaleString()+' pts',W-24,40,26,'#fbbf24','right',700);
+  T('Moves '+G.moves,24,92,22,'#d6d3d1','left',600); T('Par '+G.L.par,W-24,92,22,'#a8a29e','right',600);
+  for(let i=0;i<n*n;i++){ const x=ox+(i%n)*cs, y=oy+(i/n|0)*cs;
+    if(G.L.wall[i]){ const inner=[1,-1,n,-n,n+1,n-1,-n+1,-n-1].some(d=>{ const j=i+d; return j>=0&&j<n*n&&Math.abs((j%n)-(i%n))<=1&&!G.L.wall[j]; }); if(!inner) continue; g.fillStyle='#57534e'; g.fillRect(x,y,cs,cs); g.fillStyle='#78716c'; g.fillRect(x+2,y+2,cs-4,cs*.3); g.strokeStyle='#44403c'; g.lineWidth=2; g.strokeRect(x+1,y+1,cs-2,cs-2); continue; }
+    g.fillStyle=((i%n)+(i/n|0))%2?'#e7e5e4':'#d6d3d1'; g.fillRect(x,y,cs,cs);
+    if(G.L.goals.includes(i)){ g.strokeStyle='#16a34a'; g.lineWidth=4; g.beginPath(); g.arc(x+cs/2,y+cs/2,cs*.26,0,7); g.stroke(); g.fillStyle='rgba(22,163,74,.25)'; g.fill(); } }
+  for(const b of G.boxes){ const x=ox+(b%n)*cs, y=oy+(b/n|0)*cs, on=onGoal(b); rr(x+5,y+5,cs-10,cs-10,8); g.fillStyle=on?'#22c55e':'#d97706'; g.fill(); g.strokeStyle=on?'#14532d':'#78350f'; g.lineWidth=3; g.stroke();
+    g.beginPath(); g.moveTo(x+12,y+12); g.lineTo(x+cs-12,y+cs-12); g.moveTo(x+cs-12,y+12); g.lineTo(x+12,y+cs-12); g.stroke(); if(on) T('✓',x+cs/2,y+cs/2,cs*.45,'#fff','center',700); }
+  const px=ox+(G.p%n)*cs+cs/2, py=oy+(G.p/n|0)*cs+cs/2; const bob=Math.sin(G.t*6)*1.5;
+  g.fillStyle='#2563eb'; rr(px-cs*.3,py-cs*.2+bob,cs*.6,cs*.5,cs*.14); g.fill(); g.fillStyle='#fde68a'; g.beginPath(); g.arc(px,py-cs*.22+bob,cs*.2,0,7); g.fill();
+  g.fillStyle='#1c1917'; g.beginPath(); g.arc(px+G.face*cs*.07,py-cs*.24+bob,cs*.035,0,7); g.fill(); g.fillStyle='#f97316'; g.fillRect(px-cs*.22,py-cs*.42+bob,cs*.44,cs*.08);
+  if(G.hint!=null&&G.hint>=0){ const D=[[1,0],[-1,0],[0,1],[0,-1]][G.hint]; const a=.5+.5*Math.sin(G.t*8); g.globalAlpha=a; T(['➡️','⬅️','⬇️','⬆️'][G.hint],px+D[0]*cs,py+D[1]*cs,cs*.5,'#fff','center',700); g.globalAlpha=1; }
+  if(G.hint===-1) T('Stuck! Undo or restart.',W/2,oy+n*cs+30,22,'#fca5a5','center',700);
+  if(G.done){ g.globalAlpha=Math.min(1,G.doneT*3); rr(W/2-200,H/2-80,400,130,20); g.fillStyle='rgba(22,101,52,.94)'; g.fill(); T('Room clear! +'+G.lastPts,W/2,H/2-38,32,'#fff','center',700); T('★'.repeat(G.lastStars)+'☆'.repeat(3-G.lastStars),W/2,H/2+10,34,'#fde047','center',700); g.globalAlpha=1; }
+  for(const b of btns()){ rr(b.x,b.y,b.w,b.h,16); g.fillStyle=b.k==='next'?'#16a34a':'#57534e'; g.fill(); T(b.l,b.x+b.w/2,b.y+b.h/2,24,'#fff','center',700); } }
+let sw=null;
+AK.init({ id:'pushbox', title:'Push Box', icon:'📦', W, H, accent:'#d97706', sub:'Shove every crate onto a green spot',
+  modes:[{k:'classic',n:'Classic',d:'3 crates, 10 rooms'},{k:'easy',n:'Easy',d:'2 crates, 8 rooms'},{k:'hard',n:'Hard',d:'4 crates, 10 rooms'}], daily:{mode:'classic'},
+  goals:[[2500,'Score 2,500',50],[5500,'Score 5,500',200],[6500,'Score 6,500 on Hard',600]],
+  how:'Walk with the <b>arrow keys</b>, a <b>swipe</b>, or by <b>tapping</b> next to the worker. Walk into a crate to push it. You can only push, never pull, so watch out for corners! Get every crate onto a <b>green spot</b>. Beat the par move count for 3 stars. A hint caps the room at 1 star.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; const m={ArrowRight:0,KeyD:0,ArrowLeft:1,KeyA:1,ArrowDown:2,KeyS:2,ArrowUp:3,KeyW:3}; if(c in m) move(m[c]); else if(c==='KeyZ'||c==='Backspace') undo(); else if(c==='KeyR') restart(); else if((c==='Enter'||c==='Space')&&G.done) next(); },
+  onPointer:(type,pt)=>{ if(!G||G.over) return;
+    if(type==='down'){ for(const b of btns()) if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h){ ({next,undo,restart,hint})[b.k](); AK.sfx('click'); sw=null; return; } sw={x:pt.x,y:pt.y}; return; }
+    if(type==='up'&&sw){ const dx=pt.x-sw.x, dy=pt.y-sw.y; sw=null; if(G.done) return; const {cs,ox,oy,n}=geo();
+      if(Math.hypot(dx,dy)>30) move(Math.abs(dx)>Math.abs(dy)?(dx>0?0:1):(dy>0?2:3));
+      else { const px=ox+(G.p%n)*cs+cs/2, py=oy+(G.p/n|0)*cs+cs/2; const ex=pt.x-px, ey=pt.y-py; if(Math.hypot(ex,ey)>cs*.4) move(Math.abs(ex)>Math.abs(ey)?(ex>0?0:1):(ey>0?2:3)); } } } });
+AK.loop(update,draw);
+if(/[?&]test\b/.test(location.search)) window.__PB={ get G(){ return G; }, move, solve, next, undo, restart, hint };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
