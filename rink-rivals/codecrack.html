@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Code Crack</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Code Crack: work out the vault's secret color code. After each guess, green pegs mean a right color in the right spot and yellow pegs mean a right color in the wrong spot. */
+(function(){
+const W=640, H=860;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const COLS=['#ef4444','#3b82f6','#22c55e','#facc15','#a855f7','#f97316','#ec4899','#14b8a6'];
+const GLY=['●','▲','■','★','◆','✚','♥','⬣'];
+const MODES={easy:{n:3,c:5,rows:10,base:300},classic:{n:4,c:6,rows:10,base:600},hard:{n:5,c:8,rows:12,base:1000}};
+const VAULTS=3;
+let G=null;
+function newGame(mode){ G={mode,M:MODES[mode],vault:0,score:0,over:false,t:0,fx:[],cracked:0,totalGuesses:0}; nextVault(); }
+function nextVault(){ G.vault++; const M=G.M; G.code=[...Array(M.n)].map(()=>Math.floor(Math.random()*M.c)); G.rows=[]; G.cur=[]; G.state='play'; G.vt=0; G.revealT=0; }
+function feedback(guess,code){ let g=0,y=0; const a=[],b=[]; for(let i=0;i<code.length;i++){ if(guess[i]===code[i]) g++; else { a.push(guess[i]); b.push(code[i]); } } for(const c of a){ const k=b.indexOf(c); if(k>=0){ y++; b.splice(k,1); } } return {g,y}; }
+function geom(){ const M=G.M, top=150, bottom=640, rh=Math.min(48,(bottom-top)/M.rows); const r=Math.min(rh*.38,20); const sx=W/2-60-(M.n-1)*r*1.25; return {top,rh,r,sx,gap:r*2.5}; }
+function addColor(c){ if(!G||G.state!=='play'||G.cur.length>=G.M.n) return; G.cur.push(c); AK.tone(300+c*60,.06,'triangle',.05); }
+function submit(){ if(!G||G.state!=='play'||G.cur.length<G.M.n) return; const fb=feedback(G.cur,G.code); G.rows.push({g:G.cur,fb,t:0}); G.cur=[]; G.totalGuesses++;
+  for(let k=0;k<fb.g;k++) AK.tone(660+k*90,.08,'sine',.05,0,k*.07); for(let k=0;k<fb.y;k++) AK.tone(440,.06,'triangle',.04,0,(fb.g+k)*.07);
+  if(fb.g===G.M.n){ const left=G.M.rows-G.rows.length; const pts=G.M.base+Math.round(left*G.M.base/5); G.score+=pts; G.cracked++; G.state='cracked'; G.revealT=0; G.lastPts=pts; AK.sfx('win'); G.fx.push({txt:'+'+pts,t:0,life:1.6}); }
+  else if(G.rows.length>=G.M.rows){ G.state='failed'; G.revealT=0; AK.sfx('lose'); } }
+function update(dt){ if(!G) return; G.t+=dt; for(const r of G.rows) r.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<f.life); if(G.over) return;
+  if(G.state==='play') G.vt+=dt; else G.revealT+=dt; }
+function finish(){ G.over=true; const sc=G.score; AK.over({score:sc,txt:G.cracked+' of '+VAULTS+' vaults cracked',title:G.cracked===VAULTS?'Master safecracker!':'The vault held',win:G.cracked===VAULTS,stats:[['Vaults cracked',G.cracked+'/'+VAULTS],['Guesses used',G.totalGuesses]]}); }
+function peg(g,x,y,r,c,a=1){ g.globalAlpha=a; g.fillStyle='rgba(0,0,0,.3)'; g.beginPath(); g.arc(x+1.5,y+2,r,0,7); g.fill(); const gr=g.createRadialGradient(x-r*.35,y-r*.35,r*.1,x,y,r); gr.addColorStop(0,'#fff'); gr.addColorStop(.25,COLS[c]); gr.addColorStop(1,COLS[c]); g.fillStyle=gr; g.beginPath(); g.arc(x,y,r,0,7); g.fill(); T(GLY[c],x,y+r*.36,r*.95,'rgba(0,0,0,.45)','center',700); g.globalAlpha=1; }
+function palRects(){ const n=G.M.c, w=Math.min(66,(W-40)/n-8); const tot=n*w+(n-1)*8; const x0=(W-tot)/2; return [...Array(n)].map((_,i)=>({c:i,x:x0+i*(w+8),y:670,w,h:64})); }
+const BTN={clr:{x:40,y:752,w:170,h:58},go:{x:W-260,y:752,w:220,h:58}};
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#1f2937'); bg.addColorStop(1,'#0b1120'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return; const M=G.M, Q=geom();
+  T('Vault '+G.vault+'/'+VAULTS,24,48,26,'#e5e7eb','left',700); T(G.score.toLocaleString(),W-24,48,28,'#fde047','right',700);
+  T(M.n+' pegs · '+M.c+' colors · repeats allowed',W/2,86,16,'#9ca3af','center',600);
+  // secret code bar
+  rr(W/2-150,100,300,40,12); g.fillStyle='#374151'; g.fill(); const show=G.state!=='play';
+  for(let i=0;i<M.n;i++){ const x=W/2-(M.n-1)*22+i*44; if(show&&G.revealT>i*.15) peg(g,x,120,15,G.code[i]); else { g.fillStyle='#111827'; g.beginPath(); g.arc(x,120,15,0,7); g.fill(); T('?',x,126,16,'#6b7280','center',700); } }
+  // rows
+  for(let r=0;r<M.rows;r++){ const y=Q.top+20+r*Q.rh; const row=G.rows[r]; const isCur=r===G.rows.length&&G.state==='play';
+    rr(30,y-Q.rh/2+3,W-60,Q.rh-6,12); g.fillStyle=isCur?'rgba(250,204,21,.13)':'rgba(255,255,255,.04)'; g.fill(); T(String(r+1),50,y+6,15,'#6b7280','center',600);
+    for(let i=0;i<M.n;i++){ const x=Q.sx+i*Q.gap; const c=row?row.g[i]:isCur?G.cur[i]:undefined;
+      if(c!==undefined){ const s=row?Math.min(1,row.t*6):1; peg(g,x,y,Q.r*s,c); } else { g.fillStyle='rgba(0,0,0,.35)'; g.beginPath(); g.arc(x,y,Q.r*.55,0,7); g.fill(); } }
+    if(row){ const fb=row.fb; const px=W-170; let k=0; const sz=Math.min(9,Q.rh*.17);
+      for(let j=0;j<fb.g;j++,k++){ g.fillStyle='#22c55e'; g.beginPath(); g.arc(px+(k%5)*22,y-(M.n>3?6:0)+(k>=5?12:0),sz,0,7); g.fill(); }
+      for(let j=0;j<fb.y;j++,k++){ g.fillStyle='#facc15'; g.beginPath(); g.arc(px+(k%5)*22,y-(M.n>3?6:0)+(k>=5?12:0),sz,0,7); g.fill(); }
+      for(;k<M.n;k++){ g.strokeStyle='#4b5563'; g.lineWidth=2; g.beginPath(); g.arc(px+(k%5)*22,y-(M.n>3?6:0)+(k>=5?12:0),sz*.8,0,7); g.stroke(); }
+      T(fb.g+'✓ '+fb.y+'~',W-46,y+6,14,'#9ca3af','right',600); } }
+  for(const p of palRects()){ rr(p.x,p.y,p.w,p.h,14); g.fillStyle='rgba(255,255,255,.07)'; g.fill(); peg(g,p.x+p.w/2,p.y+p.h/2,Math.min(24,p.w*.36),p.c,G.state==='play'?1:.4); }
+  const full=G.cur.length===M.n;
+  rr(BTN.clr.x,BTN.clr.y,BTN.clr.w,BTN.clr.h,16); g.fillStyle='#374151'; g.fill(); T('⌫ Undo',BTN.clr.x+BTN.clr.w/2,BTN.clr.y+38,22,'#e5e7eb','center',700);
+  rr(BTN.go.x,BTN.go.y,BTN.go.w,BTN.go.h,16); g.fillStyle=full&&G.state==='play'?'#16a34a':'#1f2937'; g.fill(); T('🔓 Try code',BTN.go.x+BTN.go.w/2,BTN.go.y+38,22,full?'#fff':'#6b7280','center',700);
+  T('Green = right color, right spot · Yellow = right color, wrong spot',W/2,H-26,15,'#9ca3af','center',600);
+  for(const f of G.fx){ g.globalAlpha=1-f.t/f.life; T(f.txt,W/2,330-f.t*40,48,'#fde047','center',700); g.globalAlpha=1; }
+  if(G.state!=='play'&&G.revealT>.8){ g.fillStyle='rgba(3,7,18,.75)'; rr(W/2-220,340,440,170,22); g.fill(); const ok=G.state==='cracked';
+    T(ok?'Vault cracked! 🔓':'Out of guesses 🔒',W/2,396,32,ok?'#86efac':'#fca5a5','center',700); T(ok?'+'+G.lastPts+' points':'The code is shown above',W/2,438,20,'#e5e7eb','center',600);
+    T(ok&&G.vault<VAULTS?'Tap for the next vault':'Tap to finish',W/2,480,18,'#9ca3af','center',600); } }
+function inR(pt,r){ return pt.x>=r.x&&pt.x<=r.x+r.w&&pt.y>=r.y&&pt.y<=r.y+r.h; }
+function advance(){ if(G.state==='cracked'&&G.vault<VAULTS) nextVault(); else finish(); }
+AK.init({ id:'codecrack', title:'Code Crack', icon:'🔐', W, H, accent:'#22c55e', sub:'Crack the vault\'s secret color code',
+  modes:[{k:'classic',n:'Classic',d:'4 pegs, 6 colors, 10 tries'},{k:'easy',n:'Easy',d:'3 pegs, 5 colors'},{k:'hard',n:'Expert',d:'5 pegs, 8 colors, 12 tries'}],
+  goals:[[900,'Crack a vault',50],[2400,'Score 2,400',200],[4500,'Score 4,500',600]],
+  how:'Each vault has a secret code of colored pegs (colors can repeat). Tap colors to build a guess, then tap <b>Try code</b>. You get a clue for each guess: a <b>green</b> dot for every peg that\'s the right color in the right spot, and a <b>yellow</b> dot for a right color in the wrong spot. The dots don\'t say which peg they mean, so use logic! Crack 3 vaults; fewer guesses score more. Keys: <b>1–8</b> pick colors, <b>Backspace</b> undoes, <b>Enter</b> tries the code.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!G||!down||G.over) return; const d=/^(Digit|Numpad)([1-8])$/.exec(c); if(d&&+d[2]<=G.M.c) return addColor(+d[2]-1);
+    if(c==='Backspace'&&G.state==='play'){ G.cur.pop(); return; } if(c==='Enter'||c==='Space'){ if(G.state==='play') submit(); else if(G.revealT>.8) advance(); } },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return; if(G.state!=='play'){ if(G.revealT>.8) advance(); return; }
+    for(const p of palRects()) if(inR(pt,p)) return addColor(p.c);
+    if(inR(pt,BTN.clr)){ G.cur.pop(); AK.sfx('click'); return; } if(inR(pt,BTN.go)) return submit();
+    const Q=geom(), y=Q.top+20+G.rows.length*Q.rh; if(Math.abs(pt.y-y)<Q.rh/2) for(let i=0;i<G.cur.length;i++) if(Math.abs(pt.x-(Q.sx+i*Q.gap))<Q.r+6){ G.cur.splice(i); AK.sfx('click'); return; } } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__CC={ get G(){ return G; }, addColor, submit, feedback, advance };
+})();
+</script>
+</body>
+</html>
