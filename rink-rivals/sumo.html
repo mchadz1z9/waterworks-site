@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Sumo Bumpers</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Sumo Bumpers: an original party game. Two bouncy bumpers slide around an icy ring that shrinks over time.
+   Push your rival out of the ring! Dash (a burst of speed) has a short cooldown. First to 3 rounds wins.
+   Play vs the CPU (a ladder of 10 opponents that get smarter) or 2 players on one keyboard. */
+(function(){
+const W=960, H=600, CX=W/2, CY=H/2+20, R0=250, BR=30;
+const {rr,text,rand,clamp,lerp}=AK;
+const RIV=[['Pudding','#f9a8d4'],['Gumdrop','#86efac'],['Marsh','#e2e8f0'],['Jelly','#fca5a5'],['Biscuit','#fcd34d'],['Mochi','#c4b5fd'],['Boulder','#a8a29e'],['Thunder','#7dd3fc'],['Titan','#fb923c'],['The Champ','#facc15']];
+let G=null, ptr=null;
+function bump(x,y,col,face){ return {x,y,vx:0,vy:0,col,face,dash:0,dcd:0,hit:0,out:false}; }
+function newGame(mode){ G={mode,rung:0,score:0,fx:[],t:0,over:false,wins:[0,0]}; round(true); }
+function round(fresh){ if(fresh) G.wins=[0,0]; G.r=R0; G.rt=0; G.cd=2.2; G.res=null; G.resT=0;
+  const L=G.mode==='cpu'?RIV[G.rung]:['Player 2','#60a5fa']; G.a=bump(CX-120,CY,'#22c55e','😠'); G.b=bump(CX+120,CY,L[1],G.mode==='cpu'?['😐','🙂','😏','😤','😎','🤨','😬','😈','🔥','👑'][G.rung]:'😤'); G.bName=L[0]; }
+function ctrl(p,k){ let x=0,y=0,d=false; const K=AK.keys;
+  if(k===0){ if(K.has('KeyA')||(G.mode==='cpu'&&K.has('ArrowLeft'))) x--; if(K.has('KeyD')||(G.mode==='cpu'&&K.has('ArrowRight'))) x++; if(K.has('KeyW')||(G.mode==='cpu'&&K.has('ArrowUp'))) y--; if(K.has('KeyS')||(G.mode==='cpu'&&K.has('ArrowDown'))) y++; d=K.has('Space')||K.has('ShiftLeft');
+    if(ptr){ const dx=ptr.x-p.x, dy=ptr.y-p.y, l=Math.hypot(dx,dy); if(l>12){ x=dx/l; y=dy/l; } if(ptr.dash){ d=true; ptr.dash=false; } } }
+  else { if(K.has('ArrowLeft')) x--; if(K.has('ArrowRight')) x++; if(K.has('ArrowUp')) y--; if(K.has('ArrowDown')) y++; d=K.has('Enter')||K.has('ShiftRight')||K.has('Slash'); }
+  return {x,y,d}; }
+function ai(me,op){ const lv=G.rung/9, toC=Math.hypot(me.x-CX,me.y-CY); let x=0,y=0,d=false;
+  if(toC>G.r-BR*(2.2-lv)){ x=CX-me.x; y=CY-me.y; } else { /* get between the rival and the center, then push outward */ const ox=op.x-CX, oy=op.y-CY, ol=Math.hypot(ox,oy)||1; const tx=op.x-ox/ol*(BR*1.6), ty=op.y-oy/ol*(BR*1.6);
+    const gx=lerp(op.x,tx,.4+lv*.6), gy=lerp(op.y,ty,.4+lv*.6); x=gx-me.x; y=gy-me.y; const dd=Math.hypot(op.x-me.x,op.y-me.y); if(dd<150&&me.dcd<=0&&Math.random()<.02+lv*.05) d=true; }
+  if(Math.random()<.25*(1-lv)){ x+=rand(-1,1)*60; y+=rand(-1,1)*60; } const l=Math.hypot(x,y)||1; return {x:x/l,y:y/l,d}; }
+function step(p,c,dt){ const acc=900*(p.dash>0?2.2:1); p.vx+=c.x*acc*dt; p.vy+=c.y*acc*dt; if(c.d&&p.dcd<=0){ const l=Math.hypot(c.x,c.y)||1; p.vx+=c.x/l*520; p.vy+=c.y/l*520; p.dash=.25; p.dcd=1.4; AK.sfx('swish'); }
+  const f=Math.pow(.18,dt); p.vx*=f; p.vy*=f; const sp=Math.hypot(p.vx,p.vy), mx=p.dash>0?900:420; if(sp>mx){ p.vx*=mx/sp; p.vy*=mx/sp; }
+  p.x+=p.vx*dt; p.y+=p.vy*dt; p.dash=Math.max(0,p.dash-dt); p.dcd=Math.max(0,p.dcd-dt); p.hit=Math.max(0,p.hit-dt); }
+function collide(a,b){ const dx=b.x-a.x, dy=b.y-a.y, d=Math.hypot(dx,dy); if(d>=BR*2||d===0) return; const nx=dx/d, ny=dy/d, ov=BR*2-d; a.x-=nx*ov/2; a.y-=ny*ov/2; b.x+=nx*ov/2; b.y+=ny*ov/2;
+  const rv=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny; if(rv>0) return; const j=-1.9*rv/2, ma=a.dash>0?.6:1, mb=b.dash>0?.6:1; a.vx-=j*nx*mb*1.2; a.vy-=j*ny*mb*1.2; b.vx+=j*nx*ma*1.2; b.vy+=j*ny*ma*1.2;
+  if(Math.abs(rv)>150){ a.hit=b.hit=.2; AK.sfx('hit'); for(let i=0;i<10;i++) G.fx.push({x:a.x+nx*BR,y:a.y+ny*BR,vx:rand(-200,200),vy:rand(-200,200),t:.4,c:'#fff'}); } }
+function update(dt){ G.t+=dt; for(const f of G.fx){ f.t-=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; } G.fx=G.fx.filter(f=>f.t>0); if(G.over) return;
+  if(G.res){ G.resT-=dt; for(const p of [G.a,G.b]) if(p.out){ p.x+=p.vx*dt; p.y+=p.vy*dt; p.fall=(p.fall||1)*Math.pow(.3,dt); } if(G.resT<=0) after(); return; }
+  if(G.cd>0){ G.cd-=dt; return; }
+  G.rt+=dt; if(G.rt>4) G.r=Math.max(110,G.r-dt*11);
+  step(G.a,ctrl(G.a,0),dt); step(G.b,G.mode==='cpu'?ai(G.b,G.a):ctrl(G.b,1),dt); collide(G.a,G.b);
+  const outA=Math.hypot(G.a.x-CX,G.a.y-CY)>G.r+BR*.3, outB=Math.hypot(G.b.x-CX,G.b.y-CY)>G.r+BR*.3;
+  if(outA||outB){ G.a.out=outA; G.b.out=outB; const win=outA&&outB?-1:outA?1:0; if(win>=0) G.wins[win]++; G.res=win<0?'Draw!':win===0?(G.mode==='cpu'?'You win the round!':'Player 1 scores!'):(G.mode==='cpu'?`${G.bName} wins the round`:'Player 2 scores!'); G.resT=1.8; AK.sfx(win===0?'win':win===1?'lose':'hit');
+    if(win===0&&G.mode==='cpu') G.score+=100*(G.rung+1); } }
+function after(){ const [a,b]=G.wins; if(a>=3||b>=3){ if(G.mode==='cpu'){ if(a>=3){ G.score+=500*(G.rung+1); G.rung++; if(G.rung>=RIV.length){ G.over=true; AK.over({score:G.score,txt:G.score.toLocaleString()+' pts',title:'🏆 You beat The Champ!',win:true,stats:[['Rivals beaten',RIV.length]]}); return; } AK.toast(`🏆 Beat ${RIV[G.rung-1][0]}! Next: ${RIV[G.rung][0]}`,2200); round(true); }
+      else { G.over=true; AK.over({score:G.score,txt:G.score.toLocaleString()+' pts',title:`${G.bName} knocked you out`,stats:[['Rivals beaten',G.rung],['Final rival',G.bName]]}); } }
+    else { G.over=true; AK.over({score:0,title:a>=3?'🟢 Player 1 wins!':'🔵 Player 2 wins!',win:true,stats:[['Score',`${a} - ${b}`]]}); } return; }
+  round(false); }
+function drawB(g,p,name){ if(p.out&&p.fall<.05) return; const s=p.out?p.fall||1:1; g.save(); g.translate(p.x,p.y); g.scale(s,s); g.fillStyle='rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(4,BR*.8,BR,BR*.35,0,0,7); g.fill();
+  const gr=g.createRadialGradient(-10,-12,4,0,0,BR); gr.addColorStop(0,'#fff'); gr.addColorStop(.3,p.col); gr.addColorStop(1,'rgba(0,0,0,.35)'); g.fillStyle=p.col; g.beginPath(); g.arc(0,0,BR,0,7); g.fill(); g.fillStyle=gr; g.fill();
+  if(p.dash>0){ g.strokeStyle='#fde047'; g.lineWidth=4; g.stroke(); } text(p.hit>0?'😵':p.face,0,2,30,'#fff','center',700,false); g.restore();
+  if(!p.out) text(name,p.x,p.y-BR-14,15,'#fff','center'); if(!p.out&&p.dcd>0){ g.fillStyle='rgba(0,0,0,.4)'; g.fillRect(p.x-20,p.y+BR+8,40,5); g.fillStyle='#fde047'; g.fillRect(p.x-20,p.y+BR+8,40*(1-p.dcd/1.4),5); } }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0c4a6e'); bg.addColorStop(1,'#082f49'); g.fillStyle=bg; g.fillRect(0,0,W,H);
+  if(!G){ text('💥',W/2,H/2,90,'#fff','center'); return; }
+  g.fillStyle='rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(CX,CY+14,R0+20,R0*.95+20,0,0,7); g.fill();
+  const ice=g.createRadialGradient(CX-60,CY-80,20,CX,CY,G.r); ice.addColorStop(0,'#f0f9ff'); ice.addColorStop(1,'#bae6fd'); g.fillStyle=ice; g.beginPath(); g.arc(CX,CY,G.r,0,7); g.fill();
+  g.strokeStyle=G.r<R0?'#ef4444':'#0ea5e9'; g.lineWidth=6; g.stroke(); g.strokeStyle='rgba(14,165,233,.3)'; g.lineWidth=2; g.beginPath(); g.arc(CX,CY,40,0,7); g.stroke();
+  drawB(g,G.a,G.mode==='cpu'?'You':'P1'); drawB(g,G.b,G.bName);
+  for(const f of G.fx){ g.fillStyle=f.c; g.globalAlpha=f.t*2.5; g.fillRect(f.x-3,f.y-3,6,6); g.globalAlpha=1; }
+  text(`${G.mode==='cpu'?'You':'P1'} ${'🟢'.repeat(G.wins[0])}${'⚪'.repeat(3-G.wins[0])}`,24,34,22,'#fff'); text(`${'🔵'.repeat(G.wins[1])}${'⚪'.repeat(3-G.wins[1])} ${G.bName}`,W-24,34,22,'#fff','right');
+  if(G.mode==='cpu') text(`Rival ${G.rung+1} / ${RIV.length} · ⭐ ${G.score.toLocaleString()}`,W/2,34,20,'#bae6fd','center');
+  if(G.cd>0) text(G.cd>.6?String(Math.ceil(G.cd-.6)):'PUSH!',CX,CY-G.r-30>60?CY-G.r-30:90,48,'#fde047','center');
+  if(G.res) text(G.res,W/2,H-40,32,'#fff','center');
+  if(G.rt>4&&G.rt<6.5&&!G.res) text('⚠️ The ring is shrinking!',W/2,H-40,22,'#fca5a5','center'); }
+AK.init({ id:'sumo', title:'Sumo Bumpers', icon:'💥', W, H, accent:'#38bdf8', sub:'Bump your rival off the icy ring!',
+  modes:[{k:'cpu',n:'Vs CPU',d:'Beat 10 rivals in a row'},{k:'2p',n:'2 Players',d:'Same keyboard'}],
+  how:'Push the other bumper out of the ring! First to <b>3 rounds</b> wins. <b>Dash</b> for a big shove (it needs a second to recharge). After a few seconds the ring starts to <b>shrink</b>.<br><b>Player 1:</b> WASD to move, Space to dash. <b>Player 2:</b> arrow keys to move, Enter to dash.<br>On a phone: hold to roll toward your finger, double-tap to dash.',
+  boards:[{id:'best',name:'Best ladder score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>{ ptr=null; newGame(m); }, onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(type==='down'){ const now=performance.now(); const dbl=ptr===null&&now-(AK.__lastTap||0)<300; AK.__lastTap=now; ptr={x:pt.x,y:pt.y,dash:dbl}; } else if(type==='move'&&ptr){ ptr.x=pt.x; ptr.y=pt.y; } else if(type==='up') ptr=null; } });
+AK.loop(dt=>{ if(G) update(dt); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__SU={ get G(){ return G; } };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
