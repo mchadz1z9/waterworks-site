@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Beam Bender</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Beam Bender: tap mirrors to flip them. Steer the laser so it lights every crystal.
+   Boards are built from a real beam path, then the mirrors are scrambled. Par is found by trying every mirror setting. */
+(function(){
+const W=640, H=820;
+const {rr,text,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const MODES={classic:{c:7,r:8,lv:10,turns:[3,7],tg:[2,4],decoy:[1,4],walls:4},easy:{c:6,r:7,lv:8,turns:[2,4],tg:[1,3],decoy:[0,2],walls:3},hard:{c:7,r:8,lv:10,turns:[5,9],tg:[3,5],decoy:[3,6],walls:6}};
+const D=[[1,0],[0,1],[-1,0],[0,-1]];
+let G=null;
+const ri=(a,b)=>Math.floor(rand(a,b+1));
+// '/' : (dx,dy)->(-dy,-dx)   '\' : (dx,dy)->(dy,dx)
+function trace(b){ const {c,r,cells,em}=b; let x=em.x, y=em.y, [dx,dy]=D[em.d]; const path=[[x+.5,y+.5]]; const lit=new Set(); const seen=new Set();
+  for(let k=0;k<400;k++){ x+=dx; y+=dy; if(x<0||y<0||x>=c||y>=r){ path.push([x+.5-dx*.5,y+.5-dy*.5]); break; }
+    const cell=cells[y*c+x]; if(cell.t==='wall'){ path.push([x+.5-dx*.5,y+.5-dy*.5]); break; }
+    const key=(y*c+x)*4+(dx+1)*2+(dy+1); if(seen.has(key)){ path.push([x+.5,y+.5]); break; } seen.add(key);
+    if(cell.t==='tgt') lit.add(y*c+x);
+    if(cell.t==='mir'){ path.push([x+.5,y+.5]); if(cell.o===0){ [dx,dy]=[-dy,-dx]; } else { [dx,dy]=[dy,dx]; } } }
+  return {path,lit}; }
+function solved(b){ const {lit}=trace(b); return b.targets.every(i=>lit.has(i)); }
+function genOnce(M,lvl){ lvl=lvl||1; const fr=Math.min(1,(lvl-1)/Math.max(1,M.lv-1)); const c=M.c, r=M.r; const cells=[]; for(let i=0;i<c*r;i++) cells.push({t:'e'});
+  const side=ri(0,3); let x,y,d; if(side===0){x=0;y=ri(0,r-1);d=0;} else if(side===1){x=c-1;y=ri(0,r-1);d=2;} else if(side===2){x=ri(0,c-1);y=0;d=1;} else {x=ri(0,c-1);y=r-1;d=3;}
+  const em={x,y,d}; cells[y*c+x]={t:'em'}; const used=new Set([y*c+x]); const straight=[]; const mirrors=[];
+  const wantT=Math.round(M.turns[0]+(M.turns[1]-M.turns[0])*fr)+ri(0,1); let [dx,dy]=D[d]; let steps=0;
+  for(let k=0;k<80;k++){ const nx=x+dx, ny=y+dy; if(nx<0||ny<0||nx>=c||ny>=r||used.has(ny*c+nx)) break; x=nx; y=ny; used.add(y*c+x); steps++;
+    const canTurn=mirrors.length<wantT&&steps>=1&&Math.random()<.45;
+    if(canTurn){ const o=ri(0,1); const nd=o===0?[-dy,-dx]:[dy,dx]; const tx=x+nd[0], ty=y+nd[1];
+      if(tx>=0&&ty>=0&&tx<c&&ty<r&&!used.has(ty*c+tx)){ cells[y*c+x]={t:'mir',o,sol:o}; mirrors.push(y*c+x); [dx,dy]=nd; steps=0; continue; } }
+    straight.push(y*c+x); }
+  if(mirrors.length<wantT) return null;
+  const nT=Math.min(ri(M.tg[0],M.tg[1]),straight.length); if(nT<1) return null;
+  const pool=straight.slice(); const targets=[pool.pop()]; while(targets.length<nT&&pool.length){ const j=ri(0,pool.length-1); targets.push(pool.splice(j,1)[0]); }
+  for(const i of targets) cells[i]={t:'tgt'};
+  const free=[]; for(let i=0;i<c*r;i++) if(cells[i].t==='e'&&!used.has(i)) free.push(i);
+  const take=()=>free.splice(ri(0,free.length-1),1)[0];
+  const nd=ri(M.decoy[0],M.decoy[1]); for(let k=0;k<nd&&free.length;k++){ const i=take(); cells[i]={t:'mir',o:ri(0,1),sol:-1}; mirrors.push(i); }
+  for(let k=0;k<M.walls&&free.length;k++) cells[take()]={t:'wall'};
+  const b={c,r,cells,em,targets,mirrors};
+  // scramble: flip some path mirrors
+  let flips=0; for(const i of mirrors){ if(cells[i].sol>=0&&Math.random()<.75){ cells[i].o^=1; flips++; } }
+  if(!flips){ const i=mirrors.find(i=>cells[i].sol>=0); cells[i].o^=1; }
+  if(solved(b)) return null;
+  // true par: fewest flips over every setting of every mirror
+  const n=mirrors.length; if(n>16) return null; const base=mirrors.map(i=>cells[i].o); let par=99;
+  for(let m=0;m<(1<<n);m++){ let k=0; for(let j=0;j<n;j++) if(m>>j&1) k++; if(k>=par) continue; mirrors.forEach((i,j)=>cells[i].o=base[j]^((m>>j)&1)); if(solved(b)) par=k; }
+  mirrors.forEach((i,j)=>cells[i].o=base[j]); if(par>=99||par<Math.min(wantT,1+Math.floor(lvl/3))) return null; b.par=par; return b; }
+function makeLevel(){ const M=MODES[G.mode]; let b=null; for(let t=0;t<600&&!b;t++) b=genOnce(M,t<400?G.level:1);
+  G.b=b; G.start=b.cells.map(o=>({...o})); G.moves=0; G.hinted=false; G.hint=-1; G.won=false; G.wonT=0; G.spin={}; }
+function newGame(mode){ const M=MODES[mode]||MODES.classic; G={mode,lv:M.lv,level:1,score:0,stars:0,perfect:0,t:0,over:false,fx:[]}; makeLevel(); }
+function geo(){ const b=G.b; const cs=Math.floor(Math.min(560/b.c,580/b.r)); const bw=cs*b.c, bh=cs*b.r; return {x:(W-bw)/2,y:120+(580-bh)/2,cs,bw,bh}; }
+function tap(i){ if(!G||G.won||G.over) return; const cell=G.b.cells[i]; if(!cell||cell.t!=='mir') return; cell.o^=1; G.moves++; G.hint=-1; G.spin[i]=0; AK.tone(520+Math.random()*80,.05,'triangle',.05);
+  if(solved(G.b)) win(); }
+function win(){ G.won=true; G.wonT=0; const par=G.b.par; const st=G.hinted?1:G.moves<=par?3:G.moves<=par+2?2:1; G.lastStars=st; G.stars+=st; if(st===3) G.perfect++;
+  const pts=G.level*100*st; G.score+=pts; G.fx.push({txt:'+'+pts,t:0,x:W/2,y:geo().y+geo().bh/2+60,col:'#fde047'}); AK.sfx('win'); }
+function next(){ if(G.level>=G.lv){ G.over=true; const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'All crystals lit!',win:true,stats:[['Stars',G.stars+' / '+G.lv*3],['Perfect boards',G.perfect]]}),300); return; }
+  G.level++; makeLevel(); }
+function reset(){ if(!G||G.won) return; G.b.cells=G.start.map(o=>({...o})); G.moves=0; G.hint=-1; AK.sfx('click'); }
+function hint(){ if(!G||G.won) return; const b=G.b, ms=b.mirrors, base=ms.map(i=>b.cells[i].o); let best=null, bk=99;
+  for(let m=0;m<(1<<ms.length);m++){ let k=0; for(let j=0;j<ms.length;j++) if(m>>j&1) k++; if(k>=bk) continue; ms.forEach((i,j)=>b.cells[i].o=base[j]^((m>>j)&1)); if(solved(b)){ bk=k; best=m; } }
+  ms.forEach((i,j)=>b.cells[i].o=base[j]); if(best===null) return; for(let j=0;j<ms.length;j++) if(best>>j&1){ G.hint=ms[j]; break; } G.hinted=true; AK.sfx('click'); }
+function btns(){ return G.won?[{k:'next',x:W/2-130,y:730,w:260,h:64,l:G.level>=G.lv?'Finish':'Next board →'}]:[{k:'reset',x:70,y:730,w:230,h:64,l:'↺ Reset'},{k:'hint',x:340,y:730,w:230,h:64,l:'💡 Hint'}]; }
+function update(dt){ if(!G) return; G.t+=dt; G.wonT+=dt; for(const k in G.spin){ G.spin[k]+=dt; if(G.spin[k]>.15) delete G.spin[k]; } for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1.2); }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#2e1065'); bg.addColorStop(1,'#020617'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  const b=G.b, {x,y,cs,bw,bh}=geo(); const tr=trace(b);
+  T('Board '+G.level+' / '+G.lv,30,36,24,'#ede9fe','left',700); T(G.score.toLocaleString()+' pts',W-30,36,24,'#fde047','right',700);
+  T('Taps '+G.moves,30,78,22,'#ddd6fe','left',600); T('Par '+b.par,W-30,78,22,'#a5f3fc','right',600);
+  const litN=b.targets.filter(i=>tr.lit.has(i)).length; T(G.won?'★'.repeat(G.lastStars)+'☆'.repeat(3-G.lastStars):'💎 '+litN+' / '+b.targets.length,W/2,62,G.won?38:22,G.won?'#fde047':'#c4b5fd','center',700);
+  rr(x-8,y-8,bw+16,bh+16,16); g.fillStyle='#0f0a1e'; g.fill();
+  for(let j=0;j<b.r;j++) for(let i=0;i<b.c;i++){ g.fillStyle=(i+j)%2?'#1e1b3a':'#221d42'; g.fillRect(x+i*cs,y+j*cs,cs,cs); }
+  // beam
+  g.save(); g.lineCap='round'; g.lineJoin='round'; for(const [w,col] of [[14,'rgba(244,63,94,.25)'],[6,'#fb7185'],[2,'#fff1f2']]){ g.lineWidth=w; g.strokeStyle=col; g.beginPath(); tr.path.forEach(([px,py],k)=>{ const X=x+px*cs, Y=y+py*cs; k?g.lineTo(X,Y):g.moveTo(X,Y); }); g.stroke(); } g.restore();
+  for(let i=0;i<b.c*b.r;i++){ const cell=b.cells[i]; const cx=x+(i%b.c+.5)*cs, cy=y+(Math.floor(i/b.c)+.5)*cs;
+    if(cell.t==='wall'){ rr(cx-cs*.42,cy-cs*.42,cs*.84,cs*.84,8); g.fillStyle='#475569'; g.fill(); g.fillStyle='#64748b'; g.fillRect(cx-cs*.42,cy-cs*.1,cs*.84,4); g.fillRect(cx-2,cy-cs*.42,4,cs*.32); }
+    else if(cell.t==='em'){ const [dx,dy]=D[b.em.d]; g.fillStyle='#be123c'; g.beginPath(); g.arc(cx,cy,cs*.32,0,7); g.fill(); g.fillStyle='#fecdd3'; g.beginPath(); g.arc(cx+dx*cs*.18,cy+dy*cs*.18,cs*.12,0,7); g.fill(); }
+    else if(cell.t==='tgt'){ const on=tr.lit.has(i); g.save(); if(on){ g.shadowColor='#22d3ee'; g.shadowBlur=24+6*Math.sin(G.t*6); }
+      g.fillStyle=on?'#67e8f9':'#164e63'; g.beginPath(); g.moveTo(cx,cy-cs*.34); g.lineTo(cx+cs*.26,cy); g.lineTo(cx,cy+cs*.34); g.lineTo(cx-cs*.26,cy); g.closePath(); g.fill();
+      g.fillStyle=on?'#ecfeff':'#0e7490'; g.beginPath(); g.moveTo(cx,cy-cs*.2); g.lineTo(cx+cs*.1,cy); g.lineTo(cx,cy+cs*.06); g.lineTo(cx-cs*.1,cy); g.closePath(); g.fill(); g.restore(); }
+    else if(cell.t==='mir'){ const sp=G.spin[i]!==undefined?(1-G.spin[i]/.15)*Math.PI/2:0; const ang=(cell.o===0?-Math.PI/4:Math.PI/4)+(cell.o===0?sp:-sp);
+      rr(cx-cs*.44,cy-cs*.44,cs*.88,cs*.88,10); g.fillStyle=i===G.hint?'rgba(56,189,248,'+(.3+.25*Math.sin(G.t*8))+')':'rgba(255,255,255,.05)'; g.fill();
+      g.save(); g.translate(cx,cy); g.rotate(ang); g.fillStyle='#94a3b8'; g.fillRect(-cs*.42,-5,cs*.84,10); g.fillStyle='#e0f2fe'; g.fillRect(-cs*.42,-5,cs*.84,4); g.restore(); } }
+  if(G.won){ g.globalAlpha=Math.min(1,G.wonT*3); T(G.hinted?'Lit! (hint used)':G.moves<=b.par?'Perfect!':'Lit!',W/2,y+bh/2,54,'#fff','center',700); g.globalAlpha=1; }
+  for(const bt of btns()){ rr(bt.x,bt.y,bt.w,bt.h,18); g.fillStyle=bt.k==='next'?'#facc15':'#4c1d95'; g.fill(); T(bt.l,bt.x+bt.w/2,bt.y+bt.h/2,26,bt.k==='next'?'#2e1065':'#ede9fe','center',700); }
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.2); T(f.txt,f.x,f.y-f.t*20,30,f.col,'center',700); g.globalAlpha=1; }
+}
+AK.init({ id:'beambender', daily:'classic', goals:[[3000,'Score 3,000',50],[8000,'Score 8,000',200],[14000,'Score 14,000',600]],
+  title:'Beam Bender', icon:'🔦', W, H, accent:'#fb7185', sub:'Flip the mirrors. Light every crystal with one laser!',
+  modes:[{k:'classic',n:'Classic',d:'10 boards'},{k:'easy',n:'Easy',d:'Smaller boards, fewer mirrors'},{k:'hard',n:'Hard',d:'More turns and decoy mirrors'}],
+  how:'Tap a <b>mirror</b> to flip it between / and \\. The laser bounces off mirrors and stops at walls. Light up <b>every 💎 crystal</b> to clear the board. Some mirrors are decoys. Par is the fewest taps possible: match it for <b>3 stars</b>. Hints show one mirror to flip but limit that board to 1 star.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; if(c==='KeyR') reset(); else if(c==='KeyH') hint(); else if((c==='Enter'||c==='Space')&&G.won) next(); },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return;
+    for(const bt of btns()) if(pt.x>=bt.x&&pt.x<=bt.x+bt.w&&pt.y>=bt.y&&pt.y<=bt.y+bt.h){ if(bt.k==='next') next(); else if(bt.k==='reset') reset(); else hint(); return; }
+    const {x,y,cs,bw,bh}=geo(); if(pt.x<x||pt.y<y||pt.x>=x+bw||pt.y>=y+bh) return; tap(Math.floor((pt.y-y)/cs)*G.b.c+Math.floor((pt.x-x)/cs)); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__BB={ get G(){ return G; }, trace, solved, genOnce, MODES, geo, next };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
