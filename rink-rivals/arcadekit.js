@@ -104,6 +104,7 @@
     const ov=overlay(`<h1>${esc(cfg.title)}</h1><p>${esc(cfg.sub||'')}</p>
       <div class="akBtns">${modes.map((m,i)=>`<button class="akBtn${i?' alt':''}" data-m="${esc(m.k)}">${esc(m.n)}${m.d?`<small>${esc(m.d)}</small>`:''}${m.best?`<small>Best: ${esc(m.best())}</small>`:''}</button>`).join('')}</div>
       ${best?`<div style="color:var(--akmute)">Your best: <b style="color:#fff">${esc(cfg.fmt?cfg.fmt(best):best)}</b></div>`:''}
+      ${cfg.goals?`<div class="akHow"><b>🎯 Goals</b> (coins paid once each)<br>${cfg.goals.map((q,i)=>{ const got=goalGot(i); return `${got?'✅':'⬜'} ${esc(q[1]||('Score '+(cfg.fmt?cfg.fmt(q[0]):q[0])))} · <b>${q[2]} 🪙</b>`; }).join('<br>')}</div>`:''}
       ${cfg.how?`<div class="akHow">${cfg.how}</div>`:''}
       <div class="akBtns"><button class="akBtn alt" data-lb="1">🏆 Leaderboard</button></div>`);
     ov.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{ audio(); AK.sfx('click'); AK.start(b.dataset.m); });
@@ -115,12 +116,17 @@
   AK.pause=function(p){ if(!AK.running||inMenu) return; AK.paused=p==null?!AK.paused:p; if(AK.paused){ const ov=overlay(`<h2>Paused</h2><div class="akBtns"><button class="akBtn" data-r>Resume</button><button class="akBtn alt" data-q>Quit to menu</button></div><p>P or Esc to resume · M to mute</p>`); ov.querySelector('[data-r]').onclick=()=>AK.pause(false); ov.querySelector('[data-q]').onclick=()=>{ try{ cfg.onQuit&&cfg.onQuit(); }catch(e){} AK.menu(); }; } else { closeOverlay(); last=performance.now(); } };
 
   /* end of a run: o = {score, txt, stats:[[label,value],...], title, win, board:'best'} */
+  /* goals: [score, label, coins]; each pays out once per device */
+  const goalGot=i=>{ try{ return (JSON.parse(ls.get('ak_'+cfg.id+'_goals','[]'))||[]).includes(i); }catch(e){ return false; } };
+  function checkGoals(sc){ if(!cfg.goals) return []; let got=[]; try{ got=JSON.parse(ls.get('ak_'+cfg.id+'_goals','[]'))||[]; }catch(e){} const now=[];
+    cfg.goals.forEach((q,i)=>{ if(sc>=q[0]&&!got.includes(i)){ got.push(i); now.push(q); try{ window.RRCOIN&&RRCOIN.gift(q[2],`🎯 ${cfg.title} goal: ${q[1]||('score '+q[0])}`); }catch(e){} } }); ls.set('ak_'+cfg.id+'_goals',JSON.stringify(got)); return now; }
   AK.over=function(o){ AK.running=false; inMenu=true; const k=AK.mode==='daily'&&cfg.daily?AK.dailyId():(o.board||'best'), prev=AK.best(k), isNew=o.score>prev&&o.score>0; if(isNew) ls.set('ak_'+cfg.id+'_'+k,String(o.score));
     try{ if(window.RRL&&o.score>0) RRL.post(k,o.score,o.txt||String(o.score)); else if(o.score>0) dispatchEvent(new CustomEvent('rr-result',{detail:{id:k,score:o.score}})); }catch(e){}
-    AK.sfx(o.win?'win':'lose');
+    AK.sfx(o.win?'win':'lose'); const newG=checkGoals(o.score||0);
     const ov=overlay(`${isNew?'<div class="akNew">NEW BEST!</div>':''}<h2>${esc(o.title||(o.win?'You win!':'Game over'))}</h2>
       <div class="akBig">${esc(cfg.fmt?cfg.fmt(o.score):o.score)}</div>
       ${o.stats&&o.stats.length?`<div class="akStat">${o.stats.map(([l,v])=>`<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>`:''}
+      ${newG.length?`<div class="akNew" style="margin-top:8px">🎯 Goal${newG.length>1?'s':''} done! ${newG.map(q=>esc(q[1]||('Score '+q[0]))+' +'+q[2]+' 🪙').join(' · ')}</div>`:''}
       <div style="color:var(--akmute);margin-top:6px">Best: ${esc(cfg.fmt?cfg.fmt(Math.max(prev,o.score)):Math.max(prev,o.score))}</div>
       <div class="akBtns"><button class="akBtn" data-a>${esc(o.again||'Play again')}</button><button class="akBtn alt" data-m>Menu</button><button class="akBtn alt" data-lb>🏆</button></div>`);
     ov.querySelector('[data-a]').onclick=()=>{ AK.sfx('click'); AK.start(AK.mode); }; ov.querySelector('[data-m]').onclick=()=>AK.menu(); ov.querySelector('[data-lb]').onclick=()=>{ if(window.RRL) RRL.show(); }; };
