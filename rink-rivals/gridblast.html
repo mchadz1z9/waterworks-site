@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Grid Blast</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Grid Blast: an original block-placing puzzle. You get three pieces at a time; drag each onto the 8x8 board.
+   Fill a whole row or column to blast it. Clearing several lines at once, or clearing on back-to-back turns, scores combos.
+   The game ends when none of your pieces fit anywhere. */
+(function(){
+const W=540, H=860, N=8, CS=58, BX=(W-N*CS)/2, BY=120, TRAY=BY+N*CS+40;
+const {rr,text,rand,clamp,lerp}=AK;
+const SHAPES=[[[0,0]],[[0,0],[1,0]],[[0,0],[0,1]],[[0,0],[1,0],[2,0]],[[0,0],[0,1],[0,2]],[[0,0],[1,0],[2,0],[3,0]],[[0,0],[0,1],[0,2],[0,3]],
+ [[0,0],[1,0],[0,1],[1,1]],[[0,0],[1,0],[2,0],[0,1],[1,1],[2,1],[0,2],[1,2],[2,2]],[[0,0],[0,1],[1,1]],[[1,0],[0,1],[1,1]],[[0,0],[1,0],[0,1]],[[0,0],[1,0],[1,1]],
+ [[0,0],[0,1],[0,2],[1,2],[2,2]],[[2,0],[2,1],[0,2],[1,2],[2,2]],[[0,0],[1,0],[2,0],[1,1]],[[0,0],[0,1],[0,2],[1,1]],[[0,0],[1,0],[2,0],[3,0],[4,0]],[[0,0],[0,1],[0,2],[0,3],[0,4]],[[0,0],[1,0],[1,1],[2,1]],[[1,0],[0,1],[1,1],[0,2]]];
+const COLS=['#f43f5e','#f97316','#facc15','#22c55e','#06b6d4','#3b82f6','#a855f7','#ec4899'];
+let G=null, drag=null;
+function piece(){ const d=G?clamp(G.score/3000,0,1):0; let s; do{ s=SHAPES[Math.floor(Math.random()*SHAPES.length)]; }while(s.length>=5&&Math.random()>.35+d*.4); return {s,c:Math.floor(Math.random()*COLS.length)}; }
+function newGame(mode){ G={mode,b:Array.from({length:N},()=>Array(N).fill(-1)),tray:[],score:0,lines:0,combo:0,best:0,fx:[],over:false,t:0,time:mode==='blitz'?120:0};
+  if(mode==='blitz'){} fill(); }
+function fill(){ G.tray=[piece(),piece(),piece()]; }
+const fits=(p,c,r)=>p.s.every(([x,y])=>{ const cx=c+x, cy=r+y; return cx>=0&&cy>=0&&cx<N&&cy<N&&G.b[cy][cx]<0; });
+const anyFit=p=>{ for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(fits(p,c,r)) return true; return false; };
+function trayPos(i){ return {x:W/2+(i-1)*170,y:TRAY+70}; }
+function place(i,c,r){ const p=G.tray[i]; for(const [x,y] of p.s) G.b[r+y][c+x]=p.c; G.tray[i]=null; G.score+=p.s.length; AK.sfx('click');
+  const rows=[], cols=[]; for(let k=0;k<N;k++){ if(G.b[k].every(v=>v>=0)) rows.push(k); if(G.b.every(row=>row[k]>=0)) cols.push(k); }
+  const n=rows.length+cols.length;
+  if(n){ G.combo++; G.best=Math.max(G.best,G.combo); const pts=10*n*n+(G.combo>1?20*G.combo:0)+(n>1?10*n:0); G.score+=pts; G.lines+=n; if(G.mode==='blitz') G.time=Math.min(120,G.time+3*n);
+    for(const rr2 of rows) for(let k=0;k<N;k++) boom(k,rr2,G.b[rr2][k]); for(const cc of cols) for(let k=0;k<N;k++) boom(cc,k,G.b[k][cc]);
+    for(const rr2 of rows) G.b[rr2].fill(-1); for(const cc of cols) for(let k=0;k<N;k++) G.b[k][cc]=-1;
+    G.fx.push({x:W/2,y:BY+N*CS/2,txt:(n>1?`${n} LINES! `:'')+'+'+pts+(G.combo>1?` · combo ×${G.combo}`:''),t:1.2,big:1}); AK.sfx(n>1?'win':'pop');
+    if(G.b.every(row=>row.every(v=>v<0))){ G.score+=300; G.fx.push({x:W/2,y:BY+N*CS/2+50,txt:'✨ BOARD CLEAR +300',t:1.5,big:1}); } }
+  else G.combo=0;
+  if(G.tray.every(p=>!p)) fill();
+  if(!G.tray.some(p=>p&&anyFit(p))) end('No room left!'); }
+function end(why){ if(G.over) return; G.over=true; AK.sfx('lose'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:why,stats:[['Lines',G.lines],['Best combo',G.best]]}),700); }
+function boom(c,r,col){ for(let i=0;i<4;i++) G.fx.push({x:BX+c*CS+CS/2,y:BY+r*CS+CS/2,vx:rand(-160,160),vy:rand(-260,-40),t:.7,c:COLS[col]||'#fff'}); }
+function cellAt(p){ if(!drag) return null; const P=G.tray[drag.i]; const minx=Math.min(...P.s.map(a=>a[0])); const c=Math.round((p.x-drag.ox-BX)/CS-minx*0)-0, r=Math.round((p.y-drag.oy-BY)/CS); return {c,r}; }
+function update(dt){ G.t+=dt; if(G.mode==='blitz'&&!G.over){ G.time-=dt; if(G.time<=0){ G.time=0; end('Time!'); } }
+  for(const f of G.fx){ f.t-=dt; if(f.vx!=null){ f.x+=f.vx*dt; f.y+=f.vy*dt; f.vy+=700*dt; } else f.y-=30*dt; } G.fx=G.fx.filter(f=>f.t>0); }
+function blk(g,x,y,s,col,a){ g.globalAlpha=a==null?1:a; g.fillStyle=col; rr(x+2,y+2,s-4,s-4,8); g.fill(); g.fillStyle='rgba(255,255,255,.3)'; rr(x+6,y+5,s-12,(s-12)*.35,5); g.fill(); g.fillStyle='rgba(0,0,0,.18)'; g.fillRect(x+4,y+s-10,s-8,5); g.globalAlpha=1; }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0f172a'); bg.addColorStop(1,'#1e1b4b'); g.fillStyle=bg; g.fillRect(0,0,W,H);
+  if(!G){ text('🧩',W/2,H/2,100,'#fff','center'); return; }
+  text(G.score.toLocaleString(),W/2,56,46,'#fff','center'); if(G.mode==='blitz') text(`⏱ ${Math.ceil(G.time)}`,W-24,56,26,G.time<15?'#f87171':'#cbd5e1','right'); if(G.combo>1) text(`🔥 ×${G.combo}`,24,56,24,'#fde047');
+  rr(BX-8,BY-8,N*CS+16,N*CS+16,16); g.fillStyle='#020617'; g.fill();
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){ const x=BX+c*CS, y=BY+r*CS; if(G.b[r][c]>=0) blk(g,x,y,CS,COLS[G.b[r][c]]); else { g.fillStyle='#1e293b'; rr(x+3,y+3,CS-6,CS-6,8); g.fill(); } }
+  /* ghost + lines that would clear */ if(drag&&drag.cell){ const P=G.tray[drag.i], {c,r}=drag.cell; if(fits(P,c,r)){ const tmp=G.b.map(row=>row.slice()); for(const [x,y] of P.s) tmp[r+y][c+x]=P.c;
+      for(let k=0;k<N;k++){ if(tmp[k].every(v=>v>=0)){ g.fillStyle='rgba(255,255,255,.15)'; g.fillRect(BX,BY+k*CS,N*CS,CS); } if(tmp.every(row=>row[k]>=0)){ g.fillStyle='rgba(255,255,255,.15)'; g.fillRect(BX+k*CS,BY,CS,N*CS); } }
+      for(const [x,y] of P.s) blk(g,BX+(c+x)*CS,BY+(r+y)*CS,CS,COLS[P.c],.45); } }
+  G.tray.forEach((P,i)=>{ if(!P||(drag&&drag.i===i)) return; const tp=trayPos(i), s=30, w=Math.max(...P.s.map(a=>a[0]))+1, h=Math.max(...P.s.map(a=>a[1]))+1, ok=anyFit(P);
+    for(const [x,y] of P.s) blk(g,tp.x-w*s/2+x*s,tp.y-h*s/2+y*s,s,ok?COLS[P.c]:'#475569'); });
+  if(drag){ const P=G.tray[drag.i]; for(const [x,y] of P.s) blk(g,drag.x-drag.ox+x*CS,drag.y-drag.oy+y*CS,CS,COLS[P.c],.92); }
+  for(const f of G.fx){ if(f.txt) text(f.txt,f.x,f.y,f.big?30:20,'#fde047','center'); else { g.fillStyle=f.c; g.globalAlpha=Math.min(1,f.t*2); g.fillRect(f.x-5,f.y-5,10,10); g.globalAlpha=1; } }
+  if(G.score===0&&!drag) text('Drag a piece onto the board',W/2,TRAY+150,20,'#94a3b8','center'); }
+AK.init({ id:'gridblast', daily:'classic', title:'Grid Blast', icon:'🧩', W, H, accent:'#a855f7', sub:'Drag blocks, fill lines, blast them away!',
+  modes:[{k:'classic',n:'Classic',d:'Play until nothing fits'},{k:'blitz',n:'Blitz',d:'2 minutes · lines add time'}],
+  how:'<b>Drag</b> a piece from the tray onto the board. Fill a whole <b>row or column</b> to blast it. Clear several lines at once, or clear on back-to-back turns, for <b>combos</b>. You get 3 new pieces when the tray is empty. The game ends when no piece fits. Gray pieces don\'t fit anywhere right now.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>{ drag=null; newGame(m); }, onQuit:()=>{ G=null; drag=null; },
+  onPointer:(type,pt)=>{ if(!G||G.over) return;
+    if(type==='down'){ G.tray.forEach((P,i)=>{ if(!P||drag) return; const tp=trayPos(i); if(Math.abs(pt.x-tp.x)<80&&Math.abs(pt.y-tp.y)<80){ const w=Math.max(...P.s.map(a=>a[0]))+1, h=Math.max(...P.s.map(a=>a[1]))+1; drag={i,x:pt.x,y:pt.y,ox:w*CS/2,oy:h*CS+40}; AK.sfx('click'); } }); }
+    else if(type==='move'&&drag){ drag.x=pt.x; drag.y=pt.y; drag.cell={c:Math.round((pt.x-drag.ox-BX)/CS),r:Math.round((pt.y-drag.oy-BY)/CS)}; }
+    else if(type==='up'&&drag){ const cell={c:Math.round((pt.x-drag.ox-BX)/CS),r:Math.round((pt.y-drag.oy-BY)/CS)}, i=drag.i; drag=null; if(fits(G.tray[i],cell.c,cell.r)) place(i,cell.c,cell.r); else AK.sfx('hit'); } } });
+AK.loop(dt=>{ if(G) update(dt); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__GB={ get G(){ return G; }, fits:(i,c,r)=>G.tray[i]&&fits(G.tray[i],c,r), place };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
