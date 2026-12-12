@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Tightrope</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Tightrope: walk a high wire between towers. Lean against the wind to keep your balance, hop over birds and grab the stars. */
+(function(){
+const W=640, H=860, RY=520, SPAN=1400, SAG=46, PX=W/2;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+let G=null;
+const MODES={classic:{inst:2.3,wind:1,birds:1,speed:70},circus:{inst:2.6,wind:1.45,birds:1.6,speed:85},easy:{inst:1.7,wind:.65,birds:.6,speed:60}};
+function newGame(mode){ const M=MODES[mode]; G={mode,M,th:.04,om:0,x:0,jy:0,jv:0,air:false,input:0,stars:0,towers:0,birdsHop:0,score:0,over:false,t:0,falling:false,fallT:0,
+  objs:[],nextObj:500,rest:0,fx:[],ptr:0,gust:0,gustT:3+Math.random()*3,gustDir:1,gustWarn:0,best:0}; }
+function ropeY(x){ const u=((x%SPAN)+SPAN)%SPAN/SPAN; return RY+SAG*Math.sin(Math.PI*u); }
+function wind(){ const t=G.t, s=G.M.wind*(1+Math.min(2.2,G.x/5000)); return s*(.35*Math.sin(t*.7)+.25*Math.sin(t*1.9+1)+.15*Math.sin(t*3.3+2))+G.gust; }
+function jump(){ if(!G||G.over||G.falling||G.air) return; G.air=true; G.jv=520; AK.tone(500,.12,'sine',.05,800); }
+function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<f.life); if(G.over) return;
+  if(G.falling){ G.fallT+=dt; G.th+=Math.sign(G.th||1)*dt*3; if(G.fallT>1.6&&!G.ended){ G.ended=true; finish(); } return; }
+  const k=AK.keys; let inp=(k.has('ArrowRight')||k.has('KeyD')?1:0)-(k.has('ArrowLeft')||k.has('KeyA')?1:0); if(!inp) inp=G.ptr; G.input+=(inp-G.input)*Math.min(1,dt*10);
+  // gusts: a flag warning first, then a push
+  G.gustT-=dt; if(G.gustT<=0&&!G.gustWarn){ G.gustWarn=1.1; G.gustDir=Math.random()<.5?-1:1; }
+  if(G.gustWarn>0){ G.gustWarn-=dt; if(G.gustWarn<=0){ G.gust=G.gustDir*(1.1+Math.random()*.7+Math.min(1.2,G.x/12000))*G.M.wind; G.gustWarn=0; G.gustT=(2+Math.random()*4/G.M.wind)/(1+Math.min(1.5,G.x/10000)); AK.noise(.5,.04,700); } }
+  G.gust*=Math.exp(-dt*1.1);
+  if(G.rest>0){ G.rest-=dt; G.th*=Math.exp(-dt*4); G.om*=Math.exp(-dt*4); }
+  else { const ctl=G.air?.55:1; const ramp=1+Math.min(.8,G.x/25000); G.om+=(G.M.inst*ramp*Math.sin(G.th)+wind()*.55+G.input*4.4*ctl-G.om*.9)*dt; G.th+=G.om*dt; }
+  if(Math.abs(G.th)>1.0){ G.falling=true; G.fallT=0; AK.sfx('lose'); AK.tone(500,.8,'sine',.05,120); return; }
+  const sp=Math.min(G.M.speed*1.9,G.M.speed+G.x*.006)*(G.rest>0?.5:1); const px=G.x; G.x+=sp*dt; G.score+=sp*dt/10;
+  if(Math.floor(px/SPAN)<Math.floor(G.x/SPAN)){ G.towers++; G.score+=200; G.rest=1.2; G.fx.push({x:PX,y:RY-160,t:0,life:1.4,txt:'Tower '+G.towers+'! +200'}); AK.sfx('win'); }
+  if(G.air){ G.jv-=1500*dt; G.jy+=G.jv*dt; if(G.jy<=0){ G.jy=0; G.air=false; G.om+=(Math.random()-.5)*.25; AK.tone(180,.06,'triangle',.05); } }
+  // objects: birds at head height, stars to hop for
+  if(G.x>G.nextObj){ const u=(G.x+700)%SPAN; if(u>200&&u<SPAN-200){ const bird=Math.random()<.45*G.M.birds;
+      G.objs.push(bird?{k:'bird',x:G.x+700+PX,h:70+Math.random()*25,vx:-60-Math.random()*60,flap:Math.random()*6}:{k:'star',x:G.x+700+PX,h:110+Math.random()*60}); }
+    G.nextObj=G.x+220+Math.random()*260/G.M.birds; }
+  for(const o of G.objs){ if(o.k==='bird'){ o.x+=o.vx*dt; o.flap+=dt*12; }
+    const sx=o.x-G.x; if(Math.abs(sx-PX)<26&&!o.done){ const headY=G.jy+60; // feet height above rope
+      if(o.k==='star'&&G.jy+90>o.h-20&&G.jy+20<o.h+20){ o.done=true; G.stars++; G.score+=50; AK.sfx('coin'); G.fx.push({x:PX,y:ropeY(G.x+PX)-o.h,t:0,life:.8,txt:'+50'}); }
+      if(o.k==='bird'&&G.jy<o.h-40){ o.done=true; o.hit=true; G.om+=(Math.random()<.5?-1:1)*1.1; AK.noise(.15,.07,1500); AK.tone(700,.12,'square',.04,300); G.fx.push({x:PX,y:ropeY(G.x+PX)-o.h,t:0,life:.8,txt:'Bonk!'}); }
+      else if(o.k==='bird'&&!o.hit&&sx<PX-10){ o.done=true; G.birdsHop++; G.score+=40; G.fx.push({x:PX,y:ropeY(G.x+PX)-140,t:0,life:.8,txt:'Hop! +40'}); } } }
+  G.objs=G.objs.filter(o=>o.x-G.x>-80); }
+function finish(){ G.over=true; const sc=Math.round(G.score); AK.over({score:sc,txt:Math.floor(G.x/10)+' m walked',title:G.towers>=3?'High-wire hero!':'Into the net!',win:G.towers>=2,stats:[['Distance',Math.floor(G.x/10)+' m'],['Towers',G.towers],['Stars',G.stars],['Birds hopped',G.birdsHop]]}); }
+function drawWalker(g,x,y,th,jy){ g.save(); g.translate(x,y-jy); g.rotate(th);
+  // pole
+  g.strokeStyle='#78350f'; g.lineWidth=5; g.beginPath(); g.moveTo(-110,-58+Math.sin(G.t*3)*2); g.lineTo(110,-58-Math.sin(G.t*3)*2); g.stroke();
+  g.fillStyle='#ef4444'; g.beginPath(); g.arc(-112,-58,8,0,7); g.fill(); g.fillStyle='#3b82f6'; g.beginPath(); g.arc(112,-58,8,0,7); g.fill();
+  // legs
+  const st=G.air?0:Math.sin(G.x*.06)*6; g.strokeStyle='#1e3a8a'; g.lineWidth=7; g.lineCap='round'; g.beginPath(); g.moveTo(0,-40); g.lineTo(-6+st,0); g.moveTo(0,-40); g.lineTo(6-st,0); g.stroke();
+  // body
+  rr(-15,-80,30,44,12); g.fillStyle='#f59e0b'; g.fill(); g.fillStyle='#fde68a'; for(let k=0;k<3;k++){ g.beginPath(); g.arc(0,-72+k*12,3,0,7); g.fill(); }
+  // arms to the pole
+  g.strokeStyle='#f59e0b'; g.lineWidth=6; g.beginPath(); g.moveTo(-10,-70); g.lineTo(-30,-58); g.moveTo(10,-70); g.lineTo(30,-58); g.stroke();
+  // head
+  g.fillStyle='#fcd34d'; g.beginPath(); g.arc(0,-96,15,0,7); g.fill(); g.fillStyle='#7c2d12'; g.beginPath(); g.arc(0,-101,15,Math.PI,0); g.fill();
+  g.fillStyle='#1c1917'; g.beginPath(); g.arc(-5,-95,2,0,7); g.arc(5,-95,2,0,7); g.fill(); g.strokeStyle='#1c1917'; g.lineWidth=2; g.beginPath(); g.arc(0,-91,5,.2,Math.PI-.2); g.stroke();
+  g.restore(); g.lineCap='butt'; }
+function draw(g){ const sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#7dd3fc'); sky.addColorStop(.7,'#fde68a'); sky.addColorStop(1,'#fdba74'); g.fillStyle=sky; g.fillRect(0,0,W,H); if(!G) return;
+  // far hills + clouds (parallax)
+  g.fillStyle='rgba(255,255,255,.8)'; for(let i=0;i<6;i++){ const x=((i*260-G.x*.1)%1560+1560)%1560-200, y=90+(i*53)%140; g.beginPath(); g.ellipse(x,y,60,22,0,0,7); g.ellipse(x+40,y-12,40,20,0,0,7); g.fill(); }
+  g.fillStyle='#a78bfa'; g.beginPath(); g.moveTo(0,H); for(let x=0;x<=W;x+=20) g.lineTo(x,700-60*Math.sin((x+G.x*.25)*.008)-30*Math.sin((x+G.x*.25)*.021)); g.lineTo(W,H); g.fill();
+  g.fillStyle='#7c3aed'; g.beginPath(); g.moveTo(0,H); for(let x=0;x<=W;x+=20) g.lineTo(x,770-40*Math.sin((x+G.x*.5)*.012+1)); g.lineTo(W,H); g.fill();
+  // safety net
+  g.strokeStyle='rgba(255,255,255,.55)'; g.lineWidth=2; for(let x=-((G.x*.9)%30);x<W;x+=30){ g.beginPath(); g.moveTo(x,800); g.lineTo(x+15,830); g.lineTo(x+30,800); g.stroke(); } g.beginPath(); g.moveTo(0,800); g.lineTo(W,800); g.stroke();
+  // towers + rope
+  const first=Math.floor((G.x-PX)/SPAN)-1; for(let k=first;k<first+3;k++){ const sx=k*SPAN-G.x+PX; if(sx<-80||sx>W+80) continue; g.fillStyle='#b91c1c'; g.fillRect(sx-14,RY-6,28,H-RY); g.fillStyle='#fef2f2'; for(let y=RY+20;y<H;y+=60) g.fillRect(sx-14,y,28,22); rr(sx-34,RY-26,68,24,6); g.fillStyle='#7f1d1d'; g.fill(); g.fillStyle='#fde047'; g.beginPath(); g.moveTo(sx,RY-90); g.lineTo(sx+30,RY-78); g.lineTo(sx,RY-66); g.fill(); g.strokeStyle='#7f1d1d'; g.lineWidth=3; g.beginPath(); g.moveTo(sx,RY-26); g.lineTo(sx,RY-92); g.stroke(); }
+  g.strokeStyle='#44403c'; g.lineWidth=3; g.beginPath(); for(let x=0;x<=W;x+=8){ const y=ropeY(G.x+x-PX); x?g.lineTo(x,y):g.moveTo(x,y); } g.stroke();
+  for(const o of G.objs){ const sx=o.x-G.x; const y=ropeY(o.x)-o.h; if(o.k==='star'&&!o.done){ g.save(); g.translate(sx,y); g.rotate(G.t*2); g.fillStyle='#facc15'; g.beginPath(); for(let i=0;i<10;i++){ const r=i%2?7:16, a=i*Math.PI/5; g.lineTo(Math.cos(a)*r,Math.sin(a)*r); } g.fill(); g.restore(); }
+    if(o.k==='bird'){ g.fillStyle='#334155'; g.beginPath(); g.ellipse(sx,y,16,9,0,0,7); g.fill(); g.beginPath(); g.arc(sx-14,y-4,7,0,7); g.fill(); g.fillStyle='#f97316'; g.beginPath(); g.moveTo(sx-20,y-5); g.lineTo(sx-30,y-2); g.lineTo(sx-20,y); g.fill();
+      const fl=Math.sin(o.flap)*12; g.strokeStyle='#334155'; g.lineWidth=5; g.beginPath(); g.moveTo(sx-2,y-2); g.lineTo(sx+8,y-14-fl); g.stroke(); } }
+  const ry=ropeY(G.x); const fy=G.falling?Math.min(800-ry,G.fallT*G.fallT*500):0; drawWalker(g,PX,ry+fy,G.th,G.jy);
+  for(const f of G.fx){ g.globalAlpha=1-f.t/f.life; T(f.txt,f.x,f.y-f.t*40,24,'#7c2d12','center',700); g.globalAlpha=1; }
+  // HUD: balance meter, wind flag
+  T(Math.round(G.score).toLocaleString(),24,44,28,'#1e3a8a','left',700); T(Math.floor(G.x/10)+' m',W-24,44,24,'#1e3a8a','right',700);
+  const mx=W/2, my=120; g.strokeStyle='rgba(30,58,138,.25)'; g.lineWidth=14; g.beginPath(); g.arc(mx,my,70,Math.PI+.3,-.3); g.stroke();
+  g.strokeStyle='#22c55e'; g.lineWidth=14; g.beginPath(); g.arc(mx,my,70,-Math.PI/2-.35,-Math.PI/2+.35); g.stroke();
+  const a=-Math.PI/2+AK.clamp(G.th,-1,1)*1.2; g.strokeStyle=Math.abs(G.th)>.6?'#ef4444':'#1e3a8a'; g.lineWidth=5; g.beginPath(); g.moveTo(mx,my); g.lineTo(mx+Math.cos(a)*78,my+Math.sin(a)*78); g.stroke();
+  const wv=wind(); const fx=W-70, fy2=100; g.strokeStyle='#1e3a8a'; g.lineWidth=3; g.beginPath(); g.moveTo(fx,fy2+50); g.lineTo(fx,fy2-10); g.stroke(); const fl=AK.clamp(wv,-2,2)*22;
+  g.fillStyle=G.gustWarn>0?(Math.sin(G.t*20)>0?'#ef4444':'#fca5a5'):'#ef4444'; g.beginPath(); g.moveTo(fx,fy2-10); g.lineTo(fx+fl+(fl>=0?8:-8),fy2+2+Math.sin(G.t*9)*3); g.lineTo(fx,fy2+14); g.fill(); T('wind',fx,fy2+72,14,'#1e3a8a','center',700);
+  if(G.gustWarn>0) T((G.gustDir>0?'Gust → ':'← Gust'),W/2,210,26,'#b91c1c','center',700);
+  if(G.t<5&&!G.falling) T('Hold left/right to lean · tap middle to hop',W/2,250,18,'#1e3a8a','center',700);
+  // touch zones hint
+  g.fillStyle='rgba(30,27,75,.35)'; rr(16,H-110,150,90,18); g.fill(); rr(W-166,H-110,150,90,18); g.fill(); rr(W/2-70,H-100,140,70,18); g.fill();
+  T('◀ lean',91,H-58,22,'#fff','center',700); T('lean ▶',W-91,H-58,22,'#fff','center',700); T('hop',W/2,H-58,22,'#fff','center',700); }
+AK.init({ id:'tightrope', title:'Tightrope', icon:'🎪', W, H, accent:'#f59e0b', sub:'Keep your balance on the high wire',
+  modes:[{k:'classic',n:'High wire',d:'Walk as far as you can'},{k:'circus',n:'Windy circus',d:'Strong gusts and more birds'},{k:'easy',n:'Practice rope',d:'Gentle breeze'}],
+  goals:[[600,'Score 600',50],[1400,'Score 1,400',200],[2600,'Score 2,600',600]],
+  how:'Your walker crosses the high wire on their own. Your job is <b>balance</b>. When they tip one way, hold the <b>other side</b> of the screen (or the <b>arrow keys</b>) to lean back. Watch the <b>wind flag</b>: it flashes before a gust hits. Tap the <b>middle</b> (or <b>Space</b>/<b>Up</b>) to hop over birds and grab stars, but you balance worse in the air. Reach each tower for a bonus and a short rest.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(down&&(c==='Space'||c==='ArrowUp'||c==='KeyW')) jump(); },
+  onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='up'){ G.ptr=0; return; }
+    if(type==='down'||(type==='move'&&G.ptr)){ if(pt.x<W*.33) G.ptr=-1; else if(pt.x>W*.67) G.ptr=1; else { G.ptr=0; if(type==='down') jump(); } } } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__TR={ get G(){ return G; }, update, jump };
+})();
+</script>
+</body>
+</html>
