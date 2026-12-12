@@ -62,25 +62,38 @@ const cam=new THREE.PerspectiveCamera(68,1,.1,3000);
 const comp=new EffectComposer(R); comp.addPass(new RenderPass(scene,cam)); const bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.6,.45,.78); comp.addPass(bloom); comp.addPass(new OutputPass());
 const fit=()=>{ const w=innerWidth,h=innerHeight; R.setSize(w,h,false); comp.setSize(w,h); cam.aspect=w/h; cam.updateProjectionMatrix(); }; fit(); addEventListener('resize',fit);
 /* sky: synthwave gradient with a striped sun */
-scene.add(new THREE.Mesh(new THREE.SphereGeometry(1500,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+const SKYU={uMid:{value:new THREE.Color(.33,.05,.38)},uTop:{value:new THREE.Color(.02,0,.08)},uHor:{value:new THREE.Color(.9,.25,.45)},uS1:{value:new THREE.Color(1,.85,.3)},uS2:{value:new THREE.Color(1,.2,.55)}};
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(1500,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:SKYU,
   vertexShader:'varying vec3 v; void main(){ v=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-  fragmentShader:`varying vec3 v; void main(){ float h=v.y; vec3 c=mix(vec3(.33,.05,.38),vec3(.02,.0,.08),smoothstep(0.,.6,h)); c=mix(vec3(.9,.25,.45),c,smoothstep(-.02,.18,h));
+  fragmentShader:`uniform vec3 uMid,uTop,uHor,uS1,uS2; varying vec3 v; void main(){ float h=v.y; vec3 c=mix(uMid,uTop,smoothstep(0.,.6,h)); c=mix(uHor,c,smoothstep(-.02,.18,h));
     vec2 sp=vec2(atan(v.x,v.z),h); float d=length(vec2(sp.x-0.,sp.y-.12)*vec2(1.,1.4)); float sun=smoothstep(.26,.25,d); float stripe=step(.5,fract((sp.y)*38.))*step(sp.y,.11); sun*=1.-stripe*smoothstep(.12,-.05,sp.y);
-    c=mix(c,mix(vec3(1.,.85,.3),vec3(1.,.2,.55),smoothstep(.35,-.05,sp.y)),sun); c+=vec3(.9,.3,.6)*.25*smoothstep(.5,0.,d);
+    c=mix(c,mix(uS1,uS2,smoothstep(.35,-.05,sp.y)),sun); c+=uHor*.25*smoothstep(.5,0.,d);
     float st=fract(sin(dot(floor(v.xz*300.),vec2(12.9,78.2)))*43758.5); c+=step(.997,st)*smoothstep(.15,.5,h)*.8; gl_FragColor=vec4(c,1.); }`})));
 scene.add(new THREE.HemisphereLight(0x8b5cf6,0x0b0420,.9)); const dl=new THREE.DirectionalLight(0xffb3e6,1.2); dl.position.set(-200,300,-400); scene.add(dl);
 /* ground: dark glossy floor with a glowing grid */
-const ground=new THREE.Mesh(new THREE.PlaneGeometry(4000,4000),new THREE.ShaderMaterial({fog:true,uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog]),
+const GRIDU={uGrid:{value:new THREE.Color(.55,.15,.9)}};
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(4000,4000),new THREE.ShaderMaterial({fog:true,uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog,GRIDU]),
   vertexShader:'varying vec3 wp;\n#include <fog_pars_vertex>\nvoid main(){ vec4 w=modelMatrix*vec4(position,1.); wp=w.xyz; vec4 mvPosition=viewMatrix*w; gl_Position=projectionMatrix*mvPosition; \n#include <fog_vertex>\n}',
-  fragmentShader:'varying vec3 wp;\n#include <fog_pars_fragment>\nvoid main(){ vec2 g=abs(fract(wp.xz/20.-.5)-.5)/fwidth(wp.xz/20.); float l=1.-min(min(g.x,g.y),1.); vec3 c=vec3(.03,.0,.07)+vec3(.55,.15,.9)*l*.55; gl_FragColor=vec4(c,1.); \n#include <fog_fragment>\n}'}));
+  fragmentShader:'uniform vec3 uGrid; varying vec3 wp;\n#include <fog_pars_fragment>\nvoid main(){ vec2 g=abs(fract(wp.xz/20.-.5)-.5)/fwidth(wp.xz/20.); float l=1.-min(min(g.x,g.y),1.); vec3 c=vec3(.03,.0,.07)+uGrid*l*.55; gl_FragColor=vec4(c,1.); \n#include <fog_fragment>\n}'}));
 ground.rotation.x=-Math.PI/2; scene.add(ground);
 /* ---------- tracks ---------- */
-const TRACKS=[{n:'Downtown Loop',seed:3,pts:14,r:260,w:.32},{n:'Harbor Hairpins',seed:11,pts:18,r:300,w:.45},{n:'Skyline Sprint',seed:27,pts:11,r:340,w:.25},{n:'Star Circuit',seed:5,pts:10,r:360,w:.04,star:.6},{n:'Neon Canyon',seed:41,pts:22,r:400,w:.5}];
+const TRACKS=[{n:'Downtown Loop',seed:3,pts:14,r:260,w:.32},{n:'Harbor Hairpins',seed:11,pts:18,r:300,w:.45},{n:'Skyline Sprint',seed:27,pts:11,r:340,w:.25},{n:'Star Circuit',seed:5,pts:10,r:360,w:.04,star:.6},{n:'Neon Canyon',seed:41,pts:22,r:400,w:.5},
+  {n:'Ice Rink Run',seed:17,pts:16,r:330,w:.35,th:'ice'},{n:'Toxic Turns',seed:59,pts:26,r:420,w:.55,th:'toxic'},{n:'Sunset Boulevard',seed:8,pts:9,r:420,w:.15,th:'sunset'},{n:'Crimson Coil',seed:73,pts:20,r:300,w:.5,star:.7,th:'crimson'},{n:'Galaxy Ring',seed:91,pts:12,r:380,w:.05,star:.75,th:'galaxy'}];
+/* colour themes: sky (mid, top, horizon, sun top, sun bottom), floor grid, road edge, rails, fog */
+const THEMES={synth:{m:[.33,.05,.38],t:[.02,0,.08],h:[.9,.25,.45],s1:[1,.85,.3],s2:[1,.2,.55],g:[.55,.15,.9],e:[1,.2,.8],r:[0x22d3ee,0xf472b6],f:0x12052b,dot:'#f472b6'},
+  ice:{m:[.05,.2,.35],t:[0,.02,.08],h:[.4,.8,1],s1:[.95,1,1],s2:[.3,.7,1],g:[.2,.6,1],e:[.3,.9,1],r:[0xe0f2fe,0x38bdf8],f:0x061a2b,dot:'#38bdf8'},
+  toxic:{m:[.08,.25,.05],t:[0,.04,0],h:[.5,1,.2],s1:[.9,1,.3],s2:[.2,.9,.3],g:[.3,1,.2],e:[.5,1,.1],r:[0xa3e635,0x22c55e],f:0x08200a,dot:'#a3e635'},
+  sunset:{m:[.5,.15,.05],t:[.08,0,.05],h:[1,.5,.15],s1:[1,.9,.4],s2:[1,.35,.1],g:[1,.45,.1],e:[1,.55,.1],r:[0xfbbf24,0xf97316],f:0x2a0c05,dot:'#f97316'},
+  crimson:{m:[.35,0,.05],t:[.03,0,.01],h:[1,.1,.2],s1:[1,.45,.45],s2:[.85,0,.2],g:[1,.1,.25],e:[1,.15,.3],r:[0xff3355,0xffffff],f:0x1a0206,dot:'#ff3355'},
+  galaxy:{m:[.15,.05,.4],t:[.01,0,.06],h:[.6,.3,1],s1:[1,.85,.4],s2:[.7,.4,1],g:[.6,.4,1],e:[1,.8,.3],r:[0xfacc15,0xa78bfa],f:0x0d0526,dot:'#facc15'}};
+const ROADU={uEdge:{value:new THREE.Color(1,.2,.8)}};
+function applyTheme(T){ const th=THEMES[T.th||'synth']; SKYU.uMid.value.setRGB(...th.m); SKYU.uTop.value.setRGB(...th.t); SKYU.uHor.value.setRGB(...th.h); SKYU.uS1.value.setRGB(...th.s1); SKYU.uS2.value.setRGB(...th.s2);
+  ground.material.uniforms.uGrid.value.setRGB(...th.g); ROADU.uEdge.value.setRGB(...th.e); scene.fog.color.setHex(th.f); return th; }
 let TI=LS.get('ndTrack',0)|0; const W=16;   /* road width */
 let curve, N=1200, SP=[], TAN=[], trackObj=null;
 function rng(s){ return ()=>{ s=(s*16807)%2147483647; return (s-1)/2147483646; }; }
 function buildTrack(){ if(trackObj){ scene.remove(trackObj); trackObj.traverse(o=>{ if(o.geometry) o.geometry.dispose(); }); }
-  const T=TRACKS[TI], rnd=rng(T.seed*7919+1), P=[];
+  const T=TRACKS[TI], rnd=rng(T.seed*7919+1), P=[], TH=applyTheme(T);
   for(let i=0;i<T.pts;i++){ const a=i/T.pts*Math.PI*2, r=T.r*(1-T.w/2+rnd()*T.w)*(T.star&&i%2?T.star:1); P.push(new V3(Math.cos(a)*r*1.25,0,Math.sin(a)*r)); }
   curve=new THREE.CatmullRomCurve3(P,true,'centripetal',.5); SP=[]; TAN=[];
   for(let i=0;i<N;i++){ const t=i/N; SP.push(curve.getPointAt(t)); TAN.push(curve.getTangentAt(t)); }
@@ -88,13 +101,13 @@ function buildTrack(){ if(trackObj){ scene.remove(trackObj); trackObj.traverse(o
   /* road ribbon */
   const pos=[], uv=[], idx=[]; for(let i=0;i<=N;i++){ const p=SP[i%N], t=TAN[i%N], n=new V3(-t.z,0,t.x); const a=p.clone().addScaledVector(n,W/2), b=p.clone().addScaledVector(n,-W/2); pos.push(a.x,.02,a.z,b.x,.02,b.z); uv.push(0,i/6,1,i/6); if(i<N) idx.push(i*2,i*2+1,i*2+2,i*2+1,i*2+3,i*2+2); }
   const rg=new THREE.BufferGeometry(); rg.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); rg.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2)); rg.setIndex(idx); rg.computeVertexNormals();
-  const road=new THREE.Mesh(rg,new THREE.ShaderMaterial({side:THREE.DoubleSide,fog:true,uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog]),
+  const road=new THREE.Mesh(rg,new THREE.ShaderMaterial({side:THREE.DoubleSide,fog:true,uniforms:Object.assign(THREE.UniformsUtils.merge([THREE.UniformsLib.fog]),ROADU),
     vertexShader:'varying vec2 vu;\n#include <fog_pars_vertex>\nvoid main(){ vu=uv; vec4 mvPosition=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*mvPosition; \n#include <fog_vertex>\n}',
-    fragmentShader:'varying vec2 vu;\n#include <fog_pars_fragment>\nvoid main(){ vec3 c=vec3(.05,.04,.09); float dash=step(.5,fract(vu.y))*smoothstep(.015,.0,abs(vu.x-.5)); c+=vec3(.9,.8,1.)*dash*.7; float e=smoothstep(.04,.0,min(vu.x,1.-vu.x)); c+=vec3(1.,.2,.8)*e*1.6; gl_FragColor=vec4(c,1.); \n#include <fog_fragment>\n}'}));
+    fragmentShader:'uniform vec3 uEdge; varying vec2 vu;\n#include <fog_pars_fragment>\nvoid main(){ vec3 c=vec3(.05,.04,.09); float dash=step(.5,fract(vu.y))*smoothstep(.015,.0,abs(vu.x-.5)); c+=vec3(.9,.8,1.)*dash*.7; float e=smoothstep(.04,.0,min(vu.x,1.-vu.x)); c+=uEdge*e*1.6; gl_FragColor=vec4(c,1.); \n#include <fog_fragment>\n}'}));
   g.add(road);
   /* glowing rails on both edges */
   for(const s of [1,-1]){ const pts=[]; for(let i=0;i<=N;i+=4){ const p=SP[i%N], t=TAN[i%N]; pts.push(p.clone().addScaledVector(new V3(-t.z,0,t.x),s*(W/2+1.2)).setY(.8)); }
-    const tube=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,true),N/2,.25,6,true),new THREE.MeshBasicMaterial({color:s>0?0x22d3ee:0xf472b6})); tube.material.color.multiplyScalar(2.2); g.add(tube); }
+    const tube=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,true),N/2,.25,6,true),new THREE.MeshBasicMaterial({color:s>0?TH.r[0]:TH.r[1]})); tube.material.color.multiplyScalar(2.2); g.add(tube); }
   /* start line arch */
   const s0=SP[0], t0=TAN[0], n0=new V3(-t0.z,0,t0.x), arch=new THREE.Group();
   for(const s of [1,-1]){ const post=new THREE.Mesh(new THREE.BoxGeometry(1,9,1),new THREE.MeshBasicMaterial({color:new THREE.Color(0xfacc15).multiplyScalar(1.15)})); post.position.copy(s0).addScaledVector(n0,s*(W/2+2)).setY(4.5); arch.add(post); }
@@ -166,7 +179,7 @@ function puff(x,z){ smP[smI*3]=x+(Math.random()-.5); smP[smI*3+1]=.4; smP[smI*3+
 /* ---------- UI ---------- */
 function flash(t,ms){ $('msg').innerHTML=`<div class="big">${t}</div>`; clearTimeout(flash.t); flash.t=setTimeout(()=>$('msg').innerHTML='',ms||900); }
 const fmtT=t=>t==null?'—':t.toFixed(2);
-function menu(text){ const rec=LS.get('ndBest',{}); $('trk').innerHTML=TRACKS.map((t,i)=>`<button class="btn g${i===TI?' on':''}" data-t="${i}">${t.n}</button>`).join('');
+function menu(text){ const rec=LS.get('ndBest',{}); $('trk').innerHTML=TRACKS.map((t,i)=>`<button class="btn g${i===TI?' on':''}" data-t="${i}"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${THEMES[t.th||'synth'].dot};box-shadow:0 0 8px ${THEMES[t.th||'synth'].dot};margin-right:6px"></span>${t.n}${i>=5?' <small style="color:#fde047">NEW</small>':''}</button>`).join('');
   $('rec').textContent=text||(rec[TI]?`Your best race on ${TRACKS[TI].n}: ${fmtT(rec[TI])}s`:''); $('menu').style.display='flex'; }
 $('trk').onclick=e=>{ const b=e.target.closest('[data-t]'); if(!b) return; TI=+b.dataset.t; LS.set('ndTrack',TI); newRace(); menu(); };
 $('go').onclick=()=>{ $('menu').style.display='none'; newRace(); };

@@ -41,6 +41,27 @@ canvas{width:100%;height:170px;display:block;background:#090d1a;border-radius:12
 .out{text-align:center;padding:12px;border-radius:12px;background:#090d1a;border:1px solid var(--line);margin:8px 0;font:800 17px system-ui}
 .live{display:inline-flex;align-items:center;gap:6px;font:800 13px system-ui;color:#4ade80}.live i{width:8px;height:8px;border-radius:50%;background:#22c55e;animation:pl 1.2s infinite}@keyframes pl{50%{opacity:.3}}
 </style>
+<style>
+/* market upgrade: ticker tape, overview cards, sparklines, heat map, price flashes */
+.tape{overflow:hidden;border:1px solid var(--line);border-radius:12px;background:#090d1a;margin-bottom:12px;mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+.tape div{display:inline-flex;gap:26px;white-space:nowrap;padding:9px 0;animation:tape 70s linear infinite;font:800 13px system-ui}
+.tape span b{color:var(--mut);font-weight:800;margin-right:5px}.tape .u{color:#4ade80}.tape .d{color:#f87171}
+@keyframes tape{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.ovw{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px}
+.ovw>div{background:linear-gradient(160deg,var(--p2),var(--p1));border:1px solid var(--line);border-radius:14px;padding:12px;cursor:pointer;position:relative;overflow:hidden}
+.ovw small{display:block;color:var(--mut);font:700 12px system-ui}.ovw b{display:block;font:900 21px system-ui;margin:3px 0}.ovw i{font-style:normal;font:800 13px system-ui}
+.ovw>div::after{content:'';position:absolute;right:-20px;top:-20px;width:80px;height:80px;border-radius:50%;background:radial-gradient(#a855f733,transparent 70%)}
+.st.gs{grid-template-columns:34px 1fr 74px auto auto}
+.st .sk{width:74px;height:28px;display:block}
+.st .pr{transition:color .6s}.st.fu .pr{animation:fu 1.4s}.st.fd .pr{animation:fd 1.4s}
+@keyframes fu{0%{color:#4ade80;text-shadow:0 0 12px #22c55e}100%{color:inherit}}@keyframes fd{0%{color:#f87171;text-shadow:0 0 12px #ef4444}100%{color:inherit}}
+.vw{margin-left:auto;display:flex;gap:4px}.vw button{border:1px solid var(--line);background:var(--p2);color:var(--tx);border-radius:9px;padding:6px 10px;font:800 13px system-ui}.vw button.on{background:#7c3aed}
+.heat{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));grid-auto-flow:dense;gap:6px}
+.heat div{border-radius:12px;padding:10px;cursor:pointer;min-height:86px;display:flex;flex-direction:column;justify-content:space-between;transition:transform .12s;border:1px solid #ffffff14}
+.heat div:hover{transform:scale(1.04);z-index:1}.heat div.w2{grid-column:span 2;grid-row:span 2;min-height:178px}.heat div.w2 .e{font-size:40px}
+.heat .e{font-size:24px}.heat b{font:900 14px system-ui;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.heat i{font:900 15px system-ui;font-style:normal}
+@media(max-width:560px){.st.gs{grid-template-columns:30px 1fr auto auto}.st.gs .sk{display:none}.ovw b{font-size:18px}}
+</style>
 </head>
 <body>
 <i id="arena" hidden></i>
@@ -77,12 +98,28 @@ canvas{width:100%;height:170px;display:block;background:#090d1a;border-radius:12
   /* the price climbs share by share as you buy, and drops share by share as you sell (plus a 3% fee), so pumping a stock can't make money */
   const area=(s,h,n)=>(s.bw||s.price)*(n+(2*h*n+n*n)/(2*K)), buyCost=(s,n)=>Math.max(n,Math.ceil(area(s,s.held,n))), sellGot=(s,n)=>Math.max(0,Math.floor(area(s,Math.max(0,s.held-n),n)*(1-FEE)));
   const tot=(s,n)=>real?(mode==='buy'?rcost(s,n):rgot(s,n)):(mode==='buy'?buyCost(s,n):sellGot(s,n));
-  let NEXT=0; async function load(){ const d=await get('/gs/quotes'); if(d&&d.q){ Q={}; for(const x of d.q) Q[x.id]=x; if(d.k) K=d.k; if(d.fee!=null) FEE=d.fee; NEXT=d.next?d.next-(d.ts-Date.now()):Date.now()+20000; } const m=await post('/gs/me'); if(m&&m.h){ ME={}; for(const r of m.h) ME[r.sym]=r; } }
+  let NEXT=0, PREV={}, view='list', GH={}; async function load(){ const d=await get('/gs/quotes'); if(d&&d.q){ PREV={}; for(const k in Q) PREV[k]=Q[k].price; Q={}; for(const x of d.q) Q[x.id]=x; if(d.k) K=d.k; if(d.fee!=null) FEE=d.fee; NEXT=d.next?d.next-(d.ts-Date.now()):Date.now()+20000; } const m=await post('/gs/me'); if(m&&m.h){ ME={}; for(const r of m.h) ME[r.sym]=r; } }
   function list(){ const L=Object.values(Q); if(!L.length){ $('main').innerHTML='<p class="note">Could not load the market. Try again in a minute.</p>'; return; }
     const S={hot:(a,b)=>b.p1-a.p1||b.p14-a.p14,up:(a,b)=>b.chg-a.chg,down:(a,b)=>a.chg-b.chg,price:(a,b)=>b.price-a.price,cheap:(a,b)=>a.price-b.price}; L.sort(S[sort]);
-    $('main').innerHTML=`<div class="banner" style="background:linear-gradient(135deg,#1e3a8a,#7c3aed)">📈 Every game is a stock<small>Prices go up when more people play a game, drift up and down on their own, and rise when players buy. Buy low, sell high!</small></div>
-      <div class="sorts">${[['hot','🔥 Most played'],['up','🚀 Top gainers'],['down','📉 Biggest drops'],['price','💎 Priciest'],['cheap','🪙 Cheapest']].map(([k,t])=>`<button data-sort="${k}" class="${k===sort?'on':''}">${t}</button>`).join('')}</div>
-      <div class="card" style="padding:0">${L.map(s=>`<div class="st" data-s="${s.id}"><span class="ic">${s.ic}</span><span><b>${esc(s.n)} <small>${tick(s.id)}</small></b><small>${s.p1} playing today · ${s.p14} this week${ME[s.id]?` · you own ${fmt(ME[s.id].qty)}`:''}</small></span><span class="pr">${fmt(s.price)} 🪙</span>${chg(s.chg)}</div>`).join('')}</div>`; }
+    const all=Object.values(Q), idx=all.reduce((a,b)=>a+b.chg,0)/all.length, top=all.slice().sort((a,b)=>b.chg-a.chg)[0], bot=all.slice().sort((a,b)=>a.chg-b.chg)[0], hot=all.slice().sort((a,b)=>b.p1-a.p1||b.p14-a.p14)[0], cap=all.reduce((a,b)=>a+b.price,0);
+    const H=Object.values(ME).filter(r=>Q[r.sym]); let pv=0,pc=0; for(const r of H){ pv+=Q[r.sym].price*r.qty; pc+=r.cost; }
+    const tape=all.slice().sort((a,b)=>b.p14-a.p14).slice(0,30).map(s=>`<span><b>${tick(s.id)}</b>${fmt(s.price)} <span class="${s.chg>=0?'u':'d'}">${s.chg>=0?'▲':'▼'}${Math.abs(s.chg).toFixed(1)}%</span></span>`).join('');
+    const row=s=>{ const fl=PREV[s.id]!=null&&PREV[s.id]!==s.price?(s.price>PREV[s.id]?' fu':' fd'):''; return `<div class="st gs${fl}" data-s="${s.id}"><span class="ic">${s.ic}</span><span><b>${esc(s.n)} <small>${tick(s.id)}</small></b><small>${s.p1} playing today · ${s.p14} this week${ME[s.id]?` · <b style="display:inline;color:#fbbf24">you own ${fmt(ME[s.id].qty)}</b>`:''}</small></span><span class="sk" data-sk="${s.id}">${GH[s.id]?spark(GH[s.id].pts,s.chg>=0):''}</span><span class="pr">${fmt(s.price)} 🪙</span>${chg(s.chg)}</div>`; };
+    const heatCol=c=>{ const k=Math.max(-1,Math.min(1,c/25)); return k>=0?`linear-gradient(150deg,rgba(22,163,74,${.25+k*.6}),rgba(21,128,61,${.15+k*.5}))`:`linear-gradient(150deg,rgba(220,38,38,${.25-k*.6}),rgba(153,27,27,${.15-k*.5}))`; };
+    const big=new Set(all.slice().sort((a,b)=>b.p14-a.p14).slice(0,4).map(s=>s.id));
+    $('main').innerHTML=`<div class="tape"><div>${tape}${tape}</div></div>
+      <div class="ovw"><div data-sort-go="hot"><small>📊 Arcade Index</small><b>${fmt(cap)}</b><i class="${idx>=0?'u':'d'}" style="color:${idx>=0?'#4ade80':'#f87171'}">${idx>=0?'▲':'▼'} ${Math.abs(idx).toFixed(1)}% avg</i></div>
+        <div data-s="${top.id}"><small>🚀 Top gainer</small><b>${top.ic} ${esc(top.n)}</b><i style="color:#4ade80">▲ ${top.chg.toFixed(1)}%</i></div>
+        <div data-s="${bot.id}"><small>📉 Biggest drop</small><b>${bot.ic} ${esc(bot.n)}</b><i style="color:#f87171">▼ ${Math.abs(bot.chg).toFixed(1)}%</i></div>
+        <div data-s="${hot.id}"><small>🔥 Most played</small><b>${hot.ic} ${esc(hot.n)}</b><i>${hot.p1} playing today</i></div>
+        ${H.length?`<div data-tab-go="me"><small>💼 Your game stocks</small><b>${fmt(pv)} 🪙</b><i style="color:${pv-pc>=0?'#4ade80':'#f87171'}">${pv-pc>=0?'+':''}${fmt(pv-pc)} profit</i></div>`:''}</div>
+      <div class="sorts">${[['hot','🔥 Most played'],['up','🚀 Top gainers'],['down','📉 Biggest drops'],['price','💎 Priciest'],['cheap','🪙 Cheapest']].map(([k,t])=>`<button data-sort="${k}" class="${k===sort?'on':''}">${t}</button>`).join('')}<span class="vw"><button data-view="list" class="${view==='list'?'on':''}">☰ List</button><button data-view="heat" class="${view==='heat'?'on':''}">🟩 Map</button></span></div>
+      ${view==='heat'?`<div class="heat">${L.map(s=>`<div data-s="${s.id}" class="${big.has(s.id)?'w2':''}" style="background:${heatCol(s.chg)}"><span class="e">${s.ic}</span><span><b>${esc(s.n)}</b><i>${s.chg>=0?'+':''}${s.chg.toFixed(1)}%</i><small style="display:block;opacity:.8">${fmt(s.price)} 🪙</small></span></div>`).join('')}</div><p class="note">Bigger squares are the most played games. Green went up, red went down.</p>`
+      :`<div class="card" style="padding:0">${L.map(row).join('')}</div>`}`;
+    if(view==='list') sparks(); }
+  /* mini charts: load price history for the rows on screen (cached for 5 minutes) */
+  let skBusy=false; async function sparks(){ if(skBusy) return; skBusy=true; try{ const ids=[...document.querySelectorAll('[data-sk]')].map(e=>e.dataset.sk).filter(id=>!GH[id]||Date.now()-GH[id].t>3e5).slice(0,18);
+    for(let i=0;i<ids.length;i+=6){ await Promise.all(ids.slice(i,i+6).map(async id=>{ const d=await get('/gs/hist?s='+encodeURIComponent(id)); if(d&&d.pts&&d.pts.length>1){ GH[id]={pts:d.pts.slice(-48),t:Date.now()}; const el=document.querySelector(`[data-sk="${id}"]`); if(el&&Q[id]) el.innerHTML=spark(GH[id].pts,Q[id].chg>=0); } })); } }finally{ skBusy=false; } }
   function rlist(){ let L=Object.values(RQ); if(!L.length){ $('main').innerHTML='<p class="note">Loading real prices… (try again in a minute if this stays)</p>'; return; }
     const S={big:(a,b)=>b.px-a.px,up:(a,b)=>b.chg-a.chg,down:(a,b)=>a.chg-b.chg,cheap:(a,b)=>a.px-b.px,az:(a,b)=>a.n.localeCompare(b.n)}; if(rsort==='star') L=L.filter(x=>WATCH.includes(x.s)); L.sort(S[rsort]||S.big); const f=find.toLowerCase(); if(f) L=L.filter(s=>(s.n+' '+s.s+' '+s.what).toLowerCase().includes(f));
     const mv=Object.values(RQ).sort((a,b)=>Math.abs(b.chg)-Math.abs(a.chg)).slice(0,5);
@@ -137,7 +174,7 @@ canvas{width:100%;height:170px;display:block;background:#090d1a;border-radius:12
   async function loadRng(s){ const lbl={'1d':'today','5d':'5 days ago','1mo':'1 month ago','1y':'1 year ago'}[rng]; if(rng==='5d'&&s.pts&&s.pts.length>1) chart(s.pts,lbl);
     const d=await get('/rs/hist?s='+s.s+'&r='+rng); if(!real||sel!==s.s||!d||!d.pts||d.pts.length<2) return; chart(d.pts,lbl); const c=(d.pts[d.pts.length-1]-d.pts[0])/d.pts[0]*100;
     const ri=$('rinfo'); if(ri) ri.innerHTML=`${RNG.find(x=>x[0]===rng)[1]}: ${rchg(+c.toFixed(2))} · low ${usd(d.lo)} · high ${usd(d.hi)}`; }
-  document.addEventListener('click',async e=>{ const t=e.target.closest('.tabs button'); if(t){ tab=t.dataset.t; draw(); return; }
+  document.addEventListener('click',async e=>{ const t=e.target.closest('.tabs button'); if(t){ tab=t.dataset.t; draw(); return; } const vb=e.target.closest('[data-view]'); if(vb){ view=vb.dataset.view; draw(); return; } const tg=e.target.closest('[data-tab-go]'); if(tg){ tab=tg.dataset.tabGo; draw(); return; } const sg=e.target.closest('[data-sort-go]'); if(sg){ sort=sg.dataset.sortGo; draw(); return; }
     const so=e.target.closest('[data-sort]'); if(so){ sort=so.dataset.sort; list(); return; }
     const rg2=e.target.closest('[data-rng]'); if(rg2&&real&&RQ[sel]){ rng=rg2.dataset.rng; document.querySelectorAll('[data-rng]').forEach(b=>b.classList.toggle('on',b===rg2)); loadRng(RQ[sel]); return; }
     if(e.target.closest('[data-star]')&&sel){ WATCH=WATCH.includes(sel)?WATCH.filter(x=>x!==sel):[...WATCH,sel]; LSS('rrStWatch',WATCH); e.target.closest('[data-star]').textContent=WATCH.includes(sel)?'⭐':'☆'; toast(WATCH.includes(sel)?'⭐ Added to your watchlist':'Removed from your watchlist'); if(tab==='real') rlist(); return; }
