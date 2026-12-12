@@ -29,8 +29,11 @@ function cluesOf(g,n){ const top=[],bot=[],left=[],right=[]; for(let k=0;k<n;k++
 function solveCount(n,C,givens,limit,nodeCap){ const g=new Array(n*n).fill(0); let count=0, nodes=0; const rowU=new Array(n).fill(0), colU=new Array(n).fill(0);
   const partialOK=(arr,clue,full)=>{ if(!clue) return true; let m=0,c=0,hasN=false; for(const v of arr){ if(v>m){ m=v; c++; } if(v===n) hasN=true; } if(c>clue) return false; if(hasN||full) return c===clue; // not enough room left to reach the clue
     return c+(n-arr.length)>=clue; };
+  // a clue of c means the cell d steps in can be at most n-c+1+d
+  const mx=new Array(n*n).fill(n); for(let k=0;k<n;k++) for(let d=0;d<n;d++){ const lim=cl=>cl?n-cl+1+d:n; const up=(i,v)=>{ if(v<mx[i]) mx[i]=v; };
+    up(d*n+k,lim(C.top[k])); up((n-1-d)*n+k,lim(C.bot[k])); up(k*n+d,lim(C.left[k])); up(k*n+(n-1-d),lim(C.right[k])); }
   const rec=i=>{ if(count>=limit||nodes>nodeCap) return; nodes++; if(i===n*n){ count++; return; } const r=i/n|0, c=i%n;
-    const cand=givens[i]?[givens[i]]:Array.from({length:n},(_,k)=>k+1);
+    const cand=givens[i]?[givens[i]]:Array.from({length:mx[i]},(_,k)=>k+1);
     for(const v of cand){ const bit=1<<v; if(rowU[r]&bit||colU[c]&bit) continue; g[i]=v; rowU[r]|=bit; colU[c]|=bit;
       const row=g.slice(r*n,r*n+c+1); const col=[]; for(let k=0;k<=r;k++) col.push(g[k*n+c]);
       let ok=partialOK(row,C.left[r],c===n-1)&&partialOK(col,C.top[c],r===n-1);
@@ -39,11 +42,14 @@ function solveCount(n,C,givens,limit,nodeCap){ const g=new Array(n*n).fill(0); l
       if(ok) rec(i+1); rowU[r]&=~bit; colU[c]&=~bit; g[i]=0; if(count>=limit) return; } };
   rec(0); return nodes>nodeCap?-1:count; }
 function makePuzzle(n,rnd){ for(let tries=0;tries<20;tries++){ const sol=latin(n,rnd); const full=cluesOf(sol,n); const C={top:full.top.slice(),bot:full.bot.slice(),left:full.left.slice(),right:full.right.slice()}; const givens=new Array(n*n).fill(0);
-    if(solveCount(n,C,givens,2,400000)!==1){ // add givens until unique
+    if(solveCount(n,C,givens,2,3000000)!==1){ if(tries<12) continue; // add givens until unique
       const order=[...Array(n*n).keys()].sort(()=>rnd()-.5); let ok=false; for(const i of order){ givens[i]=sol[i]; if(solveCount(n,C,givens,2,400000)===1){ ok=true; break; } } if(!ok) continue; }
     // remove clues while it stays unique
     const keys=[]; for(const side of ['top','bot','left','right']) for(let k=0;k<n;k++) keys.push([side,k]); keys.sort(()=>rnd()-.5);
-    for(const [side,k] of keys){ const v=C[side][k]; C[side][k]=0; if(solveCount(n,C,givens,2,150000)!==1) C[side][k]=v; }
+    if(givens.some(v=>v)) for(let i=0;i<n*n;i++) if(givens[i]){ const v=givens[i]; givens[i]=0; if(solveCount(n,C,givens,2,600000)!==1) givens[i]=v; }
+    const minClues=givens.some(v=>v)?2*n:0; let nc=4*n;
+    for(const [side,k] of keys){ if(nc<=minClues) break; const v=C[side][k]; C[side][k]=0; if(solveCount(n,C,givens,2,400000)!==1) C[side][k]=v; else nc--; }
+    for(let i=0;i<n*n;i++) if(givens[i]){ const v=givens[i]; givens[i]=0; if(solveCount(n,C,givens,2,400000)!==1) givens[i]=v; }
     return {sol,C,givens}; }
   return null; }
 function newGame(mode){ const c=CFG[mode==='daily'?'classic':mode]; const rnd=mode==='daily'?seeded(Number(new Date().toISOString().slice(0,10).replace(/-/g,''))*31):Math.random; const P=makePuzzle(c.n,rnd);

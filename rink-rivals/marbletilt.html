@@ -25,7 +25,7 @@ function maze(cols,rows){ // recursive backtracker; walls stored per cell: [righ
   return {right,bottom}; }
 function pathCells(cols,rows,M,a,b){ const prev=new Int32Array(cols*rows).fill(-1); prev[a]=a; const q=[a];
   for(let h=0;h<q.length;h++){ const c=q[h]; if(c===b) break; const x=c%cols, y=c/cols|0; const nbs=[]; if(x<cols-1&&!M.right[c]) nbs.push(c+1); if(x>0&&!M.right[c-1]) nbs.push(c-1); if(y<rows-1&&!M.bottom[c]) nbs.push(c+cols); if(y>0&&!M.bottom[c-cols]) nbs.push(c-cols); for(const n of nbs) if(prev[n]<0){ prev[n]=c; q.push(n); } }
-  const out=new Set(); let c=b; while(c!==a){ out.add(c); c=prev[c]; } out.add(a); return out; }
+  const out=new Set(); const order=[]; let c=b; while(c!==a){ out.add(c); order.push(c); c=prev[c]; } out.add(a); order.push(a); out.order=order.reverse(); return out; }
 function newGame(mode){ G={mode,level:0,score:0,over:false,t:0,lives:mode==='easy'?5:3,lvN:mode==='easy'?6:8,gemN:0,fx:[]}; nextLevel(); }
 function nextLevel(){ G.level++; const [cols,rows]=sizes(G.level,G.mode); const cs=Math.floor(Math.min((W-40)/cols,AREA_H/rows)); const ox=(W-cs*cols)/2, oy=TOPY+(AREA_H-cs*rows)/2;
   const M=maze(cols,rows); const start=0, goal=cols*rows-1; const path=pathCells(cols,rows,M,start,goal);
@@ -33,8 +33,10 @@ function nextLevel(){ G.level++; const [cols,rows]=sizes(G.level,G.mode); const 
   const nPits=Math.min(free.length,Math.floor(cols*rows*(.12+G.level*.015))); const pits=[]; const ctr=i=>({x:ox+(i%cols+.5)*cs,y:oy+((i/cols|0)+.5)*cs});
   for(let k=0;k<nPits;k++){ const c=ctr(free[k]); pits.push({x:c.x+(Math.random()-.5)*cs*.25,y:c.y+(Math.random()-.5)*cs*.25,r:cs*.24}); }
   // a few holes on the main route too, pushed to one side so there is room to roll past
-  const pv=[...path].filter(i=>i!==start&&i!==goal).sort(()=>Math.random()-.5); const nOn=Math.min(pv.length,G.level>2?Math.floor(G.level/2):0);
-  for(let k=0;k<nOn;k++){ const c=ctr(pv[k]); const a=Math.floor(Math.random()*4)*Math.PI/2; pits.push({x:c.x+Math.cos(a)*cs*.27,y:c.y+Math.sin(a)*cs*.27,r:cs*.17}); }
+  // only on straight bits of the route, and off to the side, so there is a clear lane past
+  const ord=path.order, straight=[]; for(let k=1;k<ord.length-1;k++){ const a=ord[k-1], m=ord[k], z=ord[k+1]; if(m-a===z-m) straight.push({i:m,vert:Math.abs(m-a)===cols}); }
+  straight.sort(()=>Math.random()-.5); const nOn=Math.min(straight.length,G.level>2?Math.floor(G.level/2):0);
+  for(let k=0;k<nOn;k++){ const c=ctr(straight[k].i), sd=Math.random()<.5?-1:1; pits.push(straight[k].vert?{x:c.x+sd*cs*.3,y:c.y,r:cs*.15}:{x:c.x,y:c.y+sd*cs*.3,r:cs*.15}); }
   const gems=[]; for(let k=nPits;k<Math.min(free.length,nPits+3);k++){ const c=ctr(free[k]); gems.push({x:c.x,y:c.y,got:false}); }
   // build wall rectangles
   const walls=[]; walls.push({x:ox-WT,y:oy-WT,w:cols*cs+2*WT,h:WT},{x:ox-WT,y:oy+rows*cs,w:cols*cs+2*WT,h:WT},{x:ox-WT,y:oy,w:WT,h:rows*cs},{x:ox+cols*cs,y:oy,w:WT,h:rows*cs});
