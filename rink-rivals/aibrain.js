@@ -33,6 +33,41 @@
     set(k,L,n=30){ for(let m=n;m>=4;m=m>>1){ try{ localStorage.setItem('rrAIChat:'+k,JSON.stringify(L.slice(-m))); return; }catch(e){} } } };
   window.RRMEM=RRMEM;
 
+  /* ---------------- game helper ----------------
+     FIX runs first inside every player-made game. It quietly fixes the usual "my character won't move" problems:
+     arrow keys/Space scrolling the page, key listeners on a canvas that can never get focus, Caps Lock turning
+     'w' into 'W', the game not having keyboard focus (keys pressed on the page are passed in), and phones with
+     no keyboard (an on-screen pad that presses the arrow keys and Space). */
+  const FIX=`/*rrfix*/(()=>{ if(window.__rrFix) return; window.__rrFix=1;
+const SCR=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' ','Spacebar','PageUp','PageDown']);
+const typing=t=>t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable);
+window.addEventListener('keydown',e=>{ if(SCR.has(e.key)&&!typing(e.target)) e.preventDefault(); },true);
+const KL=new Set(), W=new WeakMap(), oadd=EventTarget.prototype.addEventListener, orem=EventTarget.prototype.removeEventListener;
+const fixEv=e=>{ const k=e.key; if(typeof k==='string'&&k.length===1&&!e.shiftKey&&k!==k.toLowerCase()){ return new Proxy(e,{get(t,p){ if(p==='key') return k.toLowerCase(); const v=t[p]; return typeof v==='function'?v.bind(t):v; }}); } return e; };
+EventTarget.prototype.addEventListener=function(t,f,o){ if((t==='keydown'||t==='keyup'||t==='keypress')&&f){ window.__rrKeyL=(window.__rrKeyL||0)+1; if(this instanceof Element&&this!==document.body&&this!==document.documentElement){ KL.add(this); try{ if(this.tabIndex<0){ this.tabIndex=0; this.style.outline='none'; } }catch(e){} }
+    if(typeof f==='function'){ let w=W.get(f); if(!w){ w=function(e){ return f.call(this,fixEv(e)); }; W.set(f,w); } return oadd.call(this,t,w,o); } }
+  return oadd.call(this,t,f,o); };
+EventTarget.prototype.removeEventListener=function(t,f,o){ return orem.call(this,t,(f&&W.get(f))||f,o); };
+const target=()=>{ const a=document.activeElement; if(a&&a!==document.body&&a!==document.documentElement) return a; const el=[...KL].find(x=>x.isConnected); return el||document.body; };
+const focusGame=()=>{ try{ const a=document.activeElement; if((!a||a===document.body)&&KL.size){ const el=[...KL].find(x=>x.isConnected); if(el) el.focus({preventScroll:true}); } }catch(e){} };
+oadd.call(window,'pointerdown',()=>setTimeout(focusGame,0),true); oadd.call(window,'focus',()=>setTimeout(focusGame,0));
+const fire=(type,o)=>{ try{ target().dispatchEvent(new KeyboardEvent(type,Object.assign({bubbles:true,cancelable:true},o))); }catch(e){} };
+oadd.call(window,'message',e=>{ const d=e.data; if(d&&d.rrkey===1&&e.source===parent) fire(d.type,d.o); });
+const KC={ArrowUp:38,ArrowDown:40,ArrowLeft:37,ArrowRight:39,' ':32};
+const pad=()=>{ if(window.__rrNoPad||document.getElementById('rrPad')) return; const B=document.body; if(!B) return;
+  if([...document.querySelectorAll('button,[role=button]')].some(b=>/^(▲|▼|◀|▶|←|→|↑|↓|⬆|⬇|⬅|➡|left|right|up|down|jump)$/i.test((b.textContent||'').trim()))) return;
+  const d=document.createElement('div'); d.id='rrPad'; d.style.cssText='position:fixed;inset:auto 0 0 0;height:0;z-index:2147483000;pointer-events:none;font:700 22px system-ui;user-select:none;-webkit-user-select:none;touch-action:none';
+  const mk=(k,lbl,css)=>{ const b=document.createElement('div'); b.textContent=lbl; b.style.cssText='position:fixed;width:58px;height:58px;border-radius:50%;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.35);color:#fff;display:flex;align-items:center;justify-content:center;pointer-events:auto;touch-action:none;'+css; const o={key:k,code:k===' '?'Space':k,keyCode:KC[k]};
+    const dn=e=>{ e.preventDefault(); b.style.background='rgba(255,255,255,.38)'; fire('keydown',o); }, up=e=>{ e.preventDefault(); b.style.background='rgba(255,255,255,.16)'; fire('keyup',o); };
+    oadd.call(b,'pointerdown',dn); oadd.call(b,'pointerup',up); oadd.call(b,'pointercancel',up); oadd.call(b,'pointerleave',up); d.appendChild(b); };
+  mk('ArrowUp','▲','left:76px;bottom:142px'); mk('ArrowLeft','◀','left:12px;bottom:78px'); mk('ArrowRight','▶','left:140px;bottom:78px'); mk('ArrowDown','▼','left:76px;bottom:14px'); mk(' ','●','right:22px;bottom:44px;width:74px;height:74px');
+  B.appendChild(d); };
+if((window.matchMedia&&matchMedia('(pointer:coarse)').matches)||navigator.maxTouchPoints>0) oadd.call(window,'load',()=>setTimeout(pad,500));
+})();`;
+  /* pass keys pressed on the page (not while typing) into a game frame, so the game works even before it is clicked */
+  function forward(frame){ if(!frame||frame.__rrFwd) return; frame.__rrFwd=1; const typing=t=>t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable||(t.closest&&t.closest('.cm-editor,.CodeMirror,[contenteditable]')));
+    const on=e=>{ if(e.ctrlKey||e.metaKey||e.altKey||typing(e.target)) return; const r=frame.getBoundingClientRect(); if(r.width<40||r.height<40||!frame.offsetParent) return; try{ frame.contentWindow.postMessage({rrkey:1,type:e.type,o:{key:e.key,code:e.code,keyCode:e.keyCode,shiftKey:e.shiftKey,repeat:e.repeat}},'*'); }catch(x){} if(/^(Arrow|Space$|PageUp|PageDown)/.test(e.code)||e.key===' ') e.preventDefault(); };
+    addEventListener('keydown',on); addEventListener('keyup',on); }
   /* ---------------- game tester ----------------
      PROBE runs inside the game (first script on the page). It watches for errors, then test-drives the game:
      clicks Play, presses the movement keys, and checks the screen really draws, the player moves,
@@ -59,9 +94,16 @@ const P=c=>{ try{ const p=c.pos(); return {x:p.x,y:p.y,z:p.z}; }catch(e){ return
   const cv=[...document.querySelectorAll('canvas')].filter(vis).sort((a,b)=>b.width*b.height-a.width*a.height)[0];
   if(cv&&cv.__rrCtx==='2d'){ const r=cv.getBoundingClientRect(); click(cv,r.left+r.width/2,r.top+r.height/2); try{ cv.focus(); }catch(e){} await sleep(200); }
   const p0=R?R.ctrls.map(P):[];
+  const snap=()=>{ if(!cv||cv.__rrCtx!=='2d'||!cv.width) return null; try{ const g=ogc.call(cv,'2d'), a=[]; for(let i=0;i<24;i++) for(let j=0;j<24;j++){ const d=g.getImageData(Math.floor(cv.width*(i+.5)/24),Math.floor(cv.height*(j+.5)/24),1,1).data; a.push(d[0]<<16|d[1]<<8|d[2]); } return a; }catch(e){ return null; } };
+  const dif=(a,b)=>{ if(!a||!b) return -1; let n=0; for(let i=0;i<a.length;i++) if(a[i]!==b[i]) n++; return n; };
+  const s0=snap(); await sleep(500); const s1=snap(), idle=dif(s0,s1);
   for(const k of ['KeyW','ArrowUp']) await key(k,450);
   for(const k of ['KeyD','ArrowRight','Space','KeyA','ArrowLeft','KeyS','ArrowDown']) await key(k,200);
-  await sleep(600);
+  await sleep(600); const moved=dif(s1,snap());
+  const keyL=(window.__rrKeyL||0)+(window.onkeydown||document.onkeydown||(document.body&&document.body.onkeydown)?1:0);
+  const ctlBtns=[...document.querySelectorAll('button,[role=button]')].filter(vis).length;
+  if(cv&&keyL===0&&ctlBtns<3) rep.warn.push('The game never listens for keyboard keys, so the player cannot move. Add keydown and keyup listeners on window that set a keys object (WASD and arrow keys), and move the player every frame in the game loop based on the keys held down.');
+  else if(idle>=0&&idle<=3&&moved===0) rep.warn.push('Pressing WASD / the arrow keys changes nothing on screen, so the player cannot move (if this game has a player). Check that keydown/keyup are on window, that the key names match (e.key is "ArrowLeft", "a", "w"...), that the game loop actually reads the keys and changes the player position every frame, that the game has started (not stuck on a start screen), and that the player is drawn at its new position.');
   const after=look2d(), R2=r3();
   /* ---- checks ---- */
   const hasStuff=[...document.querySelectorAll('canvas,svg,img,button,input,h1,h2,h3,p,div')].some(e=>vis(e)&&(e.tagName==='CANVAS'||e.tagName==='SVG'||e.tagName==='IMG'||(e.textContent||'').trim().length>1));
@@ -82,5 +124,5 @@ const P=c=>{ try{ const p=c.pos(); return {x:p.x,y:p.y,z:p.z}; }catch(e){ return
   const listen=(win,ms=14000)=>new Promise(res=>{ let done=false; const h=e=>{ if(e.source!==win||!e.data||e.data.rrprobe!==1) return; fin(e.data.rep); };
     const fin=r=>{ if(done) return; done=true; removeEventListener('message',h); res(r||{errs:[],warn:['The game took too long to start (over '+Math.round(ms/1000)+' seconds) or froze.'],timeout:true}); };
     addEventListener('message',h); setTimeout(()=>fin(null),ms); });
-  window.RRTEST={PROBE,listen};
+  window.RRTEST={PROBE,listen,FIX,forward};
 })();
