@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Block Builder 3D</title>
+<link rel="stylesheet" href="g3d.css">
+<style>body{background:#fde68a;--acc:#ea580c;--m1:#fff7edcc;--m2:#9a3412ee;--b1:#f97316;--b2:#eab308}
+#bal{position:fixed;right:14px;top:70px;width:16px;height:160px;border-radius:9px;background:#0005;border:1px solid #fff8;z-index:4;overflow:hidden;display:none}#bal i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(0deg,#22c55e,#facc15,#ef4444)}
+#bal span{position:absolute;right:20px;top:-4px;font:800 11px system-ui;white-space:nowrap}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<a class="bk" href="./" title="Back">←</a>
+<div id="hud"><span class="pill">Floors <b id="fl">0</b></span><span class="pill">Score <b id="sc">0</b></span><span class="pill">❤️ <b id="lv">3</b></span></div>
+<div id="bal"><i></i></div>
+<div id="msg"></div>
+<div id="menu"><div class="box">
+  <h1>BLOCK BUILDER 3D</h1>
+  <p>The crane swings a block over your tower. <b>Tap to drop it!</b> Blocks don't get trimmed. They just hang over the edge, so keep the tower balanced or it will tip over. Perfect drops score big bonuses.</p>
+  <div class="row"><button class="btn" data-m="classic">🏗️ Classic<small>crane swings side to side</small></button><button class="btn" data-m="windy" style="--b1:#0ea5e9;--b2:#6366f1">🌬️ Windy<small>swings in two directions</small></button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys">Tap, click or press Space to drop · the green-to-red meter shows how wobbly your tower is · 3 misses and you're out</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {$,clamp,LS,TEST,tone,noise,setup3d,show,pay,boards,post,result,showBoards,keys} from './g3d.js';
+const {scene,cam,run}=setup3d({bg:0xfde68a,fog:[40,120],fov:55,portraitFov:72});
+scene.add(new THREE.HemisphereLight(0xffffff,0xb45309,1.0)); const sun=new THREE.DirectionalLight(0xffffff,1.5); sun.position.set(8,20,12); scene.add(sun);
+// city ground
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(300,300),new THREE.MeshLambertMaterial({color:0x84cc16})); ground.rotation.x=-Math.PI/2; scene.add(ground);
+const pad=new THREE.Mesh(new THREE.BoxGeometry(4,.3,4),new THREE.MeshLambertMaterial({color:0x78716c})); pad.position.y=.15; scene.add(pad);
+{ const cols=[0x93c5fd,0xfca5a5,0xfde68a,0xc4b5fd,0x99f6e4,0xfdba74]; for(let i=0;i<40;i++){ const a=Math.random()*Math.PI*2, r=18+Math.random()*50, h=3+Math.random()*16, w=2+Math.random()*4; const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,w),new THREE.MeshLambertMaterial({color:cols[i%6]})); b.position.set(Math.cos(a)*r,h/2,Math.sin(a)*r); scene.add(b); } }
+// crane
+const crane=new THREE.Group(); scene.add(crane);
+const yel=new THREE.MeshLambertMaterial({color:0xf59e0b});
+const mast=new THREE.Mesh(new THREE.BoxGeometry(.6,40,.6),yel); mast.position.set(-13,20,-8); crane.add(mast);
+const jib=new THREE.Mesh(new THREE.BoxGeometry(18,.5,.5),yel); jib.position.set(-4,40,-8); jib.scale.x=1.4; crane.add(jib);
+const cable=new THREE.Mesh(new THREE.CylinderGeometry(.03,.03,1,6),new THREE.MeshBasicMaterial({color:0x333333})); scene.add(cable);
+const hook=new THREE.Mesh(new THREE.TorusGeometry(.2,.05,6,12),new THREE.MeshLambertMaterial({color:0x444444})); scene.add(hook);
+const guide=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.18,depthWrite:false})); scene.add(guide);
+// blocks
+const TYPES=[{w:1.6,h:.8,d:1.6},{w:2.6,h:.6,d:1.2},{w:1.2,h:.8,d:1.2},{w:1.3,h:1.4,d:1.3},{w:2.0,h:.7,d:2.0}];
+const PAL=[0xef4444,0x3b82f6,0x22c55e,0xa855f7,0xf97316,0x14b8a6,0xeab308,0xec4899];
+function windowsTex(col){ const c=document.createElement('canvas'); c.width=64; c.height=32; const g=c.getContext('2d'); g.fillStyle='#'+new THREE.Color(col).getHexString(); g.fillRect(0,0,64,32); g.fillStyle='#e0f2fe'; for(let x=6;x<64;x+=14) g.fillRect(x,9,7,12); g.strokeStyle='#0003'; g.strokeRect(1,1,62,30); const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; return t; }
+const texCache={}; const matFor=col=>texCache[col]||(texCache[col]=new THREE.MeshLambertMaterial({map:windowsTex(col)}));
+let G=null;
+function newBlock(){ const t=TYPES[G.floors<2?0:Math.floor(Math.random()*TYPES.length)]; const rot=Math.random()<.5; const w=rot?t.d:t.w, d=rot?t.w:t.d; const col=PAL[(G.floors+G.seed)%PAL.length];
+  const m=new THREE.Mesh(new THREE.BoxGeometry(w,t.h,d),matFor(col)); scene.add(m); G.cur={m,w,h:t.h,d,x:0,z:0,y:0,vy:0,state:'hang',phase:G.phase}; }
+function start(mode){ $('menu').style.display='none'; if(G){ for(const b of G.tower) scene.remove(b.m); if(G.cur) scene.remove(G.cur.m); for(const f of G.fall) scene.remove(f.m); }
+  G={mode,tower:[],fall:[],floors:0,score:0,lives:3,streak:0,t:0,phase:0,seed:Math.floor(Math.random()*8),camY:4,over:false,topY:.3,sway:0,margin:1}; newBlock(); hud(); $('bal').style.display='block'; show('Tap to drop!',1.2); }
+function hud(){ $('fl').textContent=G.floors; $('sc').textContent=G.score; $('lv').textContent=G.lives; }
+function swing(){ const lvl=G.floors; const A=2.4+Math.min(2.4,lvl*.08), w=1.2+Math.min(1.6,lvl*.05); const x=Math.sin(G.t*w)*A; const z=G.mode==='windy'?Math.sin(G.t*w*.73+1)*Math.min(2.2,.8+lvl*.06):0; return [x,z]; }
+function drop(){ if(!G||G.over||!G.cur||G.cur.state!=='hang') return; G.cur.state='fall'; G.cur.vy=0; tone(300,.1,'triangle',.05,200); }
+addEventListener('pointerdown',e=>{ if(e.target.closest('a,button')||$('menu').style.display!=='none') return; drop(); });
+addEventListener('keydown',e=>{ if(e.code==='Space'||e.code==='Enter') drop(); });
+// balance: com of everything above level i must sit inside contact patch between i and i+1
+function contact(a,b){ return {x0:Math.max(a.x-a.w/2,b.x-b.w/2),x1:Math.min(a.x+a.w/2,b.x+b.w/2),z0:Math.max(a.z-a.d/2,b.z-b.d/2),z1:Math.min(a.z+a.d/2,b.z+b.d/2)}; }
+function checkBalance(){ const T=G.tower; let worst=1, fail=-1; for(let i=0;i<T.length-1;i++){ let mx=0,mz=0,ms=0; for(let k=i+1;k<T.length;k++){ const m=T[k].w*T[k].h*T[k].d; mx+=T[k].x*m; mz+=T[k].z*m; ms+=m; } mx/=ms; mz/=ms; const c=contact(T[i],T[i+1]);
+    const hx=(c.x1-c.x0)/2, hz=(c.z1-c.z0)/2, cx=(c.x0+c.x1)/2, cz=(c.z0+c.z1)/2; const ux=hx>0?1-Math.abs(mx-cx)/hx:-1, uz=hz>0?1-Math.abs(mz-cz)/hz:-1; const u=Math.min(ux,uz); if(u<worst){ worst=u; G.swayDir=[Math.sign(mx-cx)*(ux<uz?1:0),Math.sign(mz-cz)*(uz<=ux?1:0)]; } if(u<0&&fail<0) fail=i; }
+  G.margin=worst; return fail; }
+function land(){ const c=G.cur, top=G.tower[G.tower.length-1]; const base=top||{x:0,z:0,w:4,d:4};
+  const ov=contact(base,c); if(ov.x1-ov.x0<=0.05||ov.z1-ov.z0<=0.05){ // miss
+    c.state='miss'; c.vx=(c.x-base.x)*.8; c.vz=(c.z-base.z)*.8; G.fall.push({m:c.m,vy:0,vx:c.vx,vz:c.vz,spin:Math.random()*3}); G.lives--; G.streak=0; noise(.3,.06); show('Missed!',.9); hud(); G.cur=null;
+    if(G.lives<=0) gameOver('Out of blocks!'); else setTimeout(()=>{ if(G&&!G.over) newBlock(); },500); return; }
+  c.state='set'; c.y=G.topY+c.h/2; c.m.position.y=c.y; G.tower.push({m:c.m,x:c.x,z:c.z,w:c.w,h:c.h,d:c.d,y:c.y}); G.topY+=c.h; G.floors++;
+  const off=Math.hypot(c.x-base.x,c.z-base.z); let pts=10, perfect=top&&off<.12;
+  if(perfect){ G.streak++; pts+=25+G.streak*10; show(`PERFECT${G.streak>1?' x'+G.streak:''}!`,.8); tone(880,.12,'triangle',.07,1320); c.x=base.x; c.z=base.z; c.m.position.x=c.x; c.m.position.z=c.z; G.tower[G.tower.length-1].x=c.x; G.tower[G.tower.length-1].z=c.z; }
+  else { G.streak=0; tone(220,.1,'square',.05,160); }
+  G.score+=pts; hud(); G.cur=null;
+  const fail=checkBalance(); if(fail>=0){ topple(fail); return; }
+  if(G.margin<.2) show('Wobbly!',.7);
+  setTimeout(()=>{ if(G&&!G.over) newBlock(); },350); }
+function topple(level){ G.over=true; noise(.6,.08); tone(160,.8,'sawtooth',.05,50); const T=G.tower; const dir=G.swayDir||[1,0];
+  for(let k=level+1;k<T.length;k++){ const b=T[k]; G.fall.push({m:b.m,vy:1+Math.random(),vx:dir[0]*(2+Math.random()*2)+(Math.random()-.5),vz:dir[1]*(2+Math.random()*2)+(Math.random()-.5),spin:2+Math.random()*3}); }
+  G.tower=T.slice(0,level+1); setTimeout(()=>gameOver('Your tower tipped over!'),1600); }
+function gameOver(why){ G.over=true; $('bal').style.display='none'; const sc=G.score, key=G.mode==='windy'?'bb3BestW':'bb3Best'; const best=LS.get(key,0), nb=sc>best; if(nb) LS.set(key,sc);
+  const coins=Math.min(300,Math.floor(sc/4)); pay(coins,'Block Builder 3D'); post(G.mode,sc,`${sc} (${G.floors} floors)`); result('blockbuilder3d',{score:sc,floors:G.floors,mode:G.mode});
+  show(`${nb?'NEW BEST!<br>':''}${G.floors} floors<small>${why} · ${sc} points · +${coins} coins</small>`,0); const g0=G; setTimeout(()=>{ if(G!==g0) return; show('',0); menu(); },3200); }
+function menu(){ $('menu').style.display='flex'; const a=LS.get('bb3Best',0), b=LS.get('bb3BestW',0); $('rec').textContent=(a||b)?`Best: Classic ${a} · Windy ${b}`:''; }
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>start(b.dataset.m)); $('lb').onclick=showBoards;
+boards('blockbuilder3d',[{id:'classic',name:'🏗️ Classic',mode:'max'},{id:'windy',name:'🌬️ Windy',mode:'max'}]);
+const camPos=new THREE.Vector3(9,8,14), look=new THREE.Vector3(0,3,0);
+run(dt=>{ if(G){ G.t+=dt; const c=G.cur, hangY=G.topY+4.2;
+    if(c){ if(c.state==='hang'){ const [x,z]=swing(); c.x=x; c.z=z; c.y=hangY; } else if(c.state==='fall'){ c.vy-=26*dt; c.y+=c.vy*dt; if(c.y-c.h/2<=G.topY){ land(); } }
+      if(G.cur){ c.m.position.set(c.x,c.y,c.z); c.m.rotation.y=c.state==='hang'?Math.sin(G.t*2)*.05:0; } }
+    const hx=c&&c.state==='hang'?c.x:hook.position.x, hz=c&&c.state==='hang'?c.z:hook.position.z; const hy=hangY+(c?c.h/2:0)+.25; hook.position.set(hx,hy,hz); cable.position.set(hx,(40+hy)/2,hz); cable.scale.y=40-hy; jib.position.x=-1+hx*.0;
+    guide.visible=!!(c&&c.state==='hang'); if(guide.visible){ const gh=hangY-c.h/2-G.topY; guide.scale.set(c.w,gh,c.d); guide.position.set(c.x,G.topY+gh/2,c.z); }
+    for(const f of G.fall){ f.vy-=20*dt; f.m.position.x+=f.vx*dt; f.m.position.y+=f.vy*dt; f.m.position.z+=f.vz*dt; f.m.rotation.x+=f.vz*dt*.5*f.spin*.3; f.m.rotation.z-=f.vx*dt*.5*f.spin*.3; if(f.m.position.y<.3){ f.m.position.y=.3; f.vx*=.8; f.vz*=.8; f.vy=0; } }
+    // sway the tower when it's close to tipping
+    const wob=G.over?0:clamp(1-G.margin,0,1); const amp=wob*wob*.05; const s=Math.sin(G.t*3)*amp; for(const b of G.tower){ const hgt=b.y; b.m.position.x=b.x+s*hgt*(G.swayDir?G.swayDir[0]:1); b.m.position.z=b.z+s*hgt*(G.swayDir?G.swayDir[1]:0); }
+    $('bal').firstChild.style.height=(clamp(1-G.margin,0,1)*100)+'%';
+    G.camY+=(Math.max(4,G.topY+2)-G.camY)*Math.min(1,dt*2); const portrait=innerHeight>innerWidth; const want=G.over?new THREE.Vector3(14,G.topY*.45+6,22+G.topY*.5):new THREE.Vector3(portrait?7:9,G.camY+(portrait?5:4),portrait?15:13); camPos.lerp(want,1-Math.pow(.05,dt)); look.lerp(G.over?new THREE.Vector3(0,G.topY*.4,0):new THREE.Vector3(0,G.camY+.5,0),1-Math.pow(.05,dt)); cam.position.copy(camPos); cam.lookAt(look); }
+  else { const t=performance.now()/1000; cam.position.set(Math.sin(t*.2)*16,10,Math.cos(t*.2)*16); cam.lookAt(0,4,0); hook.position.set(0,8,0); cable.position.set(0,24,0); cable.scale.y=32; guide.visible=false; }
+});
+menu();
+if(TEST) window.__BB={ get G(){ return G; }, start, drop, swing, checkBalance };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

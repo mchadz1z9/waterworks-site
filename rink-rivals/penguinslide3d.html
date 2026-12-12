@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Penguin Slide 3D</title>
+<link rel="stylesheet" href="g3d.css">
+<style>body{background:#bae6fd;--acc:#0369a1;--m1:#f0f9ffcc;--m2:#0c4a6eee;--b1:#38bdf8;--b2:#2563eb}
+#tl,#tr{bottom:30px;width:96px;height:96px}#tl{left:20px}#tr{right:20px}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<a class="bk" href="./" title="Back">←</a>
+<div id="hud"><span class="pill">Distance <b id="ds">0</b> m</span><span class="pill">🐟 <b id="fs">0</b></span><span class="pill">❤️ <b id="hp">3</b></span><span class="pill" id="tmP" style="display:none">⏱ <b id="tm">60</b></span></div>
+<div id="msg"></div>
+<button class="tbtn" id="tl">◀</button><button class="tbtn" id="tr">▶</button>
+<div id="menu"><div class="box">
+  <h1>PENGUIN SLIDE 3D</h1>
+  <p>Belly-slide down a twisting ice chute! Steer to carve up the walls, grab fish, hit <b>blue boost pads</b>, launch off <b>ramps</b> and dodge ice blocks and snowmen. It keeps getting faster.</p>
+  <div class="row"><button class="btn" data-m="endless">🐧 Endless slide</button><button class="btn" data-m="fish" style="--b1:#f97316;--b2:#ef4444">🐟 Fish Frenzy<small>60 seconds, lots of fish</small></button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys">← → / A D to steer · phones: hold the ◀ ▶ buttons or the sides of the screen</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {$,clamp,LS,TEST,tone,noise,setup3d,show,pay,boards,post,result,showBoards,keys} from './g3d.js';
+const {scene,cam,run}=setup3d({bg:0xbae6fd,fog:[40,150],fov:65,portraitFov:80,far:400});
+scene.add(new THREE.HemisphereLight(0xffffff,0x7dd3fc,1.15)); const sun=new THREE.DirectionalLight(0xffffff,1.3); sun.position.set(-10,30,10); scene.add(sun);
+// ---------- chute geometry ----------
+const RAD=4.2, LIP=1.32, TH0=-1.62, TH1=1.62;
+const X=s=>7*Math.sin(s/46)+3.2*Math.sin(s/19+1.3), Y=s=>-s*.32+2.2*Math.sin(s/31), Z=s=>-s;
+const C=s=>new THREE.Vector3(X(s),Y(s),Z(s));
+function frame(s){ const e=.5; const T=C(s+e).sub(C(s-e)).normalize(); const Rt=new THREE.Vector3().crossVectors(T,new THREE.Vector3(0,1,0)).normalize(); const U=new THREE.Vector3().crossVectors(Rt,T).normalize(); return {T,R:Rt,U}; }
+function surf(s,th,h=0){ const f=frame(s); const p=C(s); p.addScaledVector(f.R,(RAD-h)*Math.sin(th)); p.addScaledVector(f.U,RAD-(RAD-h)*Math.cos(th)); return p; }
+function curv(s){ const a=frame(s-2).T, b=frame(s+2).T; const d=b.sub(a); const f=frame(s); return d.dot(f.R)/4; }
+const CH=60, NL=60, NA=28; const chunks=new Map();
+const iceMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.25,metalness:.05,side:THREE.DoubleSide});
+function buildChunk(k){ const s0=k*CH; const pos=[], col=[], idx=[]; const c1=new THREE.Color(0xe0f2fe), c2=new THREE.Color(0xbae6fd), snow=new THREE.Color(0xffffff), stripe=new THREE.Color(0x7dd3fc);
+  for(let i=0;i<=NL;i++){ const s=s0+i*CH/NL; for(let j=0;j<=NA;j++){ const th=TH0+(TH1-TH0)*j/NA; const p=surf(s,th); pos.push(p.x,p.y,p.z); let c=(Math.floor(s/6)%2?c1:c2); if(Math.abs(th)>LIP) c=snow; else if(Math.abs(Math.abs(th)-.65)<.05) c=stripe; col.push(c.r,c.g,c.b); } }
+  for(let i=0;i<NL;i++) for(let j=0;j<NA;j++){ const a=i*(NA+1)+j, b=a+NA+1; idx.push(a,b,a+1,b,b+1,a+1); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('color',new THREE.Float32BufferAttribute(col,3)); g.setIndex(idx); g.computeVertexNormals();
+  const m=new THREE.Mesh(g,iceMat); scene.add(m); chunks.set(k,m); }
+// scenery: snowy pine trees and mountains along the chute
+const deco=[]; const pine=new THREE.MeshLambertMaterial({color:0x14532d}), snowCap=new THREE.MeshLambertMaterial({color:0xffffff}), rock=new THREE.MeshLambertMaterial({color:0x94a3b8});
+function decoFor(k){ const arr=[]; for(let i=0;i<10;i++){ const s=k*CH+Math.random()*CH, side=Math.random()<.5?-1:1; const f=frame(s); const p=C(s).addScaledVector(f.R,side*(RAD+3+Math.random()*14)); p.y+=RAD*.6;
+    const t=new THREE.Group(); const c=new THREE.Mesh(new THREE.ConeGeometry(1.2,3.6,7),pine); c.position.y=1.8; t.add(c); const cap=new THREE.Mesh(new THREE.ConeGeometry(.6,1.2,7),snowCap); cap.position.y=3.4; t.add(cap); t.position.copy(p); scene.add(t); arr.push(t); }
+  if(k%2===0){ const side=Math.random()<.5?-1:1; const s=k*CH+30; const f=frame(s); const p=C(s).addScaledVector(f.R,side*(45+Math.random()*30)); const mt=new THREE.Mesh(new THREE.ConeGeometry(18,30,6),rock); mt.position.copy(p).add(new THREE.Vector3(0,5,0)); scene.add(mt); const cap=new THREE.Mesh(new THREE.ConeGeometry(8,13,6),snowCap); cap.position.copy(mt.position).add(new THREE.Vector3(0,9,0)); scene.add(cap); arr.push(mt,cap); }
+  return arr; }
+const decoBy=new Map();
+// ---------- obstacles & pickups ----------
+const blockMat=new THREE.MeshStandardMaterial({color:0x93c5fd,transparent:true,opacity:.85,roughness:.1}), fishMat=new THREE.MeshStandardMaterial({color:0xf97316,emissive:0x552200}), boostMat=new THREE.MeshBasicMaterial({color:0x2563eb}), rampMat=new THREE.MeshLambertMaterial({color:0xf8fafc});
+let objs=[];
+function place(o){ const f=frame(o.s); const p=surf(o.s,o.th,0); o.m.position.copy(p); const up=new THREE.Vector3(-Math.sin(o.th),Math.cos(o.th),0); // orient to surface: build basis
+  const n=new THREE.Vector3().copy(f.U).multiplyScalar(Math.cos(o.th)).addScaledVector(f.R,-Math.sin(o.th)).normalize(); const fw=f.T.clone().negate(); const rt=new THREE.Vector3().crossVectors(n,fw).normalize(); const fw2=new THREE.Vector3().crossVectors(rt,n);
+  o.m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rt,n,fw2)); scene.add(o.m); objs.push(o); }
+function fishMesh(){ const g=new THREE.Group(); const b=new THREE.Mesh(new THREE.SphereGeometry(.35,10,8),fishMat); b.scale.set(1,.6,.4); g.add(b); const t=new THREE.Mesh(new THREE.ConeGeometry(.25,.35,4),fishMat); t.rotation.z=Math.PI/2; t.position.x=-.45; g.add(t); g.position.y=.6; const w=new THREE.Group(); w.add(g); return w; }
+function snowman(){ const g=new THREE.Group(); const w=new THREE.MeshLambertMaterial({color:0xffffff}); const a=new THREE.Mesh(new THREE.SphereGeometry(.7,12,10),w); a.position.y=.6; g.add(a); const b=new THREE.Mesh(new THREE.SphereGeometry(.5,12,10),w); b.position.y=1.6; g.add(b); const n=new THREE.Mesh(new THREE.ConeGeometry(.08,.4,6),new THREE.MeshLambertMaterial({color:0xf97316})); n.rotation.x=Math.PI/2; n.position.set(0,1.65,.5); g.add(n); const hat=new THREE.Mesh(new THREE.CylinderGeometry(.3,.3,.4,10),new THREE.MeshLambertMaterial({color:0x111827})); hat.position.y=2.15; g.add(hat); return g; }
+function genObjs(k){ const s0=Math.max(45,k*CH); for(let s=s0;s<(k+1)*CH;s+=11+Math.random()*6){ const lv=Math.min(1,s/1500), r=Math.random(); const fishy=G&&G.mode==='fish';
+    if(r<(fishy?.5:.3)){ const th=(Math.random()-.5)*1.8; for(let i=0;i<5;i++){ const o={s:s+i*1.6,th:th+Math.sin(i*.6)*.2,type:'fish',m:fishMesh()}; place(o); } }
+    else if(r<(fishy?.72:.62)){ const n=1+(Math.random()<.3+lv*.4?1:0); const lanes=[-.85,0,.85].sort(()=>Math.random()-.5); for(let i=0;i<n;i++){ const o={s,th:lanes[i]+(Math.random()-.5)*.15,type:'block',m:new THREE.Mesh(new THREE.BoxGeometry(1.6,1.3,1.4),blockMat)}; o.m.geometry.translate(0,.65,0); place(o); } }
+    else if(r<.74){ const o={s,th:(Math.random()-.5)*1.4,type:'snow',m:snowman()}; place(o); }
+    else if(r<.86){ const o={s,th:(Math.random()-.5)*1.2,type:'boost',m:new THREE.Mesh(new THREE.BoxGeometry(1.8,.06,2.4),boostMat)}; place(o); }
+    else { const o={s,th:0,type:'ramp',m:new THREE.Mesh(new THREE.BoxGeometry(RAD*2.2,.5,3),rampMat)}; o.m.geometry.translate(0,.1,0); o.m.rotation.x=0; place(o); for(const th of [-.7,0,.7]){ const b={s:s+9,th,type:'block',m:new THREE.Mesh(new THREE.BoxGeometry(1.6,1.3,1.4),blockMat)}; b.m.geometry.translate(0,.65,0); place(b); } s+=8; } } }
+// ---------- penguin ----------
+const peng=new THREE.Group(); scene.add(peng);
+{ const blk=new THREE.MeshStandardMaterial({color:0x1f2937,roughness:.5}), wht=new THREE.MeshStandardMaterial({color:0xffffff}), org=new THREE.MeshStandardMaterial({color:0xf97316});
+  const body=new THREE.Mesh(new THREE.SphereGeometry(.55,18,14),blk); body.scale.set(.9,.6,1.4); body.position.y=.35; peng.add(body);
+  const belly=new THREE.Mesh(new THREE.SphereGeometry(.5,16,12),wht); belly.scale.set(.8,.45,1.3); belly.position.y=.25; peng.add(belly);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.36,16,12),blk); head.position.set(0,.55,-.75); peng.add(head);
+  const face=new THREE.Mesh(new THREE.SphereGeometry(.26,14,10),wht); face.position.set(0,.52,-.92); face.scale.z=.6; peng.add(face);
+  const beak=new THREE.Mesh(new THREE.ConeGeometry(.08,.25,8),org); beak.rotation.x=-Math.PI/2; beak.position.set(0,.5,-1.12); peng.add(beak);
+  for(const s of [-1,1]){ const e=new THREE.Mesh(new THREE.SphereGeometry(.05,8,6),new THREE.MeshBasicMaterial({color:0})); e.position.set(s*.1,.62,-1.0); peng.add(e); const fl=new THREE.Mesh(new THREE.BoxGeometry(.5,.06,.25),blk); fl.position.set(s*.6,.3,-.2); fl.rotation.z=s*.3; peng.add(fl); peng.userData['f'+s]=fl; const ft=new THREE.Mesh(new THREE.SphereGeometry(.12,8,6),org); ft.scale.set(1,.5,1.5); ft.position.set(s*.2,.2,.75); peng.add(ft); } }
+const spray=new THREE.Points(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(90),3)),new THREE.PointsMaterial({color:0xffffff,size:.25})); scene.add(spray);
+// ---------- game ----------
+let G=null;
+function clearAll(){ for(const o of objs) scene.remove(o.m); objs=[]; for(const [k,m] of chunks){ scene.remove(m); m.geometry.dispose(); } chunks.clear(); for(const [k,a] of decoBy){ a.forEach(x=>scene.remove(x)); } decoBy.clear(); }
+function ensure(s){ const k0=Math.floor(s/CH); for(let k=Math.max(0,k0-1);k<=k0+3;k++){ if(!chunks.has(k)){ buildChunk(k); decoBy.set(k,decoFor(k)); if(G) genObjs(k); } }
+  for(const [k,m] of chunks) if(k<k0-1){ scene.remove(m); m.geometry.dispose(); chunks.delete(k); (decoBy.get(k)||[]).forEach(x=>scene.remove(x)); decoBy.delete(k); }
+  objs=objs.filter(o=>{ if(o.s<s-15){ scene.remove(o.m); return false; } return true; }); }
+function start(mode){ $('menu').style.display='none'; clearAll(); G={mode,s:5,th:0,w:0,v:12,h:0,vh:0,fish:0,hp:3,inv:0,t:0,boost:0,over:false,time:60}; ensure(0); $('tmP').style.display=mode==='fish'?'':'none'; hud(); show('GO!',.8); tone(520,.15,'triangle',.06,880); }
+function hud(){ $('ds').textContent=Math.floor(G.s); $('fs').textContent=G.fish; $('hp').textContent=G.hp; $('tm').textContent=Math.ceil(G.time); }
+function score(){ return G.mode==='fish'?G.fish*25+Math.floor(G.s/10):Math.floor(G.s)+G.fish*25; }
+function end(why){ G.over=true; const sc=score(), key=G.mode==='fish'?'ps3BestF':'ps3Best', best=LS.get(key,0), nb=sc>best; if(nb) LS.set(key,sc);
+  const coins=Math.min(300,Math.floor(sc/12)+G.fish); pay(coins,'Penguin Slide 3D'); post(G.mode,sc,sc.toLocaleString()); result('penguinslide3d',{score:sc,fish:G.fish,dist:Math.floor(G.s),mode:G.mode});
+  show(`${nb?'NEW BEST!<br>':''}${sc.toLocaleString()}<small>${why} · ${Math.floor(G.s)} m · 🐟 ${G.fish} · +${coins} coins</small>`,0); const g0=G; setTimeout(()=>{ if(G!==g0) return; show('',0); menu(); },3000); }
+function menu(){ $('menu').style.display='flex'; const a=LS.get('ps3Best',0), b=LS.get('ps3BestF',0); $('rec').textContent=(a||b)?`Best: Endless ${a.toLocaleString()} · Fish Frenzy ${b.toLocaleString()}`:''; }
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>start(b.dataset.m)); $('lb').onclick=showBoards;
+boards('penguinslide3d',[{id:'endless',name:'🐧 Endless',mode:'max'},{id:'fish',name:'🐟 Fish Frenzy',mode:'max'}]);
+// touch steering
+let tdir=0; const hold=(el,d)=>{ el.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); tdir=d; }); el.addEventListener('pointerup',()=>tdir=0); el.addEventListener('pointerleave',()=>tdir=0); };
+hold($('tl'),-1); hold($('tr'),1);
+let sideTouch=0; addEventListener('pointerdown',e=>{ if(e.target.closest('a,button')||$('menu').style.display!=='none') return; sideTouch=e.clientX<innerWidth/2?-1:1; }); addEventListener('pointerup',()=>sideTouch=0);
+function step(dt){ if(!G||G.over) return; G.t+=dt;
+  let inp=(keys.has('ArrowRight')||keys.has('KeyD')?1:0)-(keys.has('ArrowLeft')||keys.has('KeyA')?1:0); if(!inp) inp=tdir||sideTouch;
+  const vmax=Math.min(40,19+G.s/120)+G.boost; G.boost=Math.max(0,G.boost-dt*4); G.v+=(vmax-G.v)*Math.min(1,dt*.8);
+  // sideways: steering + gravity back to the bottom + a push outward in curves
+  G.w+=inp*3.2*dt - Math.sin(G.th)*5.5*dt/1 + curv(G.s)*G.v*G.v*.012*dt*60*0.016; G.w*=Math.pow(.25,dt); G.th+=G.w*dt;
+  if(Math.abs(G.th)>LIP){ G.th=Math.sign(G.th)*LIP; G.w=0; }
+  G.s+=G.v*dt;
+  if(G.h>0||G.vh>0){ G.vh-=26*dt; G.h+=G.vh*dt; if(G.h<=0){ G.h=0; G.vh=0; tone(160,.08,'sine',.05); } }
+  G.inv=Math.max(0,G.inv-dt);
+  for(const o of objs){ if(o.got) continue; const ds=Math.abs(o.s-G.s); if(ds>1.6) continue; const dl=Math.abs(o.th-G.th)*RAD;
+    if(o.type==='fish'&&dl<1.1&&G.h<1.6){ o.got=true; o.m.visible=false; G.fish++; tone(900+G.fish%5*80,.08,'triangle',.06,1300); }
+    if(o.type==='boost'&&dl<1.2&&G.h<.3&&ds<1.2){ o.got=true; G.boost=14; tone(400,.4,'sawtooth',.04,1100); show('BOOST!',.5); }
+    if(o.type==='ramp'&&G.h<.3&&ds<1.4){ o.got=true; G.vh=10; G.h=.01; tone(300,.3,'triangle',.06,800); }
+    if((o.type==='block'||o.type==='snow')&&dl<(o.type==='snow'?1.0:1.3)&&G.h<1.2&&G.inv<=0&&ds<1){ o.got=true; G.hp--; G.inv=1.2; G.v*=.55; noise(.25,.08); show(o.type==='snow'?'Snowman!':'Bonk!',.6); o.m.visible=false; if(G.hp<=0){ hud(); end('Too many bonks!'); return; } } }
+  if(G.mode==='fish'){ G.time-=dt; if(G.time<=0){ G.time=0; hud(); end("Time's up!"); return; } }
+  ensure(G.s); }
+const camPos=new THREE.Vector3(), camLook=new THREE.Vector3(); let camInit=false;
+run(dt=>{ for(let i=0;i<3;i++) step(dt/3);
+  const s=G?G.s:performance.now()/1000*8%300+5, th=G?G.th:Math.sin(performance.now()/900)*.6; if(!G) ensure(s);
+  const f=frame(s); const p=surf(s,th,0); const n=f.U.clone().multiplyScalar(Math.cos(th)).addScaledVector(f.R,-Math.sin(th)).normalize();
+  peng.position.copy(p).addScaledVector(n,G?G.h:0); const fw=f.T.clone(); const rt=new THREE.Vector3().crossVectors(n,fw.clone().negate()).normalize(); const fw2=new THREE.Vector3().crossVectors(rt,n);
+  peng.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rt,n,fw2)); peng.rotateY(-(G?G.w:0)*.08);
+  peng.visible=!G||G.inv<=0||Math.floor(G.inv*10)%2===0; const fl=Math.sin(performance.now()/120)*.25; peng.userData['f-1'].rotation.z=-.3+fl; peng.userData['f1'].rotation.z=.3-fl;
+  // spray particles behind the penguin
+  const arr=spray.geometry.attributes.position.array; for(let i=0;i<30;i++){ const back=i*.12; const q=surf(s-1-back,th+(Math.random()-.5)*.12,0); arr[i*3]=q.x+(Math.random()-.5)*.4; arr[i*3+1]=q.y+Math.random()*.4*(1-i/30); arr[i*3+2]=q.z; } spray.geometry.attributes.position.needsUpdate=true; spray.visible=!!G&&G.h<.2;
+  const cf=frame(s-7); const cp=C(s-7).addScaledVector(cf.U,RAD+2.4).addScaledVector(cf.R,RAD*Math.sin(th)*.55); const lk=surf(s+9,th*.6,0).addScaledVector(f.U,1);
+  if(!camInit){ camPos.copy(cp); camLook.copy(lk); camInit=true; } camPos.lerp(cp,1-Math.pow(.0005,dt)); camLook.lerp(lk,1-Math.pow(.0005,dt)); cam.position.copy(camPos); cam.lookAt(camLook);
+  for(const o of objs) if(o.type==='fish'&&!o.got) o.m.children[0].rotation.y+=dt*3;
+  if(G&&!G.over) hud(); });
+menu();
+if(TEST) window.__PS={ get G(){ return G; }, start, objs:()=>objs, setDir:d=>{ tdir=d; } };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
