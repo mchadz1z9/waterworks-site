@@ -404,6 +404,28 @@ export default {
       const id=env.ROOMS.idFromName(m[1]);
       return env.ROOMS.get(id).fetch(req);
     }
+    if(url.pathname==='/espn/day'||url.pathname==='/espn/replay'){ /* Watch real NBA / NFL games in Arcade Rivals: ESPN's free public scoreboard and play-by-play, trimmed */
+      const P=url.pathname, q=url.searchParams, LG={nba:'basketball/nba',nfl:'football/nfl'}[q.get('lg')]; if(!LG) return J({err:'bad'},400);
+      let key, src, ttl=8;
+      if(P==='/espn/day'){ const d=/^\d{8}$/.test(q.get('d')||'')?q.get('d'):''; key=q.get('lg')+'/day/'+d; src='https://site.api.espn.com/apis/site/v2/sports/'+LG+'/scoreboard'+(d?'?dates='+d:''); ttl=30; }
+      else { const id=String(q.get('id')||'').replace(/\D/g,'').slice(0,14); if(id.length<6) return J({err:'bad'},400); key=q.get('lg')+'/rp/'+id; src='https://site.api.espn.com/apis/site/v2/sports/'+LG+'/summary?event='+id; }
+      const c=caches.default, ck=new Request('https://espn.cache/w1/'+key); let r=await c.match(ck);
+      if(!r){ const up=await fetch(src,{headers:{'user-agent':'ArcadeRivals/1.0'}}).catch(()=>null); if(!up||!up.ok) return J({err:'espn'},502); const d=await up.json(); let out;
+        const side=(comp)=>{ const s={}; for(const x of (comp&&comp.competitors)||[]) s[x.team.id]=x.homeAway==='away'?0:1; return s; };
+        if(P==='/espn/day') out={games:(d.events||[]).map(e=>{ const cp=(e.competitions||[])[0]||{}, A=(cp.competitors||[]).find(x=>x.homeAway==='away')||{team:{}}, H=(cp.competitors||[]).find(x=>x.homeAway==='home')||{team:{}};
+          return {id:e.id,state:((e.status||{}).type||{}).state,det:((e.status||{}).type||{}).shortDetail,start:e.date,away:{ab:A.team.abbreviation,score:A.score},home:{ab:H.team.abbreviation,score:H.score}}; })};
+        else { const cp=((d.header||{}).competitions||[])[0]||{}, S=side(cp), A=(cp.competitors||[]).find(x=>x.homeAway==='away')||{team:{}}, H=(cp.competitors||[]).find(x=>x.homeAway==='home')||{team:{}};
+          const sec=v=>{ v=String(v||'0'); if(v.includes(':')){ const m=v.split(':'); return (+m[0]||0)*60+(+m[1]||0); } return +v||0; };
+          const ros=[]; for(const tb of ((d.boxscore||{}).players||[])){ const s=S[tb.team.id]; const seen=new Set(); for(const st of tb.statistics||[]) for(const a of st.athletes||[]){ const at=a.athlete||{}; if(seen.has(at.id)) continue; seen.add(at.id); ros.push([at.id,s,+at.jersey||0,(at.position||{}).abbreviation||'',at.displayName||'',a.starter?1:0]); } }
+          const cat=p=>{ const t=(p.type||{}).text||''; if(/^Substitution/.test(t)) return 'sub'; if(/Free Throw/.test(t)) return 'ft'; if(/Rebound/.test(t)) return 'reb'; if(/Turnover/.test(t)) return 'to'; if(/Foul/.test(t)) return 'foul'; if(/End Period/.test(t)) return 'endp'; if(/End Game/.test(t)) return 'endg'; if(/Jump ?ball/i.test(t)) return 'jump'; if(/Timeout/.test(t)) return 'tmo'; if(p.shootingPlay) return 'shot'; return ''; };
+          let plays;
+          if(q.get('lg')==='nba') plays=(d.plays||[]).map(p=>{ const k=cat(p); if(!k) return null; const co=p.coordinate||{}, pa=p.participants||[], ok=co.x>=0&&co.x<=50&&co.y>=0&&co.y<=94;
+            return {k,ty:(p.type||{}).text,p:(p.period||{}).number,c:sec((p.clock||{}).displayValue),tm:p.team&&S[p.team.id]!=null?S[p.team.id]:null,pl:pa[0]&&pa[0].athlete.id,p2:pa[1]&&pa[1].athlete.id,p3:pa[2]&&pa[2].athlete.id,x:ok?co.x:null,y:ok?co.y:null,mk:p.scoringPlay?1:0,pv:p.scoreValue||0,pa:p.pointsAttempted||0,a:p.awayScore,h:p.homeScore,tx:p.text||''}; }).filter(Boolean);
+          else plays=[];
+          out={id:q.get('id'),lg:q.get('lg'),state:((cp.status||{}).type||{}).state,away:{ab:A.team.abbreviation,score:+A.score||0,name:A.team.displayName},home:{ab:H.team.abbreviation,score:+H.score||0,name:H.team.displayName},ros,plays};
+          if(out.state==='post') ttl=86400; }
+        r=new Response(JSON.stringify(out),{headers:{'content-type':'application/json','cache-control':'max-age='+ttl}}); await c.put(ck,r.clone()); }
+      const h=new Headers(r.headers); for(const k in CORS) h.set(k,CORS[k]); return new Response(r.body,{headers:h}); }
     if(url.pathname==='/nhl/day'||url.pathname==='/nhl/replay'){ /* Watch real NHL games in Arcade Rivals hockey: a day's games and one game's full public play-by-play */
       const P=url.pathname, q=url.searchParams, UA={headers:{'user-agent':'ArcadeRivals/1.0'}};
       let key, src, ttl=60;
