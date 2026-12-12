@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Hill Cannons</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Hill Cannons: a turn-based cannon duel across bumpy hills. Pull back to aim, mind the wind, blast craters in the ground. */
+(function(){
+const W=640, H=820, GRAV=520, TOPY=110;
+const {rr,text,clamp,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const SHELLS=[{k:'std',n:'Shell',ic:'●',r:30,dmg:38,uses:99},{k:'big',n:'Big Bomb',ic:'💣',r:52,dmg:55,uses:2},{k:'tri',n:'Triple',ic:'⁂',r:24,dmg:26,uses:2}];
+let G=null, drag=null;
+function genHills(){ const h=new Float32Array(W); const a=[rand(30,70),rand(20,45),rand(10,25)], f=[rand(.006,.011),rand(.014,.022),rand(.03,.05)], ph=[rand(0,6),rand(0,6),rand(0,6)];
+  for(let x=0;x<W;x++){ let y=560; for(let k=0;k<3;k++) y-=a[k]*Math.sin(x*f[k]+ph[k]); y-=Math.sin(x/W*Math.PI)*110; h[x]=clamp(y,300,760); }
+  for(const cx of [70,W-70]){ const base=h[cx]; for(let x=Math.max(0,cx-60);x<=Math.min(W-1,cx+60);x++){ const d=Math.abs(x-cx); const w=d<=26?1:Math.max(0,1-(d-26)/34); const k=w*w*(3-2*w); h[x]=h[x]+(base-h[x])*k; } }
+  return h; }
+function groundY(x){ x=Math.round(clamp(x,0,W-1)); return G.h[x]; }
+function newGame(mode){ G={mode,h:null,p:[{x:70,hp:100,ang:-Math.PI/4,pow:.6,uses:[99,2,2],col:'#3b82f6',name:mode==='2p'?'Blue':'You'},{x:W-70,hp:100,ang:-Math.PI*3/4,pow:.6,uses:[99,2,2],col:'#ef4444',name:mode==='2p'?'Red':'CPU'}],
+  turn:0,shell:0,shots:[],booms:[],t:0,over:false,fx:[],wind:0,phase:'aim',cpuT:0,cpuErr:mode==='hard'?.10:.25,turns:0,parts:[],dmgDone:0};
+  G.h=genHills(); newWind(); }
+function newWind(){ G.wind=Math.round(rand(-1,1)*(G.mode==='hard'?130:90)); }
+const cannonY=i=>groundY(G.p[i].x)-14;
+function muzzle(i){ const P=G.p[i]; return {x:P.x+Math.cos(P.ang)*30,y:cannonY(i)-6+Math.sin(P.ang)*30}; }
+function launch(i,ang,pow,shell){ const m=muzzle(i), sp=260+pow*560; const S=SHELLS[shell]; const spread=shell===2?[-.07,0,.07]:[0];
+  for(const d of spread) G.shots.push({x:m.x,y:m.y,vx:Math.cos(ang+d)*sp,vy:Math.sin(ang+d)*sp,s:shell,owner:i,trail:[]});
+  if(shell>0) G.p[i].uses[shell]--; G.phase='fly'; AK.sfx('boom'); G.turns++; }
+function simulate(i,ang,pow){ const m=muzzle(i), sp=260+pow*560; let x=m.x,y=m.y,vx=Math.cos(ang)*sp,vy=Math.sin(ang)*sp; const dt=1/60;
+  for(let k=0;k<800;k++){ vx+=G.wind*dt; vy+=GRAV*dt; x+=vx*dt; y+=vy*dt; if(x<-200||x>W+200) return {x,y,miss:true}; if(x>=0&&x<W&&y>=groundY(x)) return {x,y}; for(let j=0;j<2;j++) if(Math.hypot(x-G.p[j].x,y-cannonY(j))<18) return {x,y}; } return {x,y,miss:true}; }
+function explode(x,y,S,owner){ G.booms.push({x,y,r:S.r,t:0}); AK.sfx(S.r>40?'boom':'hit'); G.shake=S.r>40?.45:.25;
+  for(let xx=Math.floor(x-S.r);xx<=x+S.r;xx++){ if(xx<0||xx>=W) continue; const dy=Math.sqrt(Math.max(0,S.r*S.r-(xx-x)*(xx-x))); const bottom=y+dy; if(y-dy<G.h[xx]+2||bottom>G.h[xx]) G.h[xx]=Math.min(800,Math.max(G.h[xx],bottom)); }
+  for(let k=0;k<14;k++) G.parts.push({x,y,vx:rand(-240,240),vy:rand(-320,-40),t:0,c:k%2?'#78350f':'#f97316'});
+  for(let j=0;j<2;j++){ const d=Math.hypot(x-G.p[j].x,y-cannonY(j)); const reach=S.r+22; if(d<reach){ const dmg=Math.round(S.dmg*(1-d/reach*.75)); G.p[j].hp=Math.max(0,G.p[j].hp-dmg); if(j!==owner) G.dmgDone+=dmg;
+      G.fx.push({txt:'-'+dmg,t:0,x:G.p[j].x,y:cannonY(j)-50,col:j===owner?'#fdba74':'#fca5a5'}); } } }
+function endTurn(){ if(G.p.some(p=>p.hp<=0)){ end(); return; } G.turn^=1; G.shell=0; newWind(); G.phase='aim'; G.cpuT=0; if(G.mode!=='2p'&&G.turn===1) G.cpuErr=Math.max(G.mode==='hard'?.035:.14,G.cpuErr*.8); }
+function end(){ G.over=true; G.phase='done'; const me=G.p[0], cpu=G.p[1]; const win=cpu.hp<=0&&me.hp>0; const draw=me.hp<=0&&cpu.hp<=0;
+  let sc; if(G.mode==='2p') sc=Math.max(me.hp,cpu.hp)*10+200; else sc=win?(G.mode==='hard'?1500:600)+me.hp*10:G.dmgDone*5;
+  AK.sfx(win||G.mode==='2p'?'win':'lose'); const title=draw?'Both cannons down!':G.mode==='2p'?(me.hp>0?'Blue':'Red')+' wins!':win?'Victory!':'Your cannon fell!';
+  setTimeout(()=>AK.over({score:sc,txt:G.mode==='2p'?title:(win?me.hp+' HP left':G.dmgDone+' damage dealt'),title,win:G.mode==='2p'||win,stats:[['Turns',G.turns],['Damage dealt',G.dmgDone]]}),1000); }
+function cpuAim(){ const P=G.p[1], a0=P.ang; let best=null, bd=1e9; const tx=G.p[0].x, ty=cannonY(0);
+  for(let a=-Math.PI*.95;a<=-Math.PI*.55;a+=.025) for(let pw=.15;pw<=1;pw+=.04){ P.ang=a; const r=simulate(1,a,pw); if(r.miss) continue; const d=Math.hypot(r.x-tx,r.y-ty); if(d<bd){ bd=d; best={a,pw}; } }
+  P.ang=a0; if(!best) best={a:-Math.PI*.75,pw:.7};
+  const e=G.cpuErr; best.a+=rand(-e,e)*.6; best.pw=clamp(best.pw+rand(-e,e),.1,1);
+  let shell=0; if(P.uses[1]>0&&(G.p[0].hp<=55||Math.random()<.3)) shell=1; else if(P.uses[2]>0&&Math.random()<.25) shell=2;
+  return {...best,shell}; }
+function update(dt){ if(!G) return; G.t+=dt; G.shake=Math.max(0,(G.shake||0)-dt);
+  for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1.2); for(const b of G.booms) b.t+=dt; G.booms=G.booms.filter(b=>b.t<.5);
+  for(const p of G.parts){ p.t+=dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=700*dt; } G.parts=G.parts.filter(p=>p.t<.9);
+  if(G.phase==='fly'){ const sub=4, h=dt/sub; for(let k=0;k<sub;k++) for(const s of G.shots){ if(s.dead) continue; s.vx+=G.wind*h; s.vy+=GRAV*h; s.x+=s.vx*h; s.y+=s.vy*h;
+      if(k===0){ s.trail.push([s.x,s.y]); if(s.trail.length>14) s.trail.shift(); }
+      if(s.x<-150||s.x>W+150||s.y>H+50){ s.dead=true; continue; }
+      let hit=s.x>=0&&s.x<W&&s.y>=groundY(s.x); for(let j=0;j<2;j++) if(Math.hypot(s.x-G.p[j].x,s.y-cannonY(j))<18) hit=true;
+      if(hit){ s.dead=true; explode(s.x,s.y,SHELLS[s.s],s.owner); } }
+    if(G.shots.every(s=>s.dead)){ G.shots=[]; G.phase='wait'; G.waitT=0; } }
+  else if(G.phase==='wait'){ G.waitT+=dt; if(G.waitT>.7) endTurn(); }
+  else if(G.phase==='aim'&&G.mode!=='2p'&&G.turn===1){ G.cpuT+=dt; if(G.cpuT>.9&&!G.cpuPlan){ G.cpuPlan=cpuAim(); G.cpuPlan.t=0; G.cpuPlan.a0=G.p[1].ang; G.p[1].ang=G.cpuPlan.a0; }
+    if(G.cpuPlan){ const pl=G.cpuPlan; pl.t+=dt; const k=Math.min(1,pl.t/.6); G.p[1].ang=pl.a0+(pl.a-pl.a0)*k; G.p[1].pow=pl.pw; if(pl.t>.9){ G.shell=pl.shell; launch(1,pl.a,pl.pw,pl.shell); G.cpuPlan=null; } } } }
+function drawCannon(g,i){ const P=G.p[i], y=cannonY(i); g.save(); g.translate(P.x,y);
+  g.save(); g.rotate(P.ang); g.fillStyle='#334155'; rr(0,-7,34,14,6); g.fill(); g.fillStyle='#64748b'; g.fillRect(26,-8,8,16); g.restore();
+  g.fillStyle=P.col; g.beginPath(); g.arc(0,0,16,Math.PI,0); g.fill(); g.fillRect(-20,0,40,10); g.fillStyle='#1e293b'; for(const dx of [-12,12]){ g.beginPath(); g.arc(dx,12,7,0,7); g.fill(); }
+  g.restore();
+  // hp bar
+  rr(P.x-30,y-48,60,9,4); g.fillStyle='#1e293b'; g.fill(); if(P.hp>0){ rr(P.x-30,y-48,60*P.hp/100,9,4); g.fillStyle=P.hp>50?'#22c55e':P.hp>25?'#f59e0b':'#ef4444'; g.fill(); } }
+function shellBtns(){ return SHELLS.map((s,i)=>({i,x:20+i*150,y:H-74,w:140,h:56})); }
+const myTurn=()=>!G.over&&G.phase==='aim'&&(G.mode==='2p'||G.turn===0);
+function draw(g){ const sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#38bdf8'); sky.addColorStop(1,'#fef3c7'); g.fillStyle=sky; g.fillRect(0,0,W,H); if(!G) return;
+  g.save(); if(G.shake) g.translate((Math.random()-.5)*10,(Math.random()-.5)*8);
+  g.fillStyle='rgba(255,255,255,.7)'; for(let i=0;i<4;i++){ const cx=((i*190+G.t*G.wind*.15)%(W+200)+W+200)%(W+200)-100, cy=170+i*45; g.beginPath(); g.arc(cx,cy,24,0,7); g.arc(cx+26,cy-8,30,0,7); g.arc(cx+56,cy,22,0,7); g.fill(); }
+  g.fillStyle='#4d7c0f'; g.beginPath(); g.moveTo(0,H); for(let x=0;x<W;x+=2) g.lineTo(x,G.h[x]); g.lineTo(W,H); g.fill();
+  g.fillStyle='#65a30d'; g.beginPath(); g.moveTo(0,H); for(let x=0;x<W;x+=2) g.lineTo(x,G.h[x]); g.lineTo(W,G.h[W-1]); for(let x=W-1;x>=0;x-=2) g.lineTo(x,G.h[x]+12); g.fill();
+  g.fillStyle='#713f12'; g.globalAlpha=.35; g.beginPath(); g.moveTo(0,H); for(let x=0;x<W;x+=2) g.lineTo(x,G.h[x]+40); g.lineTo(W,H); g.fill(); g.globalAlpha=1;
+  for(let i=0;i<2;i++) drawCannon(g,i);
+  // aim preview
+  if(myTurn()){ const i=G.turn, P=G.p[i], m=muzzle(i), sp=260+P.pow*560; let x=m.x,y=m.y,vx=Math.cos(P.ang)*sp,vy=Math.sin(P.ang)*sp; const dt=1/30; g.fillStyle='rgba(255,255,255,.85)';
+    for(let k=0;k<(G.mode==='hard'?7:12);k++){ for(let s=0;s<2;s++){ vy+=GRAV*dt/2; x+=vx*dt/2; y+=vy*dt/2; } g.beginPath(); g.arc(x,y,4-k*.2,0,7); g.fill(); } }
+  for(const s of G.shots){ if(s.dead) continue; g.strokeStyle='rgba(255,255,255,.5)'; g.lineWidth=3; g.beginPath(); s.trail.forEach(([x,y],k)=>k?g.lineTo(x,y):g.moveTo(x,y)); g.stroke(); g.fillStyle='#0f172a'; g.beginPath(); g.arc(s.x,s.y,SHELLS[s.s].k==='big'?9:6,0,7); g.fill(); }
+  for(const b of G.booms){ const k=b.t/.5; g.globalAlpha=1-k; g.fillStyle='#fb923c'; g.beginPath(); g.arc(b.x,b.y,b.r*(.5+k*.7),0,7); g.fill(); g.fillStyle='#fef08a'; g.beginPath(); g.arc(b.x,b.y,b.r*.5*(1-k),0,7); g.fill(); g.globalAlpha=1; }
+  for(const p of G.parts){ g.globalAlpha=1-p.t/.9; g.fillStyle=p.c; g.fillRect(p.x-3,p.y-3,6,6); } g.globalAlpha=1;
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.2); T(f.txt,f.x,f.y-f.t*30,28,f.col,'center',700); g.globalAlpha=1; }
+  g.restore();
+  // HUD
+  g.fillStyle='rgba(15,23,42,.75)'; g.fillRect(0,0,W,TOPY-20);
+  for(let i=0;i<2;i++){ const P=G.p[i], on=G.turn===i&&!G.over; T((on?'▶ ':'')+P.name+'  '+P.hp+' HP',i?W-20:20,32,22,on?'#fde047':P.col==='#3b82f6'?'#93c5fd':'#fca5a5',i?'right':'left',700); }
+  const wd=G.wind; T('Wind '+(wd===0?'calm':(wd<0?'← ':'')+Math.abs(Math.round(wd/10))+(wd>0?' →':'')),W/2,32,20,'#e0f2fe','center',700);
+  const msg=G.over?'':G.phase!=='aim'?'':(G.mode!=='2p'&&G.turn===1)?'CPU is aiming…':'Drag back from anywhere to aim, let go to fire';
+  T(msg,W/2,68,18,'#cbd5e1','center',600);
+  if(myTurn()){ const P=G.p[G.turn]; T('Power '+Math.round(P.pow*100)+'%   Angle '+Math.round(G.turn?180+P.ang*180/Math.PI:-P.ang*180/Math.PI)+'°',W/2,H-100,18,'#1e293b','center',700);
+    for(const b of shellBtns()){ const S=SHELLS[b.i], u=P.uses[b.i], sel=G.shell===b.i; rr(b.x,b.y,b.w,b.h,14); g.fillStyle=sel?'#facc15':u>0?'rgba(15,23,42,.8)':'rgba(15,23,42,.35)'; g.fill(); T(S.ic+' '+S.n+(b.i?' ×'+u:''),b.x+b.w/2,b.y+b.h/2,18,sel?'#1e293b':'#f8fafc','center',700); } }
+  if(drag&&myTurn()){ g.strokeStyle='rgba(15,23,42,.5)'; g.lineWidth=3; g.setLineDash([8,8]); g.beginPath(); g.moveTo(drag.x0,drag.y0); g.lineTo(drag.x,drag.y); g.stroke(); g.setLineDash([]); }
+}
+AK.init({ id:'hillcannons', goals:[[600,'Beat the Easy CPU',100],[1500,'Beat the Hard CPU',400],[2300,'Beat Hard CPU with 80+ HP',800]],
+  title:'Hill Cannons', icon:'💣', W, H, accent:'#65a30d', sub:'Aim, mind the wind, blast the other cannon off the hill!',
+  modes:[{k:'easy',n:'vs Easy CPU',d:'Shaky aim, long aim guide'},{k:'hard',n:'vs Hard CPU',d:'Sharp aim, strong wind, short guide'},{k:'2p',n:'2 players',d:'Pass and play'}],
+  how:'On your turn, <b>drag back</b> from anywhere and let go to fire, like a slingshot. A longer pull means more power. The dots show the start of your shot, but the <b>wind</b> pushes it as it flies. Shells blast craters in the hills. <b>Big Bomb</b> and <b>Triple</b> shots have limited uses. Bring the other cannon to 0 HP to win!',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>{ newGame(m); drag=null; }, onQuit:()=>{ G=null; drag=null; },
+  onPointer:(type,pt)=>{ if(!G||!myTurn()){ drag=null; return; } const P=G.p[G.turn];
+    if(type==='down'){ for(const b of shellBtns()) if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h){ if(P.uses[b.i]>0){ G.shell=b.i; AK.sfx('click'); } return; } drag={x0:pt.x,y0:pt.y,x:pt.x,y:pt.y}; return; }
+    if(!drag) return; drag.x=pt.x; drag.y=pt.y; const dx=drag.x0-pt.x, dy=drag.y0-pt.y, L=Math.hypot(dx,dy);
+    if(L>12){ let a=Math.atan2(dy,dx); if(a>-0.05) a=a>Math.PI/2?-Math.PI+0.05:-0.05; P.ang=a; P.pow=clamp(L/260,.05,1); }
+    if(type==='up'){ if(L>24) launch(G.turn,P.ang,P.pow,G.shell); drag=null; } } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__HC={ get G(){ return G; }, simulate, launch, cpuAim, cannonY };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
