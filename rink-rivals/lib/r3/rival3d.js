@@ -167,12 +167,12 @@ export function forest(game, opt = {}) {
     const isPine = o.kind === 'pine' || (o.kind === 'mixed' && R() < 0.6); a.setMatrixAt(i, isPine ? m : hide); b.setMatrixAt(i, isPine ? m : hide); l.setMatrixAt(i, isPine ? hide : m);
     C.setHSL(0.28 + R() * 0.08, 0.45, 0.25 + R() * 0.12); l.setColorAt(i, C); a.setColorAt(i, o.snow ? C.setRGB(0.92, 0.95, 0.97) : C.setHSL(0.32, 0.4, 0.2 + R() * 0.08)); spots.push({ x, z, r: 0.6 * k }); }
   for (const im of [trunks, a, b, l]) { im.castShadow = true; im.receiveShadow = true; game.scene.add(im); }
-  const tc = spots.map(t => ({ x: t.x, z: t.z, r: t.r })); game.solids.push(...tc); return { trunks, spots, colliders: tc };
+  const tc = spots.map(t => ({ x: t.x, z: t.z, r: t.r })); game.solids.push(...tc); return wrapRes({ trunks, spots, colliders: tc });
 }
 export function rocks(game, opt = {}) { const o = Object.assign({ count: 60, area: 300, terrain: null, seed: 5 }, opt), R = rand(o.seed);
   const im = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), mat('rock'), o.count), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), cols = [];
   for (let i = 0; i < o.count; i++) { const x = (R() - 0.5) * o.area, z = (R() - 0.5) * o.area, y = groundFn(o.terrain)(x, z), k = 0.4 + R() * 1.8; q.setFromEuler(e.set(R() * 3, R() * 3, R() * 3)); m.compose(new THREE.Vector3(x, y + k * 0.3, z), q, new THREE.Vector3(k * 1.3, k * 0.8, k)); im.setMatrixAt(i, m); cols.push({ x, z, r: k }); }
-  im.castShadow = im.receiveShadow = true; game.scene.add(im); game.solids.push(...cols); return { mesh: im, colliders: cols }; }
+  im.castShadow = im.receiveShadow = true; game.scene.add(im); game.solids.push(...cols); return wrapRes({ mesh: im, colliders: cols }, im); }
 export function clouds(game, opt = {}) { const o = Object.assign({ count: 25, height: 90, area: 700, seed: 6 }, opt), R = rand(o.seed), grp = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.92, flatShading: true });
   for (let i = 0; i < o.count; i++) { const c = new THREE.Group(); for (let j = 0; j < 5; j++) { const s = new THREE.Mesh(new THREE.IcosahedronGeometry(4 + R() * 5, 1), m); s.position.set(j * 5 - 10 + R() * 3, R() * 3, R() * 4); c.add(s); } c.position.set((R() - 0.5) * o.area, o.height + R() * 30, (R() - 0.5) * o.area); c.scale.setScalar(0.8 + R()); grp.add(c); }
   game.scene.add(grp); game.onUpdate(dt => { grp.children.forEach(c => { c.position.x += dt * 2; if (c.position.x > o.area / 2) c.position.x = -o.area / 2; }); }); return grp; }
@@ -199,7 +199,7 @@ export function city(game, opt = {}) {
       const bm = new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(0.58 + R() * 0.1, 0.08 + R() * 0.1, 0.45 + R() * 0.25), map: t, roughness: 0.6, metalness: 0.2, emissive: o.night ? 0xffffff : 0x000000, emissiveMap: o.night ? t : null, emissiveIntensity: o.night ? 0.35 : 0 });
       const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [bm, bm, mat('plain', 0x4b5563), mat('plain', 0x4b5563), bm, bm]); b.position.set(x, h / 2 + 0.3, z); b.castShadow = b.receiveShadow = true; grp.add(b);
       colliders.push({ box: new THREE.Box3().setFromCenterAndSize(b.position, new THREE.Vector3(w, h, d)) }); } }
-  game.scene.add(grp); game.solids.push(...colliders); return { group: grp, colliders, size: o.blocks * step, roadAt: i => -half + i * step }; }
+  game.scene.add(grp); game.solids.push(...colliders); return wrapRes({ group: grp, colliders, size: o.blocks * step, roadAt: i => -half + i * step }, grp); }
 
 /* ---------- characters and vehicles built from shapes ---------- */
 export function character(game, opt = {}) {
@@ -241,8 +241,13 @@ function initInput() { if (inputOn) return; inputOn = true;
 export const input = { key: c => !!KEYS[c], get x() { return (KEYS.KeyD || KEYS.ArrowRight ? 1 : 0) - (KEYS.KeyA || KEYS.ArrowLeft ? 1 : 0) + TOUCH.x; }, get y() { return (KEYS.KeyW || KEYS.ArrowUp ? 1 : 0) - (KEYS.KeyS || KEYS.ArrowDown ? 1 : 0) - TOUCH.y; }, get jump() { return !!KEYS.Space || TOUCH.jump; }, get action() { return !!KEYS.KeyE || !!KEYS.Enter || TOUCH.act; }, get sprint() { return !!KEYS.ShiftLeft || !!KEYS.ShiftRight; }, init: initInput };
 
 /* make anything solid: R3.solid(game, meshOrGroup) adds a box hitbox that every player, car and R3.collide check bumps into. Returns the collider. */
+/* forgiving results: code often does city.position.set(...) on a { group, colliders } result, so those results
+   also answer to position / rotation / scale / visible (moving the real group or mesh, or a harmless stand-in) */
+function wrapRes(r, o3) { const t = o3 || new THREE.Object3D(); for (const k of ['position', 'rotation', 'scale', 'quaternion']) if (!(k in r)) Object.defineProperty(r, k, { get: () => t[k], enumerable: false });
+  if (!('visible' in r)) Object.defineProperty(r, 'visible', { get: () => t.visible, set: v => { t.visible = v; }, enumerable: false });
+  if (!('add' in r) && o3 && o3.add) Object.defineProperty(r, 'add', { value: (...a) => o3.add(...a), enumerable: false }); return r; }
 export function solid(game, obj, pad = 0) {
-  if (!obj) return null; if (Array.isArray(obj)) return obj.map(o => solid(game, o, pad));
+  if (!obj) return null; if (Array.isArray(obj)) return obj.map(o => solid(game, o, pad)); if (!obj.isObject3D && Array.isArray(obj.colliders)) return obj.colliders;
   let c = null;
   if (obj.isObject3D) { obj.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(obj); if (box.isEmpty()) return null; if (pad) box.expandByScalar(pad); c = { box, obj }; }
   else if (obj.isBox3) c = { box: obj.clone().expandByScalar(pad) };
