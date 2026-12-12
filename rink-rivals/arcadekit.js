@@ -89,11 +89,18 @@
   function overlay(html){ closeOverlay(); ovEl=document.createElement('div'); ovEl.className='akOv'; ovEl.innerHTML=`<div class="akCard">${html}</div>`; wrap.appendChild(ovEl); ovEl.addEventListener('pointerdown',e=>e.stopPropagation()); return ovEl; }
   function closeOverlay(){ if(ovEl){ ovEl.remove(); ovEl=null; } }
 
+  /* Daily Challenge: games that set cfg.daily get a mode where everyone plays the same random level today, with its own leaderboard */
+  const ymd=()=>{ const d=new Date(); return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate(); };
+  const realRand=Math.random; let seeded=null;
+  const mul=a=>()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; };
+  const hashS=s=>{ let h=2166136261; for(const ch of String(s)) h=Math.imul(h^ch.charCodeAt(0),16777619); return h>>>0; };
+  const withSeed=fn=>{ if(!seeded) return fn(); Math.random=seeded; try{ return fn(); } finally{ Math.random=realRand; } };
+  AK.dailyId=()=>'daily'+ymd();
   AK.best=(k)=>+ls.get('ak_'+cfg.id+'_'+(k||'best'),'0')||0;
   AK.toast=(t,ms)=>{ const el=document.getElementById('akToast'); if(!el) return; el.textContent=t; el.style.opacity='1'; clearTimeout(toastT); toastT=setTimeout(()=>{ el.style.opacity='0'; },ms||1600); };
 
   AK.menu=function(){ AK.running=false; AK.paused=false; inMenu=true; const best=AK.best();
-    const modes=(cfg.modes&&cfg.modes.length?cfg.modes:[{k:'play',n:'Play'}]);
+    const modes=(cfg.modes&&cfg.modes.length?cfg.modes:[{k:'play',n:'Play'}]).concat(cfg.daily?[{k:'daily',n:'📅 Daily Challenge',d:'Same level for everyone today'+(AK.best(AK.dailyId())?' · your best: '+(cfg.fmt?cfg.fmt(AK.best(AK.dailyId())):AK.best(AK.dailyId())):'')}]:[]);
     const ov=overlay(`<h1>${esc(cfg.title)}</h1><p>${esc(cfg.sub||'')}</p>
       <div class="akBtns">${modes.map((m,i)=>`<button class="akBtn${i?' alt':''}" data-m="${esc(m.k)}">${esc(m.n)}${m.d?`<small>${esc(m.d)}</small>`:''}${m.best?`<small>Best: ${esc(m.best())}</small>`:''}</button>`).join('')}</div>
       ${best?`<div style="color:var(--akmute)">Your best: <b style="color:#fff">${esc(cfg.fmt?cfg.fmt(best):best)}</b></div>`:''}
@@ -103,12 +110,12 @@
     ov.querySelector('[data-lb]').onclick=()=>{ if(window.RRL) RRL.show(); else AK.toast('Leaderboards are loading…'); };
     if(loopFns) safeDraw(); };
 
-  AK.start=function(mode){ closeOverlay(); inMenu=false; AK.mode=mode; AK.paused=false; AK.running=true; last=performance.now(); try{ cfg.onStart&&cfg.onStart(mode); }catch(e){ console.error(e); } AK.canvas.focus(); };
+  AK.start=function(mode){ closeOverlay(); inMenu=false; AK.mode=mode; AK.paused=false; AK.running=true; last=performance.now(); seeded=mode==='daily'&&cfg.daily?mul(hashS(cfg.id+':'+ymd())):null; try{ withSeed(()=>cfg.onStart&&cfg.onStart(mode==='daily'&&cfg.daily?cfg.daily:mode)); }catch(e){ console.error(e); } if(mode==='daily'&&AK.toast) setTimeout(()=>AK.toast('📅 Daily Challenge: everyone gets this same level today!',2200),2300); AK.canvas.focus(); };
 
   AK.pause=function(p){ if(!AK.running||inMenu) return; AK.paused=p==null?!AK.paused:p; if(AK.paused){ const ov=overlay(`<h2>Paused</h2><div class="akBtns"><button class="akBtn" data-r>Resume</button><button class="akBtn alt" data-q>Quit to menu</button></div><p>P or Esc to resume · M to mute</p>`); ov.querySelector('[data-r]').onclick=()=>AK.pause(false); ov.querySelector('[data-q]').onclick=()=>{ try{ cfg.onQuit&&cfg.onQuit(); }catch(e){} AK.menu(); }; } else { closeOverlay(); last=performance.now(); } };
 
   /* end of a run: o = {score, txt, stats:[[label,value],...], title, win, board:'best'} */
-  AK.over=function(o){ AK.running=false; inMenu=true; const k=o.board||'best', prev=AK.best(k), isNew=o.score>prev&&o.score>0; if(isNew) ls.set('ak_'+cfg.id+'_'+k,String(o.score));
+  AK.over=function(o){ AK.running=false; inMenu=true; const k=AK.mode==='daily'&&cfg.daily?AK.dailyId():(o.board||'best'), prev=AK.best(k), isNew=o.score>prev&&o.score>0; if(isNew) ls.set('ak_'+cfg.id+'_'+k,String(o.score));
     try{ if(window.RRL&&o.score>0) RRL.post(k,o.score,o.txt||String(o.score)); else if(o.score>0) dispatchEvent(new CustomEvent('rr-result',{detail:{id:k,score:o.score}})); }catch(e){}
     AK.sfx(o.win?'win':'lose');
     const ov=overlay(`${isNew?'<div class="akNew">NEW BEST!</div>':''}<h2>${esc(o.title||(o.win?'You win!':'Game over'))}</h2>
@@ -119,10 +126,10 @@
     ov.querySelector('[data-a]').onclick=()=>{ AK.sfx('click'); AK.start(AK.mode); }; ov.querySelector('[data-m]').onclick=()=>AK.menu(); ov.querySelector('[data-lb]').onclick=()=>{ if(window.RRL) RRL.show(); }; };
 
   AK.loop=function(update,draw){ loopFns={update,draw}; requestAnimationFrame(function f(now){ let dt=Math.min(.05,(now-last)/1000); last=now; if(document.hidden) dt=0;
-      if(AK.running&&!AK.paused&&dt>0){ AK.t+=dt; try{ update(dt); }catch(e){ console.error(e); } }
+      if(AK.running&&!AK.paused&&dt>0){ AK.t+=dt; try{ withSeed(()=>update(dt)); }catch(e){ console.error(e); } }
       safeDraw(); requestAnimationFrame(f); }); };
 
-  AK.init=function(c){ cfg=c; AK.W=c.W||960; AK.H=c.H||540; document.title='Arcade Rivals - '+c.title;
+  AK.init=function(c){ cfg=c; for(const h of ['onKey','onPointer']) if(c[h]){ const f=c[h]; c[h]=(...a)=>withSeed(()=>f(...a)); } AK.W=c.W||960; AK.H=c.H||540; document.title='Arcade Rivals - '+c.title;
     const st=document.createElement('style'); st.textContent=CSS+(c.css||''); document.head.appendChild(st);
     if(c.accent) document.documentElement.style.setProperty('--akacc',c.accent); if(c.grad) document.documentElement.style.setProperty('--akgrad',c.grad);
     const top=document.createElement('div'); top.id='akTop'; top.innerHTML=`<a href="./" title="All games">← Games</a><div id="akTitle">${esc(c.icon||'')} ${esc(c.title)}</div><div id="akSp"></div><button id="akPause" title="Pause (P)">⏸</button><button id="akMute" title="Sound (M)">${muted?'🔇':'🔊'}</button><button id="akFs" title="Full screen">⛶</button>`;
@@ -146,7 +153,7 @@
     cv.addEventListener('pointerup',e=>{ if(AK.running&&!AK.paused&&c.onPointer) c.onPointer('up',toLogical(e),e); });
     cv.addEventListener('contextmenu',e=>e.preventDefault());
     /* the leaderboard script loads after the game, so register the boards once it is there */
-    let tries=0; const reg=()=>{ if(window.RRL&&c.boards){ RRL.boards(c.id,c.boards); return; } if(++tries<40) setTimeout(reg,250); }; reg();
+    let tries=0; const reg=()=>{ if(window.RRL&&c.boards){ RRL.boards(c.id,c.daily?c.boards.concat([{id:AK.dailyId(),name:"Today's challenge",mode:'max'}]):c.boards); return; } if(++tries<40) setTimeout(reg,250); }; reg();
     AK.menu(); };
 
   /* small drawing helpers shared by the games */
