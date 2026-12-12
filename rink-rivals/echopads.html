@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Echo Pads</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Echo Pads: watch the pads light up, then play the pattern back. One more note every round. */
+(function(){
+const W=640, H=820;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const COLS=[['#ef4444','#fecaca'],['#3b82f6','#bfdbfe'],['#22c55e','#bbf7d0'],['#facc15','#fef9c3'],['#a855f7','#e9d5ff'],['#f97316','#fed7aa']];
+const NOTES=[262,330,392,523,659,784];
+let G=null;
+function pads(){ const n=G.n, L=[]; if(n===4){ for(let i=0;i<4;i++) L.push({i,x:60+(i%2)*270,y:200+Math.floor(i/2)*270,w:250,h:250}); }
+  else { for(let i=0;i<6;i++) L.push({i,x:50+(i%2)*280,y:170+Math.floor(i/2)*190,w:260,h:172}); } return L; }
+function newGame(mode){ G={mode,n:mode==='six'?6:4,seq:[],pos:0,phase:'show',showI:0,showT:-.6,lit:-1,litT:0,round:0,score:0,t:0,over:false,fx:[],wrong:-1,inputT:0}; addNote(); }
+function addNote(){ let k; do { k=Math.floor(Math.random()*G.n); } while(G.seq.length>=2&&k===G.seq[G.seq.length-1]&&k===G.seq[G.seq.length-2]); G.seq.push(k); G.round=G.seq.length; G.phase='show'; G.showI=0; G.showT=-.7; G.pos=0; }
+function speed(){ const base=G.mode==='six'?.42:.55; return Math.max(.2,base-G.round*.015); }
+function light(i,dur){ G.lit=i; G.litT=dur; AK.tone(NOTES[i],Math.min(.35,dur),'triangle',.09); }
+function press(i){ if(!G||G.over||G.phase!=='input') return; const want=G.mode==='reverse'?G.seq[G.seq.length-1-G.pos]:G.seq[G.pos];
+  if(i!==want){ G.wrong=i; G.phase='fail'; AK.sfx('lose'); light(i,.6); const sc=G.score, r=G.round-1;
+    G.over=true; setTimeout(()=>AK.over({score:sc,txt:'Remembered '+r+' notes',title:'Wrong pad!',win:false,stats:[['Longest pattern',r],['Mode',G.mode]]}),1300); return; }
+  light(i,.22); G.pos++; G.inputT=0;
+  if(G.pos>=G.seq.length){ const pts=G.round*10*(G.mode==='six'?2:G.mode==='reverse'?2:1); G.score+=pts; G.fx.push({txt:'+'+pts,t:0,x:W/2,y:120,col:'#fde047'}); G.phase='good'; G.goodT=0; if(G.round%5===0){ AK.sfx('coin'); G.fx.push({txt:G.round+' in a row!',t:0,x:W/2,y:160,col:'#86efac'}); } } }
+function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1.2); G.litT-=dt; if(G.litT<=0) G.lit=-1;
+  if(G.over) return;
+  if(G.phase==='show'){ G.showT+=dt; const sp=speed(); if(G.showT>=0){ if(G.showI<G.seq.length){ light(G.seq[G.showI],sp*.75); G.showI++; G.showT=-sp; } else { G.phase='input'; G.pos=0; G.inputT=0; } } }
+  else if(G.phase==='good'){ G.goodT+=dt; if(G.goodT>.7) addNote(); }
+  else if(G.phase==='input'){ G.inputT+=dt; if(G.inputT>6){ G.phase='fail'; G.over=true; AK.sfx('lose'); const sc=G.score, r=G.round-1; setTimeout(()=>AK.over({score:sc,txt:'Remembered '+r+' notes',title:'Too slow!',win:false,stats:[['Longest pattern',r]]}),900); } } }
+function draw(g){ const bg=g.createRadialGradient(W/2,H/2,50,W/2,H/2,600); bg.addColorStop(0,'#1e293b'); bg.addColorStop(1,'#020617'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  T('Round '+G.round,30,40,26,'#e2e8f0','left',700); T(G.score.toLocaleString()+' pts',W-30,40,26,'#fde047','right',700);
+  const msg=G.phase==='show'?'Watch…':G.phase==='input'?(G.mode==='reverse'?'Your turn: play it BACKWARDS':'Your turn!'):G.phase==='good'?'Nice!':'';
+  T(msg,W/2,90,26,G.phase==='input'?'#86efac':'#94a3b8','center',700);
+  for(const p of pads()){ const on=G.lit===p.i, [c,lc]=COLS[p.i]; const wrong=G.phase==='fail'&&G.wrong===p.i;
+    g.save(); if(on){ g.shadowColor=wrong?'#ef4444':c; g.shadowBlur=50; } rr(p.x,p.y,p.w,p.h,36); g.fillStyle=on?(wrong?'#ef4444':lc):c; g.globalAlpha=on?1:.55; g.fill(); g.restore(); g.globalAlpha=1;
+    rr(p.x+14,p.y+12,p.w-28,p.h*.25,24); g.fillStyle='rgba(255,255,255,'+(on?.4:.12)+')'; g.fill(); }
+  // progress dots
+  if(G.phase==='input'||G.phase==='good'){ const n=G.seq.length, w=Math.min(18,520/n); for(let i=0;i<n;i++){ g.fillStyle=i<G.pos?'#86efac':'#334155'; g.beginPath(); g.arc(W/2-(n-1)*w/2+i*w,H-60,Math.min(6,w/2-1),0,7); g.fill(); } }
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.2); T(f.txt,f.x,f.y-f.t*24,28,f.col,'center',700); g.globalAlpha=1; }
+}
+AK.init({ id:'echopads', goals:[[300,'Score 300',50],[1000,'Score 1,000',200],[2500,'Score 2,500',600]],
+  title:'Echo Pads', icon:'🔵', W, H, accent:'#3b82f6', sub:'Watch the lights, play them back. How long can you go?',
+  modes:[{k:'classic',n:'Classic',d:'4 pads'},{k:'six',n:'Six pads',d:'6 pads, faster, double points'},{k:'reverse',n:'Backwards',d:'Play the pattern in reverse, double points'}],
+  how:'The pads light up in a pattern. When it says <b>Your turn</b>, tap them back in the same order (or press <b>1-6</b>). Every round adds one more note and gets a little faster. One wrong pad and it\'s over!',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; const d=/^(?:Digit|Numpad)([1-6])$/.exec(c); if(d&&+d[1]<=G.n) press(+d[1]-1); },
+  onPointer:(type,pt)=>{ if(!G||type!=='down') return; for(const p of pads()) if(pt.x>=p.x&&pt.x<=p.x+p.w&&pt.y>=p.y&&pt.y<=p.y+p.h){ press(p.i); return; } } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__EP={ get G(){ return G; }, press, pads };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
