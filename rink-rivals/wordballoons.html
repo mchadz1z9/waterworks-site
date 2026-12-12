@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Word Balloons</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Word Balloons: guess the hidden word one letter at a time. Each wrong letter pops a balloon. Solve it before the last balloon pops! */
+(function(){
+const W=640, H=860, {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const CATS={
+ 'Animals 🐾':'ELEPHANT GIRAFFE PENGUIN DOLPHIN KANGAROO OCTOPUS CHEETAH TORTOISE HAMSTER PARROT RABBIT SQUIRREL ZEBRA MONKEY LOBSTER BUTTERFLY FLAMINGO HEDGEHOG GORILLA PANTHER RACCOON BEAVER CAMEL CROCODILE JELLYFISH WALRUS OSTRICH PEACOCK KOALA MEERKAT',
+ 'Sports ⚽':'BASKETBALL HOCKEY SOCCER BASEBALL TENNIS VOLLEYBALL BADMINTON SWIMMING GYMNASTICS ARCHERY BOWLING CURLING FENCING SKATEBOARD SNOWBOARD SURFING CYCLING ROWING KARATE WRESTLING LACROSSE CRICKET MARATHON PICKLEBALL GOLF RUGBY DIVING SAILING SKIING JUDO',
+ 'Food 🍕':'PIZZA SPAGHETTI PANCAKE BURRITO SANDWICH PRETZEL POPCORN CUPCAKE BROCCOLI PINEAPPLE STRAWBERRY BLUEBERRY AVOCADO WATERMELON NOODLES MUFFIN WAFFLE TACO PUMPKIN CARROT BANANA CHEESE COOKIE OATMEAL DUMPLING LASAGNA BAGEL CEREAL YOGURT SMOOTHIE',
+ 'Space 🚀':'PLANET ROCKET GALAXY ASTRONAUT COMET METEOR SATELLITE TELESCOPE JUPITER SATURN NEPTUNE MERCURY ORBIT ECLIPSE NEBULA ASTEROID GRAVITY MOON SUNLIGHT CONSTELLATION LAUNCHPAD SPACESHIP URANUS MARS VENUS SUPERNOVA',
+ 'Nature 🌳':'MOUNTAIN VOLCANO RAINBOW WATERFALL FOREST DESERT ISLAND GLACIER THUNDER LIGHTNING TORNADO MEADOW CANYON RIVER OCEAN SUNFLOWER CACTUS BLOSSOM PEBBLE SNOWFLAKE HURRICANE LAGOON JUNGLE PRAIRIE VALLEY SEASHELL',
+ 'School 📚':'PENCIL NOTEBOOK BACKPACK TEACHER LIBRARY SCISSORS ERASER CALCULATOR SCIENCE HISTORY ALPHABET CRAYON RECESS HOMEWORK CLASSROOM DICTIONARY GEOGRAPHY MARKER RULER LUNCHBOX PLAYGROUND SPELLING READING',
+ 'Things 🎒':'UMBRELLA BICYCLE TRAMPOLINE GUITAR KEYBOARD HEADPHONES CAMERA LANTERN TELEPHONE BLANKET PILLOW SKATEBOARD SUITCASE TOOTHBRUSH FLASHLIGHT MAGNET PUZZLE BALLOON CANDLE WINDMILL TREASURE KITE ROBOT'};
+const CK=Object.keys(CATS);
+let G=null;
+function newGame(mode){ G={mode,round:0,score:0,over:false,t:0,streak:0,maxR:mode==='quick'?5:10,used:new Set(),fx:[]}; nextWord(); }
+function nextWord(){ G.round++; let cat, word, tries=0; do { cat=CK[Math.floor(Math.random()*CK.length)]; const L=CATS[cat].split(' ').filter(w=>G.mode==='hard'?w.length>=8:w.length<=9); word=L[Math.floor(Math.random()*L.length)]; tries++; } while(G.used.has(word)&&tries<50);
+  G.used.add(word); G.cat=cat; G.word=word; G.guessed=new Set(); G.wrong=0; G.lives=G.mode==='hard'?5:7; G.balloons=Array.from({length:G.lives},(_,i)=>({x:W/2+(i-(G.lives-1)/2)*70,y:250+Math.sin(i*1.7)*18,hue:(i*53)%360,pop:0,popped:false})); G.state='play'; G.endT=0; G.hintUsed=false; }
+function guess(ch){ if(!G||G.state!=='play'||G.guessed.has(ch)) return; G.guessed.add(ch);
+  if(G.word.includes(ch)){ const n=[...G.word].filter(c=>c===ch).length; G.score+=10*n; AK.sfx(n>1?'combo':'coin');
+    if([...G.word].every(c=>G.guessed.has(c))){ G.state='won'; G.endT=0; G.streak++; const left=G.lives-G.wrong; const pts=100+left*40+G.streak*20-(G.hintUsed?60:0); G.lastPts=pts; G.score+=pts; AK.sfx('win'); } }
+  else { const b=G.balloons.filter(b=>!b.popped); const v=b[b.length-1]; if(v){ v.popped=true; } G.wrong++; AK.sfx('pop'); AK.tone(200,.12,'sawtooth',.04,-100);
+    if(G.wrong>=G.lives){ G.state='lost'; G.endT=0; G.streak=0; AK.sfx('lose'); } } }
+function hint(){ if(G.state!=='play'||G.hintUsed) return; const miss=[...new Set(G.word)].filter(c=>!G.guessed.has(c)); if(!miss.length) return; G.hintUsed=true; guess(miss[Math.floor(Math.random()*miss.length)]); }
+function next(){ if(G.round>=G.maxR){ G.over=true; const sc=G.score; AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Word wizard!',win:true,stats:[['Words',G.maxR],['Best streak',G.best||G.streak]]}); return; } G.best=Math.max(G.best||0,G.streak); nextWord(); }
+function keyRects(){ const rows=['QWERTYUIOP','ASDFGHJKL','ZXCVBNM']; const out=[]; const kw=56, kh=64, gap=6; rows.forEach((r,ri)=>{ const tot=r.length*kw+(r.length-1)*gap, x0=(W-tot)/2; [...r].forEach((ch,i)=>out.push({ch,x:x0+i*(kw+gap),y:H-250+ri*(kh+gap),w:kw,h:kh})); }); return out; }
+function update(dt){ if(!G) return; G.t+=dt; G.endT+=dt; for(const b of G.balloons) if(b.popped) b.pop=Math.min(1,b.pop+dt*4); }
+function draw(g){ const sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#bae6fd'); sky.addColorStop(1,'#f0f9ff'); g.fillStyle=sky; g.fillRect(0,0,W,H); if(!G) return;
+  T('Word '+G.round+' / '+G.maxR,24,36,24,'#0c4a6e','left',700); T(G.score.toLocaleString()+' pts',W-24,36,24,'#b45309','right',700); if(G.streak>1) T('🔥 '+G.streak+' in a row',W/2,36,20,'#ea580c','center',700);
+  rr(W/2-150,64,300,46,23); g.fillStyle='#0369a1'; g.fill(); T(G.cat,W/2,88,22,'#fff','center',700);
+  // balloons
+  const by=G.state==='won'?-G.endT*200:0;
+  for(const b of G.balloons){ const x=b.x, y=b.y+Math.sin(G.t*2+b.x)*6+by; if(b.popped){ if(b.pop<1){ g.strokeStyle=`hsla(${b.hue},80%,55%,${1-b.pop})`; g.lineWidth=4; for(let k=0;k<8;k++){ const a=k*Math.PI/4, r=20+b.pop*40; g.beginPath(); g.moveTo(x+Math.cos(a)*r*.6,y+Math.sin(a)*r*.6); g.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r); g.stroke(); } } continue; }
+    g.strokeStyle='#64748b'; g.lineWidth=1.5; g.beginPath(); g.moveTo(x,y+34); g.quadraticCurveTo(x+8,y+80,W/2,380+by); g.stroke();
+    g.fillStyle=`hsl(${b.hue},80%,58%)`; g.beginPath(); g.ellipse(x,y,26,32,0,0,7); g.fill(); g.beginPath(); g.moveTo(x-5,y+33); g.lineTo(x+5,y+33); g.lineTo(x,y+40); g.fill(); g.fillStyle='rgba(255,255,255,.45)'; g.beginPath(); g.ellipse(x-9,y-12,6,10,-.4,0,7); g.fill(); }
+  T(G.state==='won'?'🧺':'🧺',W/2,400+by,50,'#fff','center',700); T('🐻',W/2,384+by,34,'#fff','center',700);
+  // word
+  const n=G.word.length, bw=Math.min(52,(W-40)/n-6), tot=n*(bw+6)-6, x0=(W-tot)/2;
+  [...G.word].forEach((ch,i)=>{ const x=x0+i*(bw+6), y=470; const show=G.guessed.has(ch)||G.state==='lost'; rr(x,y,bw,62,10); g.fillStyle=show?(G.guessed.has(ch)?'#fff':'#fecaca'):'rgba(255,255,255,.5)'; g.fill(); g.fillStyle='#0c4a6e'; g.fillRect(x+6,y+56,bw-12,4); if(show) T(ch,x+bw/2,y+30,Math.min(36,bw*.8),G.guessed.has(ch)?'#0c4a6e':'#b91c1c','center',700); });
+  for(const k of keyRects()){ const used=G.guessed.has(k.ch), good=used&&G.word.includes(k.ch); rr(k.x,k.y,k.w,k.h,10); g.fillStyle=!used?'#0284c7':good?'#16a34a':'#94a3b8'; g.fill(); T(k.ch,k.x+k.w/2,k.y+k.h/2,26,'#fff','center',700); }
+  if(G.state==='play'){ rr(W/2-90,H-40,180,34,17); g.fillStyle=G.hintUsed?'#cbd5e1':'#f59e0b'; g.fill(); T(G.hintUsed?'Hint used':'💡 Hint (-60)',W/2,H-23,16,'#fff','center',700); }
+  if(G.state!=='play'){ rr(W/2-200,150,400,80,18); g.fillStyle=G.state==='won'?'rgba(22,163,74,.95)':'rgba(220,38,38,.92)'; g.fill(); T(G.state==='won'?'Got it! +'+G.lastPts:'The word was '+G.word,W/2,178,G.state==='won'?28:22,'#fff','center',700); T('Tap to continue',W/2,212,16,'#fef9c3','center',600); } }
+AK.init({ id:'wordballoons', title:'Word Balloons', icon:'🎈', W, H, accent:'#0284c7', sub:'Guess the word before the balloons pop',
+  modes:[{k:'classic',n:'Classic',d:'10 words, 7 balloons'},{k:'quick',n:'Quick',d:'5 words'},{k:'hard',n:'Hard',d:'Long words, 5 balloons'}],
+  goals:[[1500,'Score 1,500',50],[2600,'Score 2,600',200],[3000,'Score 3,000 on Hard',600]],
+  how:'Guess the hidden word by tapping letters (or typing). The <b>category</b> is your clue. Right letters fill in the word. Each wrong letter <b>pops a balloon</b>. Solve the word before the bear runs out of balloons! Fewer misses and a streak of solved words score more.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; if(G.state!=='play'){ if((c==='Enter'||c==='Space')&&G.endT>.5) next(); return; } const m=/^Key([A-Z])$/.exec(c); if(m) guess(m[1]); },
+  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return; if(G.state!=='play'){ if(G.endT>.5) next(); return; }
+    if(pt.y>H-42&&Math.abs(pt.x-W/2)<90){ hint(); return; } for(const k of keyRects()) if(pt.x>=k.x&&pt.x<=k.x+k.w&&pt.y>=k.y&&pt.y<=k.y+k.h){ guess(k.ch); return; } } });
+AK.loop(update,draw);
+if(/[?&]test\b/.test(location.search)) window.__WB={ get G(){ return G; }, guess, next, keyRects };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
