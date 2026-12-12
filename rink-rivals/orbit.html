@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Orbit Hopper</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Orbit Hopper: an original one-button space game. Your little ship circles a planet on its own.
+   Tap (or Space) to fling off in a straight line; fly close enough to the next planet's ring and you get caught in its orbit.
+   Grab stars on the rings, dodge drifting asteroids, and see how far across the galaxy you can hop. */
+(function(){
+const W=960, H=540;
+const {rr,text,rand,clamp,lerp}=AK;
+const COLS=[['#60a5fa','#1e3a8a'],['#f472b6','#831843'],['#4ade80','#14532d'],['#facc15','#854d0e'],['#c084fc','#4c1d95'],['#fb923c','#7c2d12'],['#22d3ee','#164e63']];
+const SHIPS=[{n:'Scout',c:'#e2e8f0',need:0},{n:'Comet',c:'#38bdf8',need:300},{n:'Nova',c:'#f472b6',need:800},{n:'Solar',c:'#facc15',need:1500},{n:'Void',c:'#a78bfa',need:3000}];
+const BG=Array.from({length:140},()=>({x:Math.random()*W*3,y:Math.random()*H,s:Math.random()*1.6+.3,d:Math.random()*.6+.1}));
+let G=null;
+function diff(){ return clamp(G.hops/60,0,1); }
+function addPlanet(){ const last=G.pl[G.pl.length-1], d=diff(); const x=last.x+rand(lerp(210,290,d),lerp(270,360,d)), y=clamp(last.y+rand(-170,170),95,H-95);
+  const body=rand(16,28), ring=body+rand(lerp(44,30,d),lerp(60,42,d)), col=COLS[Math.floor(Math.random()*COLS.length)];
+  const P={x,y,body,ring,col,spin:(Math.random()<.5?-1:1)*rand(1.6,2.2)*(1+d*.7)*(G.mode==='rush'?1.25:1),bob:Math.random()<d*.6?rand(30,70):0,ph:rand(0,6),y0:y,ringed:Math.random()<.3};
+  G.pl.push(P);
+  /* stars on the ring */ const n=Math.random()<.7?Math.floor(rand(1,4)):0, a0=rand(0,6.28); for(let i=0;i<n;i++) G.st.push({p:P,a:a0+i*.5,got:false,gold:Math.random()<.08});
+  /* asteroids between planets */ if(G.mode!=='zen'&&G.pl.length>3&&Math.random()<.35+d*.5){ const t=rand(.35,.65); G.as.push({x:lerp(last.x,x,t),y:lerp(last.y,y,t)+rand(-60,60),r:rand(10,17),vx:rand(-20,20),vy:rand(-40,40)*(1+d),rot:0}); }
+  if(Math.random()<.08&&G.pl.length>4) G.pu.push({x:lerp(last.x,x,.5),y:rand(80,H-80),k:Math.random()<.5?'shield':'magnet'}); }
+function newGame(mode){ const ship=SHIPS.filter(s=>AK.best()>=s.need).slice(-1)[0];
+  G={mode,t:0,score:0,hops:0,stars:0,combo:0,cam:0,pl:[],st:[],as:[],pu:[],fx:[],tr:[],ship,shield:0,magnet:0,time:mode==='rush'?60:0,over:false};
+  G.pl.push({x:200,y:H/2,body:24,ring:70,col:COLS[0],spin:1.8,bob:0,ph:0,y0:H/2});
+  for(let i=0;i<8;i++) addPlanet();
+  G.s={on:G.pl[0],a:-Math.PI/2,x:0,y:0,vx:0,vy:0,fly:0,left:null};
+  AK.toast(mode==='rush'?'60 seconds! Hop as far as you can':'Tap or press Space to launch',2000); }
+function launch(){ const s=G.s; if(!s.on) return; const P=s.on, w=P.spin, r=P.ring; s.vx=-Math.sin(s.a)*Math.sign(w); s.vy=Math.cos(s.a)*Math.sign(w); const sp=lerp(430,520,diff()); s.vx*=sp; s.vy*=sp; s.left=P; s.on=null; s.fly=0; AK.sfx('swish'); }
+function burst(x,y,c,n){ for(let i=0;i<n;i++){ const a=rand(0,6.28), v=rand(40,220); G.fx.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:rand(.3,.8),c}); } }
+function end(why){ if(G.over) return; if(G.shield>0&&why!=='lost'&&why!=='time'){ G.shield=0; burst(G.s.x,G.s.y,'#38bdf8',24); AK.toast('🛡️ Shield saved you!'); AK.sfx('zap'); return 'saved'; }
+  G.over=true; burst(G.s.x,G.s.y,'#f87171',40); AK.sfx('boom'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:why==='time'?'Time!':why==='rock'?'Asteroid hit!':'Lost in space!',stats:[['Planets',G.hops],['Stars',G.stars],['Best combo',G.best||0]]}),700); }
+function update(dt){ if(G.over){ stepFx(dt); return; } G.t+=dt; const s=G.s, d=diff();
+  if(G.mode==='rush'){ G.time-=dt; if(G.time<=0){ G.time=0; end('time'); } }
+  for(const P of G.pl) if(P.bob) P.y=P.y0+Math.sin(G.t*1.4+P.ph)*P.bob;
+  G.shield=Math.max(0,G.shield-dt*0); G.magnet=Math.max(0,G.magnet-dt);
+  if(s.on){ const P=s.on; s.a+=P.spin*dt; s.x=P.x+Math.cos(s.a)*P.ring; s.y=P.y+Math.sin(s.a)*P.ring; }
+  else { s.fly+=dt; s.x+=s.vx*dt; s.y+=s.vy*dt;
+    for(const P of G.pl){ if(P===s.left&&s.fly<.35) continue; const dx=s.x-P.x, dy=s.y-P.y, dd=Math.hypot(dx,dy); if(dd<P.body+6){ if(end('rock')==='saved'){ s.vx*=-1; s.vy*=-1; } break; }
+      if(dd<P.ring+4&&P!==s.left){ const cr=dx*s.vy-dy*s.vx; P.spin=Math.abs(P.spin)*(cr>0?1:-1); s.on=P; s.a=Math.atan2(dy,dx); const idx=G.pl.indexOf(P), li=G.pl.indexOf(s.left); const jump=Math.max(1,idx-li);
+        G.hops+=jump; G.combo=s.fly<.55?G.combo+1:0; G.best=Math.max(G.best||0,G.combo); const pts=10*jump*(1+Math.min(G.combo,9)*.2); G.score+=Math.round(pts); text; AK.sfx('coin');
+        G.fx.push({x:P.x,y:P.y-P.ring-14,vx:0,vy:-40,l:.9,txt:'+'+Math.round(pts)+(G.combo>1?' ×'+G.combo:''),c:'#fde047'}); burst(s.x,s.y,P.col[0],14);
+        while(G.pl.length<idx+9) addPlanet(); if(G.mode==='rush') G.time+=0; break; }
+      if(P===s.left&&dd<P.ring+4) continue; }
+    if(s.on===null&&(s.y<-40||s.y>H+40||s.fly>3)) end('lost'); }
+  /* stars */ for(const S of G.st){ if(S.got) continue; S.a+=S.p.spin*dt*.25; const sx=S.p.x+Math.cos(S.a)*S.p.ring, sy=S.p.y+Math.sin(S.a)*S.p.ring; S.x=sx; S.y=sy; let dd=Math.hypot(sx-s.x,sy-s.y);
+    if(G.magnet>0&&dd<170){ S.a+=Math.sign(Math.atan2(s.y-S.p.y,s.x-S.p.x)-S.a)*dt*2; } if(dd<20+(G.magnet>0?14:0)){ S.got=true; G.stars++; G.score+=S.gold?50:5; AK.sfx('pop'); burst(sx,sy,S.gold?'#facc15':'#fde68a',8); if(S.gold) AK.toast('⭐ Golden star +50'); } }
+  /* asteroids */ for(const A of G.as){ A.x+=A.vx*dt; A.y+=A.vy*dt; A.rot+=dt; if(A.y<30||A.y>H-30) A.vy*=-1; if(!A.dead&&Math.hypot(A.x-s.x,A.y-s.y)<A.r+7){ const r=end('rock'); if(r==='saved'){ A.dead=true; } } }
+  for(const U of G.pu){ if(!U.got&&Math.hypot(U.x-s.x,U.y-s.y)<24){ U.got=true; AK.sfx('power'); if(U.k==='shield'){ G.shield=1; AK.toast('🛡️ Shield! One free hit'); } else { G.magnet=12; AK.toast('🧲 Star magnet for 12 s'); } } }
+  G.tr.push({x:s.x,y:s.y,l:.5}); for(const T of G.tr) T.l-=dt; G.tr=G.tr.filter(T=>T.l>0);
+  G.cam=lerp(G.cam,s.x-W*.32,Math.min(1,dt*3)); const cut=G.cam-200; G.pl=G.pl.filter(P=>P.x>cut-400||P===s.on||P===s.left); G.st=G.st.filter(S=>S.p.x>cut); G.as=G.as.filter(A=>A.x>cut); G.pu=G.pu.filter(U=>U.x>cut);
+  stepFx(dt); }
+function stepFx(dt){ for(const F of G.fx){ F.x+=F.vx*dt; F.y+=F.vy*dt; F.l-=dt; } G.fx=G.fx.filter(F=>F.l>0); }
+function draw(g){ const grd=g.createLinearGradient(0,0,0,H); grd.addColorStop(0,'#020617'); grd.addColorStop(1,'#1e1b4b'); g.fillStyle=grd; g.fillRect(0,0,W,H);
+  const cam=G?G.cam:AK.t*40; for(const b of BG){ const x=((b.x-cam*b.d)%(W*3)+W*3)%(W*3); if(x>W) continue; g.fillStyle=`rgba(255,255,255,${.3+b.d})`; g.fillRect(x,b.y,b.s,b.s); }
+  if(!G){ text('🪐',W/2,H/2-20,90,'#fff','center'); return; }
+  g.save(); g.translate(-G.cam,0);
+  for(const P of G.pl){ g.setLineDash([6,8]); g.strokeStyle=P===G.s.on?'rgba(253,224,71,.8)':'rgba(148,163,184,.45)'; g.lineWidth=2; g.beginPath(); g.arc(P.x,P.y,P.ring,0,7); g.stroke(); g.setLineDash([]);
+    const pg=g.createRadialGradient(P.x-P.body*.4,P.y-P.body*.4,2,P.x,P.y,P.body); pg.addColorStop(0,P.col[0]); pg.addColorStop(1,P.col[1]); g.fillStyle=pg; g.beginPath(); g.arc(P.x,P.y,P.body,0,7); g.fill();
+    if(P.ringed){ g.strokeStyle='rgba(255,255,255,.5)'; g.lineWidth=3; g.beginPath(); g.ellipse(P.x,P.y,P.body*1.7,P.body*.45,-.3,0,7); g.stroke(); } }
+  for(const S of G.st){ if(S.got||S.x==null) continue; text(S.gold?'🌟':'⭐',S.x,S.y,S.gold?24:18,'#fff','center',700,false); }
+  for(const U of G.pu){ if(U.got) continue; g.fillStyle='rgba(56,189,248,.25)'; g.beginPath(); g.arc(U.x,U.y,18+Math.sin(G.t*5)*3,0,7); g.fill(); text(U.k==='shield'?'🛡️':'🧲',U.x,U.y,22,'#fff','center',700,false); }
+  for(const A of G.as){ if(A.dead) continue; g.save(); g.translate(A.x,A.y); g.rotate(A.rot); g.fillStyle='#78716c'; g.beginPath(); for(let i=0;i<8;i++){ const a=i/8*6.28, r=A.r*(i%2?.8:1.05); g.lineTo(Math.cos(a)*r,Math.sin(a)*r); } g.fill(); g.fillStyle='#57534e'; g.beginPath(); g.arc(-A.r*.3,-A.r*.2,A.r*.25,0,7); g.fill(); g.restore(); }
+  for(const T of G.tr){ g.fillStyle=`rgba(253,224,71,${T.l*1.2})`; g.beginPath(); g.arc(T.x,T.y,4*T.l+1,0,7); g.fill(); }
+  if(!G.over){ const s=G.s, ang=s.on?s.a+Math.sign(s.on.spin)*Math.PI/2:Math.atan2(s.vy,s.vx); g.save(); g.translate(s.x,s.y); g.rotate(ang); g.fillStyle=G.ship.c; g.beginPath(); g.moveTo(12,0); g.lineTo(-8,-7); g.lineTo(-4,0); g.lineTo(-8,7); g.closePath(); g.fill();
+    g.fillStyle='#f97316'; g.beginPath(); g.moveTo(-5,-3); g.lineTo(-12-Math.random()*5,0); g.lineTo(-5,3); g.fill(); g.restore(); if(G.shield){ g.strokeStyle='#38bdf8'; g.lineWidth=2; g.beginPath(); g.arc(s.x,s.y,15,0,7); g.stroke(); } }
+  for(const F of G.fx){ if(F.txt) text(F.txt,F.x,F.y,20,F.c,'center'); else { g.fillStyle=F.c; g.globalAlpha=Math.min(1,F.l*2); g.fillRect(F.x-2,F.y-2,4,4); g.globalAlpha=1; } }
+  g.restore();
+  rr(12,10,250,40,12); g.fillStyle='rgba(2,6,23,.6)'; g.fill(); text(`⭐ ${G.score.toLocaleString()}   🪐 ${G.hops}`,26,30,22,'#fff');
+  if(G.combo>1) text(`Combo ×${G.combo}`,W/2,30,22,'#fde047','center');
+  if(G.mode==='rush') text(`⏱ ${Math.ceil(G.time)}`,W-20,30,26,G.time<10?'#f87171':'#fff','right');
+  if(G.magnet>0) text(`🧲 ${Math.ceil(G.magnet)}`,W-20,64,18,'#7dd3fc','right'); if(G.shield) text('🛡️',W-20,G.magnet>0?94:64,20,'#fff','right',700,false);
+  if(G.hops===0&&G.s.on) text('Tap / Space to launch!',W/2,H-40,24,'#e2e8f0','center'); }
+AK.init({ id:'orbit', title:'Orbit Hopper', icon:'🪐', W, H, accent:'#a78bfa', sub:'Fling from planet to planet across the galaxy!',
+  modes:[{k:'classic',n:'Classic',d:'Hop as far as you can'},{k:'rush',n:'Rush',d:'60 seconds, faster planets'},{k:'zen',n:'Zen',d:'No asteroids, just chill'}],
+  how:'Your ship circles each planet on its own. <b>Tap, click or press Space</b> to fling off in a straight line. Fly through the next planet\'s dotted ring to get caught. Quick hops build a <b>combo</b>. Skip a planet for double points! Grab ⭐ stars, 🛡️ shields and 🧲 magnets. Don\'t hit asteroids or planets, and don\'t drift off into space. Better scores unlock new ships.',
+  boards:[{id:'best',name:'Highest score',mode:'max'}], fmt:v=>Number(v).toLocaleString(), noRepeat:true,
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(k,down)=>{ if(down&&(k==='Space'||k==='ArrowUp'||k==='KeyW')&&G&&!G.over) launch(); },
+  onPointer:(type)=>{ if(type==='down'&&G&&!G.over) launch(); } });
+AK.loop(dt=>{ if(G) update(dt); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__ORB={ get G(){ return G; }, launch };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
