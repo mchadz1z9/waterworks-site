@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Island Bridges</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Island Bridges: link the islands with bridges. Each island's number says how many bridges touch it.
+   Bridges run straight, never cross, and at most two join the same pair. Every island must end up connected.
+   Puzzles are built from a real solution, so every board can be solved. */
+(function(){
+const W=640, H=820;
+const {rr,text,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const MODES={classic:{n:8,isl:[12,18],lv:8},easy:{n:6,isl:[7,10],lv:8},big:{n:10,isl:[20,28],lv:6}};
+let G=null, press=null;
+const ri=(a,b)=>Math.floor(rand(a,b+1));
+const key=(a,b)=>a<b?a+','+b:b+','+a;
+function between(isl,a,b){ const A=isl[a], B=isl[b]; const out=[]; if(A.r===B.r){ for(let c=Math.min(A.c,B.c)+1;c<Math.max(A.c,B.c);c++) out.push([A.r,c]); } else { for(let r=Math.min(A.r,B.r)+1;r<Math.max(A.r,B.r);r++) out.push([r,A.c]); } return out; }
+function crosses(isl,br,a,b){ const A=isl[a], B=isl[b]; const hz=A.r===B.r;
+  for(const k in br){ if(!br[k]) continue; const [p,q]=k.split(',').map(Number); if(p===a||p===b||q===a||q===b) continue; const P=isl[p], Q=isl[q]; const hz2=P.r===Q.r; if(hz===hz2) continue;
+    const [h1,h2,v1,v2]=hz?[A,B,P,Q]:[P,Q,A,B]; const r=h1.r, c=v1.c; if(c>Math.min(h1.c,h2.c)&&c<Math.max(h1.c,h2.c)&&r>Math.min(v1.r,v2.r)&&r<Math.max(v1.r,v2.r)) return true; }
+  return false; }
+function neighbor(isl,grid,i,dr,dc,n){ let r=isl[i].r+dr, c=isl[i].c+dc; while(r>=0&&c>=0&&r<n&&c<n){ if(grid[r*n+c]>=0) return grid[r*n+c]; r+=dr; c+=dc; } return -1; }
+function gen(M){ const n=M.n; for(let tries=0;tries<200;tries++){ const want=ri(M.isl[0],M.isl[1]); const grid=new Array(n*n).fill(-1); const isl=[]; const br={}; const used=new Set();
+    const add=(r,c)=>{ grid[r*n+c]=isl.length; isl.push({r,c}); return isl.length-1; };
+    const occupiedPath=(cells)=>cells.some(([r,c])=>used.has(r*n+c)||grid[r*n+c]>=0);
+    add(ri(0,n-1),ri(0,n-1)); let guard=0;
+    while(isl.length<want&&guard++<3000){ const a=ri(0,isl.length-1); const [dr,dc]=[[0,1],[1,0],[0,-1],[-1,0]][ri(0,3)]; const len=ri(2,Math.max(2,Math.floor(n/2)+1));
+      const r=isl[a].r+dr*len, c=isl[a].c+dc*len; if(r<0||c<0||r>=n||c>=n||grid[r*n+c]>=0) continue;
+      // no islands directly touching
+      if([[0,1],[1,0],[0,-1],[-1,0]].some(([x,y])=>{ const rr_=r+x, cc=c+y; return rr_>=0&&cc>=0&&rr_<n&&cc<n&&grid[rr_*n+cc]>=0; })) continue;
+      const cells=[]; for(let k=1;k<len;k++) cells.push([isl[a].r+dr*k,isl[a].c+dc*k]); if(occupiedPath(cells)||used.has(r*n+c)) continue;
+      const b=add(r,c); br[key(a,b)]=Math.random()<.35?2:1; cells.forEach(([x,y])=>used.add(x*n+y)); }
+    if(isl.length<M.isl[0]) continue;
+    // extra links between existing neighbours
+    for(let i=0;i<isl.length;i++) for(const [dr,dc] of [[0,1],[1,0]]){ const j=neighbor(isl,grid,i,dr,dc,n); if(j<0||br[key(i,j)]) continue; if(Math.abs(isl[i].r-isl[j].r)+Math.abs(isl[i].c-isl[j].c)<2) continue;
+      const cells=between(isl,i,j); if(occupiedPath(cells)||crosses(isl,br,i,j)||Math.random()<.5) continue; br[key(i,j)]=ri(1,2); cells.forEach(([x,y])=>used.add(x*n+y)); }
+    isl.forEach((s,i)=>{ s.need=0; }); for(const k in br){ const [a,b]=k.split(',').map(Number); isl[a].need+=br[k]; isl[b].need+=br[k]; }
+    if(isl.some(s=>s.need>8||s.need<1)) continue;
+    return {n,isl,grid,sol:br}; }
+  return null; }
+function makeLevel(){ const M=MODES[G.mode]; let p=null; while(!p) p=gen(M); G.p=p; G.br={}; G.won=false; G.wonT=0; G.lt=0; G.moves=0; G.undo=[]; }
+function newGame(mode){ const M=MODES[mode]||MODES.classic; G={mode,lv:M.lv,level:1,score:0,t:0,over:false,fx:[],totalT:0}; makeLevel(); }
+function geo(){ const n=G.p.n; const cs=Math.floor(Math.min(580/n,600/n)); const S=cs*n; return {x:(W-S)/2,y:130+(600-S)/2,cs,S}; }
+function deg(i){ let d=0; for(const k in G.br){ const [a,b]=k.split(',').map(Number); if(a===i||b===i) d+=G.br[k]; } return d; }
+function connected(){ const isl=G.p.isl, adj=isl.map(()=>[]); for(const k in G.br){ if(!G.br[k]) continue; const [a,b]=k.split(',').map(Number); adj[a].push(b); adj[b].push(a); }
+  const seen=new Set([0]), st=[0]; while(st.length){ const v=st.pop(); for(const w of adj[v]) if(!seen.has(w)){ seen.add(w); st.push(w); } } return seen.size===isl.length; }
+function toggle(a,b){ if(!G||G.won||a===b) return; const isl=G.p.isl, A=isl[a], B=isl[b]; if(A.r!==B.r&&A.c!==B.c) return;
+  const dr=Math.sign(B.r-A.r), dc=Math.sign(B.c-A.c); if(neighbor(isl,G.p.grid,a,dr,dc,G.p.n)!==b) return;
+  const k=key(a,b); const cur=G.br[k]||0; if(!cur&&crosses(isl,G.br,a,b)){ AK.tone(150,.08,'square',.04); G.fx.push({txt:'Bridges can\'t cross!',t:0,x:W/2,y:110,col:'#fca5a5'}); return; }
+  G.undo.push([k,cur]); G.br[k]=(cur+1)%3; if(!G.br[k]) delete G.br[k]; G.moves++; AK.tone(cur===2?330:440+cur*110,.06,'triangle',.05);
+  if(G.p.isl.every((s,i)=>deg(i)===s.need)&&connected()) win(); }
+function win(){ G.won=true; G.wonT=0; const par=Object.keys(G.p.sol).length; const tb=Math.max(0,Math.round(180-G.lt))*3; const pts=200+G.level*50+tb; G.score+=pts; G.lastPts=pts; AK.sfx('win'); }
+function next(){ G.totalT+=G.lt; if(G.level>=G.lv){ G.over=true; const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'All islands linked!',win:true,stats:[['Puzzles',G.lv],['Total time',Math.round(G.totalT)+' s']]}),300); return; } G.level++; makeLevel(); }
+function undo(){ if(!G||G.won||!G.undo.length) return; const [k,v]=G.undo.pop(); if(v) G.br[k]=v; else delete G.br[k]; AK.sfx('click'); }
+function clear(){ if(!G||G.won) return; G.br={}; G.undo=[]; AK.sfx('click'); }
+function btns(){ return G.won?[{k:'next',x:W/2-130,y:742,w:260,h:60,l:G.level>=G.lv?'Finish':'Next puzzle →'}]:[{k:'undo',x:70,y:742,w:230,h:60,l:'↶ Undo'},{k:'clear',x:340,y:742,w:230,h:60,l:'✖ Clear'}]; }
+function islandAt(pt){ const {x,y,cs}=geo(); const isl=G.p.isl; let best=-1, bd=cs*.55; isl.forEach((s,i)=>{ const d=Math.hypot(x+(s.c+.5)*cs-pt.x,y+(s.r+.5)*cs-pt.y); if(d<bd){ bd=d; best=i; } }); return best; }
+function bridgeAt(pt){ const {x,y,cs}=geo(); const isl=G.p.isl, n=G.p.n; const c=Math.floor((pt.x-x)/cs), r=Math.floor((pt.y-y)/cs); if(r<0||c<0||r>=n||c>=n||G.p.grid[r*n+c]>=0) return null;
+  const fx=(pt.x-x)/cs-c-.5, fy=(pt.y-y)/cs-r-.5; const lineH=()=>{ let a=-1,b=-1; for(let cc=c;cc>=0;cc--) if(G.p.grid[r*n+cc]>=0){ a=G.p.grid[r*n+cc]; break; } for(let cc=c;cc<n;cc++) if(G.p.grid[r*n+cc]>=0){ b=G.p.grid[r*n+cc]; break; } return a>=0&&b>=0?[a,b]:null; };
+  const lineV=()=>{ let a=-1,b=-1; for(let rr_=r;rr_>=0;rr_--) if(G.p.grid[rr_*n+c]>=0){ a=G.p.grid[rr_*n+c]; break; } for(let rr_=r;rr_<n;rr_++) if(G.p.grid[rr_*n+c]>=0){ b=G.p.grid[rr_*n+c]; break; } return a>=0&&b>=0?[a,b]:null; };
+  const h=lineH(), v=lineV(); const hb=h&&G.br[key(h[0],h[1])], vb=v&&G.br[key(v[0],v[1])];
+  if(hb&&!vb) return h; if(vb&&!hb) return v; if(h&&v) return Math.abs(fy)<Math.abs(fx)?v:h; return h||v; }
+function update(dt){ if(!G) return; G.t+=dt; if(!G.won) G.lt+=dt; G.wonT+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1.4); }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0e7490'); bg.addColorStop(1,'#164e63'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  T('Puzzle '+G.level+' / '+G.lv,30,36,24,'#ecfeff','left',700); T(G.score.toLocaleString()+' pts',W-30,36,24,'#fde047','right',700);
+  T('⏱ '+Math.floor(G.lt)+' s',30,78,20,'#a5f3fc','left',600);
+  const sat=G.p.isl.filter((s,i)=>deg(i)===s.need).length; T(G.won?'Linked! +'+G.lastPts:sat+' / '+G.p.isl.length+' islands done',W-30,78,20,G.won?'#fde047':'#a5f3fc','right',700);
+  const {x,y,cs,S}=geo(); const isl=G.p.isl;
+  g.strokeStyle='rgba(255,255,255,.06)'; g.lineWidth=1; for(let i=0;i<G.p.n;i++){ g.beginPath(); g.moveTo(x+(i+.5)*cs,y); g.lineTo(x+(i+.5)*cs,y+S); g.stroke(); g.beginPath(); g.moveTo(x,y+(i+.5)*cs); g.lineTo(x+S,y+(i+.5)*cs); g.stroke(); }
+  for(const k in G.br){ const [a,b]=k.split(',').map(Number), A=isl[a], B=isl[b], v=G.br[k]; const ax=x+(A.c+.5)*cs, ay=y+(A.r+.5)*cs, bx=x+(B.c+.5)*cs, by=y+(B.r+.5)*cs; const hz=A.r===B.r;
+    g.strokeStyle='#fef3c7'; g.lineWidth=5; const offs=v===2?[-6,6]:[0]; for(const o of offs){ g.beginPath(); g.moveTo(ax+(hz?0:o),ay+(hz?o:0)); g.lineTo(bx+(hz?0:o),by+(hz?o:0)); g.stroke(); } }
+  if(press&&press.a>=0&&press.cur){ g.strokeStyle='rgba(254,243,199,.5)'; g.lineWidth=4; g.setLineDash([8,8]); const A=isl[press.a]; g.beginPath(); g.moveTo(x+(A.c+.5)*cs,y+(A.r+.5)*cs); g.lineTo(press.cur.x,press.cur.y); g.stroke(); g.setLineDash([]); }
+  isl.forEach((s,i)=>{ const cx=x+(s.c+.5)*cs, cy=y+(s.r+.5)*cs, d=deg(i); const ok=d===s.need, over=d>s.need; const R=cs*.36;
+    g.fillStyle='rgba(0,0,0,.25)'; g.beginPath(); g.arc(cx+2,cy+4,R,0,7); g.fill();
+    g.fillStyle=G.won?'#22c55e':over?'#ef4444':ok?'#16a34a':'#fde68a'; g.beginPath(); g.arc(cx,cy,R,0,7); g.fill();
+    g.fillStyle=ok||over||G.won?'rgba(255,255,255,.25)':'#fbbf24'; g.beginPath(); g.arc(cx,cy,R*.8,Math.PI,0); g.fill();
+    if(press&&press.a===i){ g.strokeStyle='#fff'; g.lineWidth=4; g.beginPath(); g.arc(cx,cy,R+4,0,7); g.stroke(); }
+    T(String(s.need),cx,cy+1,cs*.42,ok||over||G.won?'#fff':'#78350f','center',700); });
+  for(const b of btns()){ rr(b.x,b.y,b.w,b.h,16); g.fillStyle=b.k==='next'?'#facc15':'#155e75'; g.fill(); T(b.l,b.x+b.w/2,b.y+b.h/2,24,b.k==='next'?'#164e63':'#ecfeff','center',700); }
+  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.4); T(f.txt,f.x,f.y,22,f.col,'center',700); g.globalAlpha=1; }
+  if(G.level===1&&G.lt<6&&!G.won){ g.globalAlpha=Math.min(1,(6-G.lt)); T('Drag from one island to another to add a bridge',W/2,112,17,'#cffafe','center',600); g.globalAlpha=1; }
+}
+AK.init({ id:'bridges', daily:'classic', goals:[[2000,'Score 2,000',50],[4000,'Score 4,000',200],[5500,'Score 5,500',600]],
+  title:'Island Bridges', icon:'🌉', W, H, accent:'#22d3ee', sub:'Link every island. The numbers tell you how many bridges!',
+  modes:[{k:'classic',n:'Classic',d:'8×8 sea, 8 puzzles'},{k:'easy',n:'Easy',d:'Small seas, fewer islands'},{k:'big',n:'Big',d:'10×10 sea, lots of islands'}],
+  how:'<b>Drag</b> from one island to another in the same row or column to build a bridge. Drag again for a <b>double</b> bridge, and a third time to remove it (or tap the bridge itself). Each island\'s number is how many bridges must touch it. Bridges can\'t cross each other, and all islands must link up into one group. Faster solves score more.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>{ newGame(m); press=null; }, onQuit:()=>{ G=null; press=null; },
+  onKey:(c,down)=>{ if(!down||!G) return; if(c==='KeyZ'||c==='Backspace') undo(); else if((c==='Enter'||c==='Space')&&G.won) next(); },
+  onPointer:(type,pt)=>{ if(!G||G.over) return;
+    if(type==='down'){ for(const b of btns()) if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h){ if(b.k==='next') next(); else if(b.k==='undo') undo(); else clear(); press=null; return; }
+      if(G.won) return; press={a:islandAt(pt),x:pt.x,y:pt.y,cur:null}; return; }
+    if(!press) return;
+    if(type==='move'){ press.cur={x:pt.x,y:pt.y}; return; }
+    if(type==='up'){ const p=press; press=null; if(p.a>=0){ const b=islandAt(pt); if(b>=0&&b!==p.a){ toggle(p.a,b); return; }
+        const dx=pt.x-p.x, dy=pt.y-p.y; if(Math.hypot(dx,dy)>20){ const isl=G.p.isl; const [dr,dc]=Math.abs(dx)>Math.abs(dy)?[0,Math.sign(dx)]:[Math.sign(dy),0]; const j=neighbor(isl,G.p.grid,p.a,dr,dc,G.p.n); if(j>=0) toggle(p.a,j); } return; }
+      if(Math.hypot(pt.x-p.x,pt.y-p.y)<14){ const pair=bridgeAt(pt); if(pair) toggle(pair[0],pair[1]); } } } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__IB={ get G(){ return G; }, gen, MODES, toggle, geo, deg, connected };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
