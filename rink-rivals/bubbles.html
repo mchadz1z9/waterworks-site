@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Bubble Blast</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Bubble Blast: an original bubble shooter. Aim with the mouse or your finger and let go (or click) to shoot.
+   Bubbles bounce off the walls and stick where they land. Three or more of one color pop, and anything left hanging falls for bonus points.
+   Every few shots without a pop the ceiling drops a new row. Don't let the bubbles reach the line! */
+(function(){
+const W=540, H=860, R=27, RH=R*Math.sqrt(3), TOP=62, SH={x:W/2,y:H-74}, MAXR=Math.floor((SH.y-90-TOP)/RH);
+const {rr,text,rand,clamp,lerp}=AK;
+const CO=[['#ef4444','#7f1d1d','🍓'],['#3b82f6','#1e3a8a','💧'],['#22c55e','#14532d','🍀'],['#facc15','#854d0e','⭐'],['#a855f7','#4c1d95','🔮'],['#f97316','#7c2d12','🔥']];
+let G=null, aim={x:W/2,y:H/2}, aiming=false;
+const shifted=r=>(r+G.par)%2===1, ncols=r=>shifted(r)?9:10;
+const cx=(r,c)=>R+c*2*R+(shifted(r)?R:0), cy=r=>TOP+R+r*RH;
+function nb(r,c){ const s=shifted(r), L=[[r,c-1],[r,c+1]]; if(s) L.push([r-1,c],[r-1,c+1],[r+1,c],[r+1,c+1]); else L.push([r-1,c-1],[r-1,c],[r+1,c-1],[r+1,c]); return L.filter(([a,b])=>a>=0&&b>=0&&b<ncols(a)); }
+const cell=(r,c)=>G.g[r]&&G.g[r][c];
+function colorsLeft(){ const s=new Set(); for(const row of G.g) for(const v of row) if(v!=null) s.add(v); return [...s]; }
+function pick(){ const L=colorsLeft(); return L.length?L[Math.floor(Math.random()*L.length)]:Math.floor(Math.random()*G.nc); }
+function newRow(){ G.par^=1; const row=[]; for(let c=0;c<ncols(0);c++) row.push(Math.floor(Math.random()*G.nc)); G.g.unshift(row); }
+function newGame(mode){ G={mode,g:[],par:0,nc:mode==='easy'?4:5,score:0,shots:0,miss:0,every:mode==='easy'?8:6,cur:null,next:null,fly:null,fx:[],pops:0,drops:0,over:false,t:0,level:1,drop:0};
+  for(let i=0;i<(mode==='easy'?5:6);i++) newRow(); G.cur=pick(); G.next=pick(); }
+function shoot(){ if(!G||G.over||G.fly) return; let dx=aim.x-SH.x, dy=aim.y-SH.y; if(dy>-20) dy=-20; const a=Math.atan2(dy,dx), ac=clamp(a,-Math.PI+.12,-.12); G.fly={x:SH.x,y:SH.y,vx:Math.cos(ac)*1300,vy:Math.sin(ac)*1300,c:G.cur}; G.cur=G.next; G.next=pick(); AK.sfx('swish'); }
+function snap(f){ let best=null, bd=1e9; const r0=Math.round((f.y-TOP-R)/RH); for(let r=Math.max(0,r0-1);r<=r0+1;r++){ for(let c=0;c<10;c++){ if(c>=ncols(r)||cell(r,c)!=null) continue; if(r>0&&!nb(r,c).some(([a,b])=>cell(a,b)!=null)) continue; const d=Math.hypot(cx(r,c)-f.x,cy(r)-f.y); if(d<bd){ bd=d; best=[r,c]; } } }
+  if(!best) best=[0,clamp(Math.round((f.x-R)/(2*R)),0,ncols(0)-1)]; const [r,c]=best; while(G.g.length<=r) G.g.push(Array(ncols(G.g.length)).fill(null)); G.g[r][c]=f.c; return best; }
+function settle(r,c){ const col=G.g[r][c], seen=new Set([r+','+c]), q=[[r,c]], grp=[];
+  while(q.length){ const [a,b]=q.pop(); grp.push([a,b]); for(const [x,y] of nb(a,b)) if(!seen.has(x+','+y)&&cell(x,y)===col){ seen.add(x+','+y); q.push([x,y]); } }
+  let popped=0, dropped=0;
+  if(grp.length>=3){ for(const [a,b] of grp){ burst(cx(a,b),cy(a),G.g[a][b]); G.g[a][b]=null; } popped=grp.length;
+    /* anything not connected to the ceiling falls */ const keep=new Set(), q2=[]; for(let c2=0;c2<ncols(0);c2++) if(cell(0,c2)!=null){ keep.add('0,'+c2); q2.push([0,c2]); }
+    while(q2.length){ const [a,b]=q2.pop(); for(const [x,y] of nb(a,b)) if(!keep.has(x+','+y)&&cell(x,y)!=null){ keep.add(x+','+y); q2.push([x,y]); } }
+    for(let a=0;a<G.g.length;a++) for(let b=0;b<G.g[a].length;b++) if(G.g[a][b]!=null&&!keep.has(a+','+b)){ G.fx.push({x:cx(a,b),y:cy(a),vx:rand(-80,80),vy:rand(-200,0),c:G.g[a][b],fall:1,t:2}); G.g[a][b]=null; dropped++; }
+    const pts=popped*10+dropped*dropped*10+(dropped?20:0); G.score+=pts; G.pops+=popped; G.drops+=dropped; G.fx.push({x:cx(r,c),y:cy(r),txt:'+'+pts,t:1,c:dropped?'#fde047':'#fff'}); AK.sfx(dropped?'win':'pop');
+    if(dropped>=5) AK.toast(`💥 ${dropped} bubbles dropped!`); G.miss=0; }
+  else { G.miss++; AK.sfx('hit'); }
+  while(G.g.length&&G.g[G.g.length-1].every(v=>v==null)) G.g.pop();
+  if(!G.g.length||G.g.every(row=>row.every(v=>v==null))){ G.score+=500*G.level; G.level++; AK.toast(`🎉 Board cleared! +${500*(G.level-1)} · Level ${G.level}`,2200); G.nc=Math.min(6,G.nc+(G.level%2?0:1)); for(let i=0;i<5+Math.min(3,G.level);i++) newRow(); G.cur=pick(); G.next=pick(); return; }
+  if(G.miss>=G.every){ G.miss=0; newRow(); G.drop=1; AK.sfx('boom'); }
+  if(!colorsLeft().includes(G.cur)) G.cur=pick(); if(!colorsLeft().includes(G.next)) G.next=pick();
+  if(G.g.length>MAXR){ G.over=true; const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'The bubbles reached the line!',stats:[['Popped',G.pops],['Dropped',G.drops],['Level',G.level]]}),800); } }
+function burst(x,y,c){ for(let i=0;i<7;i++){ const a=rand(0,6.28), v=rand(60,220); G.fx.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,c,dot:1,t:.5}); } }
+function update(dt){ G.t+=dt; G.drop=Math.max(0,G.drop-dt*3); const f=G.fly;
+  if(f){ const steps=4; for(let i=0;i<steps&&G.fly;i++){ f.x+=f.vx*dt/steps; f.y+=f.vy*dt/steps; if(f.x<R){ f.x=R; f.vx*=-1; AK.sfx('click'); } if(f.x>W-R){ f.x=W-R; f.vx*=-1; AK.sfx('click'); }
+      let hit=f.y<=TOP+R; if(!hit){ outer: for(let r=0;r<G.g.length;r++){ if(Math.abs(cy(r)-f.y)>2*R) continue; for(let c=0;c<G.g[r].length;c++) if(G.g[r][c]!=null&&Math.hypot(cx(r,c)-f.x,cy(r)-f.y)<2*R*.86){ hit=true; break outer; } } }
+      if(hit){ G.fly=null; G.shots++; const [r,c]=snap(f); settle(r,c); } } }
+  for(const e of G.fx){ e.t-=dt; if(e.vx!=null){ e.x+=e.vx*dt; e.y+=e.vy*dt; e.vy+=(e.fall?1200:300)*dt; } else e.y-=40*dt; } G.fx=G.fx.filter(e=>e.t>0&&e.y<H+40); }
+function ball(g,x,y,c,s){ const C=CO[c]; s=s||1; const gr=g.createRadialGradient(x-R*.35*s,y-R*.4*s,2,x,y,R*s); gr.addColorStop(0,'#fff'); gr.addColorStop(.25,C[0]); gr.addColorStop(1,C[1]); g.fillStyle=gr; g.beginPath(); g.arc(x,y,R*.94*s,0,7); g.fill();
+  g.globalAlpha=.85; text(C[2],x,y+1,R*.8*s,'#fff','center',700,false); g.globalAlpha=1; }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#312e81'); bg.addColorStop(1,'#0f172a'); g.fillStyle=bg; g.fillRect(0,0,W,H);
+  if(!G){ text('🫧',W/2,H/2,100,'#fff','center'); return; }
+  g.fillStyle='#1e1b4b'; g.fillRect(0,0,W,TOP); g.fillStyle='#6366f1'; g.fillRect(0,TOP-4,W,4);
+  text(G.score.toLocaleString(),16,TOP/2,28,'#fff'); text(`Level ${G.level}`,W/2,TOP/2,20,'#c7d2fe','center'); text(`Drop in ${G.every-G.miss}`,W-16,TOP/2,18,G.every-G.miss<=2?'#fca5a5':'#c7d2fe','right');
+  g.save(); g.translate(0,-G.drop*RH);
+  for(let r=0;r<G.g.length;r++) for(let c=0;c<G.g[r].length;c++) if(G.g[r][c]!=null) ball(g,cx(r,c),cy(r),G.g[r][c]);
+  g.restore();
+  const ly=TOP+R+MAXR*RH+R*.2; g.strokeStyle='rgba(248,113,113,.7)'; g.setLineDash([10,8]); g.lineWidth=3; g.beginPath(); g.moveTo(0,ly); g.lineTo(W,ly); g.stroke(); g.setLineDash([]);
+  /* aim guide with one bounce */ if(!G.over&&!G.fly){ let dx=aim.x-SH.x, dy=Math.min(-20,aim.y-SH.y); const a=clamp(Math.atan2(dy,dx),-Math.PI+.12,-.12); let x=SH.x, y=SH.y, vx=Math.cos(a), vy=Math.sin(a), b=0;
+    g.fillStyle='rgba(255,255,255,.55)'; for(let i=0;i<70&&y>TOP;i++){ x+=vx*14; y+=vy*14; if(x<R||x>W-R){ vx*=-1; x=clamp(x,R,W-R); if(++b>1) break; } if(i%2===0){ g.beginPath(); g.arc(x,y,3,0,7); g.fill(); } } }
+  if(G.fly) ball(g,G.fly.x,G.fly.y,G.fly.c);
+  g.fillStyle='#1e293b'; g.beginPath(); g.arc(SH.x,SH.y+30,58,Math.PI,0); g.fill(); if(!G.over) ball(g,SH.x,SH.y,G.cur);
+  text('Next',SH.x+92,SH.y-26,14,'#94a3b8','center'); ball(g,SH.x+92,SH.y+6,G.next,.7); text('tap to swap',SH.x+92,SH.y+40,11,'#64748b','center');
+  for(const e of G.fx){ if(e.txt) text(e.txt,e.x,e.y,24,e.c,'center'); else if(e.dot){ g.fillStyle=CO[e.c][0]; g.globalAlpha=e.t*2; g.fillRect(e.x-3,e.y-3,6,6); g.globalAlpha=1; } else ball(g,e.x,e.y,e.c,.9); } }
+AK.init({ id:'bubbles', title:'Bubble Blast', icon:'🫧', W, H, accent:'#818cf8', sub:'Aim, bounce, match 3 and drop the rest!',
+  modes:[{k:'classic',n:'Classic',d:'5 colors, ceiling drops every 6 misses'},{k:'easy',n:'Chill',d:'4 colors, more time'}],
+  how:'<b>Aim</b> with your mouse or finger and <b>let go / click</b> to shoot. Bounce off the walls! Hit <b>3 or more</b> of the same color to pop them. Any bubbles left hanging fall for big bonus points. Missing too many times drops a new row from the ceiling. Clear the board to level up. Tap the <b>Next</b> bubble to swap.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(k,down)=>{ if(!down||!G) return; if(k==='Space') shoot(); if(k==='KeyX'||k==='ShiftLeft'){ const t=G.cur; G.cur=G.next; G.next=t; } if(k==='ArrowLeft'||k==='ArrowRight'){ const a=Math.atan2(aim.y-SH.y,aim.x-SH.x)+(k==='ArrowLeft'?-.06:.06); aim={x:SH.x+Math.cos(a)*300,y:SH.y+Math.sin(a)*300}; } },
+  onPointer:(type,pt)=>{ if(!G) return; if(type==='down'&&Math.hypot(pt.x-(SH.x+92),pt.y-(SH.y+6))<34){ const t=G.cur; G.cur=G.next; G.next=t; AK.sfx('click'); return; }
+    if(type==='down'){ aiming=true; aim=pt; } else if(type==='move'){ aim=pt; } else if(type==='up'&&aiming){ aiming=false; aim=pt; if(pt.y<SH.y-10) shoot(); } } });
+AK.loop(dt=>{ if(G) update(dt); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__BB={ get G(){ return G; }, shootAt:(x,y)=>{ aim={x,y}; shoot(); } };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
