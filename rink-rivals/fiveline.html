@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Five in a Row</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Five in a Row: take turns placing stones on a big grid. First to line up five in a row (across, down or diagonal) wins. */
+(function(){
+const W=640, H=860, N=15, CS=40, BX=(W-CS*N)/2, BY=140;
+const {rr,text}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const DIRS=[[1,0],[0,1],[1,1],[1,-1]];
+let G=null;
+function newGame(mode){ G={mode,b:new Int8Array(N*N),turn:1,moves:0,last:-1,over:false,win:null,t:0,cpuT:0,hover:-1,fx:[],started:false}; }
+const at=(x,y)=>x<0||y<0||x>=N||y>=N?-1:G.b[y*N+x];
+function fiveAt(b,i,p){ const x=i%N, y=i/N|0; for(const [dx,dy] of DIRS){ const line=[i]; for(const s of [1,-1]){ let k=1; while(true){ const a=x+dx*k*s, c=y+dy*k*s; if(a<0||c<0||a>=N||c>=N||b[c*N+a]!==p) break; line.push(c*N+a); k++; } } if(line.length>=5) return line; } return null; }
+// window scoring: every 5-cell window through the cell with none of the rival's stones
+let HK=.8; const WS=[0,1,12,120,1800,1e6];
+function openFour(b,i,p){ const x=i%N, y=i/N|0; let n=0; for(const [dx,dy] of DIRS){ for(let o=-4;o<=-1;o++){ let ok=true; for(let k=0;k<6&&ok;k++){ const a=x+dx*(o+k), c=y+dy*(o+k); if(a<0||c<0||a>=N||c>=N){ ok=false; break; } const v=(a===x&&c===y)?p:b[c*N+a]; ok=(k===0||k===5)?v===0:v===p; } if(ok){ n++; break; } } } return n; }
+function cellScore(b,i,p){ const x=i%N, y=i/N|0; let s=0, fours=0, threes=0;
+  for(const [dx,dy] of DIRS){ let best=0; for(let o=-4;o<=0;o++){ let mine=0, ok=true; for(let k=0;k<5;k++){ const a=x+dx*(o+k), c=y+dy*(o+k); if(a<0||c<0||a>=N||c>=N){ ok=false; break; } const v=(a===x&&c===y)?p:b[c*N+a]; if(v===3-p){ ok=false; break; } if(v===p) mine++; } if(ok){ s+=WS[mine]; if(mine>best) best=mine; } }
+    if(best===4) fours++; else if(best===3) threes++; }
+  const of=openFour(b,i,p); if(of) s+=1e5; if(fours>=2||fours&&threes) s+=40000; else if(threes>=2) s+=6000; return s; }
+function near(b,i){ const x=i%N, y=i/N|0; for(let dy=-2;dy<=2;dy++) for(let dx=-2;dx<=2;dx++){ const a=x+dx, c=y+dy; if(a>=0&&c>=0&&a<N&&c<N&&b[c*N+a]) return true; } return false; }
+function cpuPick(p){ const b=G.b, opp=3-p; if(!G.moves) return 7*N+7; const hard=G.mode==='hard'; const cands=[];
+  for(let i=0;i<N*N;i++){ if(b[i]||!near(b,i)) continue; const atk=cellScore(b,i,p), def=cellScore(b,i,opp); let v=atk+def*(hard?HK:.7); if(!hard) v*=.8+Math.random()*.4; cands.push({i,v,atk,def}); }
+  cands.sort((a,c)=>c.v-a.v);
+  // always take a win, always block a five
+  for(const c of cands) if(c.atk>=1e6) return c.i; for(const c of cands) if(c.def>=1e6) return c.i;
+  // make an open four (that wins next turn), else stop the rival from making one
+  { const mine=cands.filter(c=>openFour(b,c.i,p)); if(mine.length&&(hard||Math.random()<.7)) return mine[0].i;
+    const theirs=cands.filter(c=>openFour(b,c.i,opp)); if(theirs.length&&(hard||Math.random()<.75)){ // block, or answer with a four of our own that also blocks
+      theirs.sort((a,c)=>c.atk-a.atk); return theirs[0].i; } }
+  if(hard) return cands[0].i;
+  if(Math.random()<.12&&cands.length>3) return cands[1+Math.floor(Math.random()*2)].i; return cands[0].i; }
+function place(i){ if(G.over||G.b[i]) return false; G.b[i]=G.turn; G.moves++; G.last=i; G.fx.push({i,t:0}); AK.tone(G.turn===1?520:380,.05,'triangle',.06); AK.noise(.03,.04,3000);
+  const line=fiveAt(G.b,i,G.turn); if(line){ G.win={p:G.turn,line}; end(); return true; }
+  if(G.moves>=N*N){ G.win={p:0,line:[]}; end(); return true; } G.turn=3-G.turn; G.cpuT=0; return true; }
+function end(){ G.over=true; const p=G.win.p, two=G.mode==='2p'; const youWin=p===1&&!two; AK.sfx(p===0?'click':two||youWin?'win':'lose');
+  const base=G.mode==='hard'?1500:700; const sc=youWin?base+Math.max(0,(120-G.moves))*8:two?0:Math.round(G.moves*2);
+  const g0=G; setTimeout(()=>{ if(G!==g0) return; AK.over({score:sc,txt:two?(p?(p===1?'Black':'White')+' wins':'Draw'):youWin?'You win in '+Math.ceil(G.moves/2)+' moves':p?'CPU wins':'Draw',title:two?(p?(p===1?'Black':'White')+' wins!':'Board full'):youWin?'Five in a row!':p?'The CPU got five':'Board full',win:youWin||two,stats:[['Stones placed',G.moves]]}); },1500); }
+function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<.4); if(G.over) return;
+  if(G.mode!=='2p'&&G.turn===2){ G.cpuT+=dt; if(G.cpuT>.45){ place(cpuPick(2)); } } }
+function stone(g,x,y,p,a=1){ g.globalAlpha=a; const r=CS*.42; const gr=g.createRadialGradient(x-r*.35,y-r*.35,r*.1,x,y,r); if(p===1){ gr.addColorStop(0,'#64748b'); gr.addColorStop(1,'#0f172a'); } else { gr.addColorStop(0,'#fff'); gr.addColorStop(1,'#cbd5e1'); }
+  g.fillStyle='rgba(0,0,0,.25)'; g.beginPath(); g.arc(x+2,y+3,r,0,7); g.fill(); g.fillStyle=gr; g.beginPath(); g.arc(x,y,r,0,7); g.fill(); g.globalAlpha=1; }
+function draw(g){ g.fillStyle='#292524'; g.fillRect(0,0,W,H); if(!G) return;
+  rr(BX-8,BY-8,CS*N+16,CS*N+16,14); const wood=g.createLinearGradient(0,BY,0,BY+CS*N); wood.addColorStop(0,'#e7b56a'); wood.addColorStop(1,'#d4a053'); g.fillStyle=wood; g.fill();
+  g.strokeStyle='rgba(120,53,15,.55)'; g.lineWidth=1.3; for(let k=0;k<N;k++){ const o=BX+CS/2+k*CS; g.beginPath(); g.moveTo(o,BY+CS/2); g.lineTo(o,BY+CS*N-CS/2); g.stroke(); const q=BY+CS/2+k*CS; g.beginPath(); g.moveTo(BX+CS/2,q); g.lineTo(BX+CS*N-CS/2,q); g.stroke(); }
+  g.fillStyle='rgba(120,53,15,.7)'; for(const [a,c] of [[3,3],[11,3],[7,7],[3,11],[11,11]]){ g.beginPath(); g.arc(BX+CS/2+a*CS,BY+CS/2+c*CS,4,0,7); g.fill(); }
+  for(let i=0;i<N*N;i++){ const p=G.b[i]; if(!p) continue; const f=G.fx.find(q=>q.i===i); const x=BX+CS/2+(i%N)*CS, y=BY+CS/2+(i/N|0)*CS; if(f){ g.save(); g.translate(x,y); const s=1.25-.25*Math.min(1,f.t/.15); g.scale(s,s); stone(g,0,0,p); g.restore(); } else stone(g,x,y,p); }
+  if(G.last>=0){ const x=BX+CS/2+(G.last%N)*CS, y=BY+CS/2+(G.last/N|0)*CS; g.fillStyle=G.b[G.last]===1?'#f87171':'#dc2626'; g.beginPath(); g.arc(x,y,4.5,0,7); g.fill(); }
+  const myTurn=!G.over&&(G.mode==='2p'||G.turn===1); if(myTurn&&G.hover>=0&&!G.b[G.hover]) stone(g,BX+CS/2+(G.hover%N)*CS,BY+CS/2+(G.hover/N|0)*CS,G.turn,.4);
+  if(G.win&&G.win.line.length){ const L=G.win.line.map(i=>[BX+CS/2+(i%N)*CS,BY+CS/2+(i/N|0)*CS]); L.sort((a,c)=>a[0]-c[0]||a[1]-c[1]); g.strokeStyle=`rgba(250,204,21,${.7+.3*Math.sin(G.t*8)})`; g.lineWidth=8; g.lineCap='round'; g.beginPath(); g.moveTo(...L[0]); g.lineTo(...L[L.length-1]); g.stroke(); g.lineCap='butt'; }
+  // header
+  const two=G.mode==='2p'; const who=G.over?(G.win.p===0?'Board full':two?(G.win.p===1?'Black':'White')+' wins!':G.win.p===1?'You win!':'CPU wins'):two?(G.turn===1?'Black':'White')+' to play':G.turn===1?'Your turn (black)':'CPU is thinking…';
+  T(who,W/2,70,30,G.over&&G.win.p===1&&!two?'#86efac':'#fef3c7','center',700); stone(g,BX+20,64,G.over?G.win.p||1:G.turn); T('Move '+(G.moves+1),W-BX,72,18,'#d6d3d1','right',600);
+  T('Line up 5 stones in a row, across, down or diagonal',W/2,BY+CS*N+50,18,'#d6d3d1','center',600);
+  T({easy:'vs Easy CPU',hard:'vs Sharp CPU','2p':'2 players, pass and play'}[G.mode],W/2,BY+CS*N+80,16,'#a8a29e','center',600); }
+function cellAt(pt){ const x=Math.floor((pt.x-BX)/CS), y=Math.floor((pt.y-BY)/CS); return x>=0&&y>=0&&x<N&&y<N?y*N+x:-1; }
+AK.init({ id:'fiveline', title:'Five in a Row', icon:'⚫', W, H, accent:'#d4a053', sub:'Line up five stones before the CPU',
+  modes:[{k:'easy',n:'vs Easy CPU',d:'A friendly warm-up'},{k:'hard',n:'vs Sharp CPU',d:'It blocks and sets traps'},{k:'2p',n:'2 players',d:'Pass and play'}],
+  goals:[[700,'Beat the CPU',100],[1300,'Win fast',300],[1600,'Beat the Sharp CPU',800]],
+  how:'You play <b>black</b> and go first. Take turns placing one stone on any empty point. The first to get <b>five in a row</b> across, down or diagonally wins. Block the CPU\'s lines of three and four, and try to build two threats at once so it can\'t block both! Faster wins score more.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G) return; const i=cellAt(pt); G.hover=i; if(type!=='down'||G.over||i<0) return; if(G.mode!=='2p'&&G.turn!==1) return; place(i); } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__FL={ get G(){ return G; }, place, cpuPick, newGame, cellScore, openFour, setHK:v=>HK=v };
+})();
+</script>
+</body>
+</html>
