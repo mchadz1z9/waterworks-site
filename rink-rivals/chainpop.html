@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Chain Pop</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Chain Pop: drop a dot into an empty square or one of yours. When a square holds as many dots as it has neighbours,
+   it pops, sending one dot to each neighbour and turning them your colour. Pops can chain across the board!
+   Wipe out every one of your rival's dots to win. */
+(function(){
+const W=640, H=820, C=6, R=8, CS=78, OX=(W-C*CS)/2, OY=130;
+const {rr,text,clamp,rand}=AK;
+const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
+const PC=['#38bdf8','#f472b6'];
+let G=null;
+const cap=(r,c)=>4-(r===0||r===R-1)-(c===0||c===C-1);
+const nbrs=(r,c)=>[[r-1,c],[r+1,c],[r,c-1],[r,c+1]].filter(([a,b])=>a>=0&&a<R&&b>=0&&b<C);
+function blank(){ const b=[]; for(let r=0;r<R;r++){ b.push([]); for(let c=0;c<C;c++) b[r].push({n:0,o:-1}); } return b; }
+function clone(b){ return b.map(row=>row.map(x=>({n:x.n,o:x.o}))); }
+function counts(b){ const k=[0,0]; for(const row of b) for(const x of row) if(x.o>=0) k[x.o]+=x.n; return k; }
+/* resolve all pops at once (used by the CPU); returns false if it ran away (whole board one colour) */
+function settle(b,p,turns){ for(let wave=0;wave<200;wave++){ const pop=[]; for(let r=0;r<R;r++) for(let c=0;c<C;c++) if(b[r][c].n>=cap(r,c)) pop.push([r,c]); if(!pop.length) return true;
+    for(const [r,c] of pop){ b[r][c].n-=cap(r,c); if(b[r][c].n===0) b[r][c].o=-1; for(const [a,d] of nbrs(r,c)){ b[a][d].n++; b[a][d].o=p; } }
+    if(turns>=2){ const k=counts(b); if(k[1-p]===0) return true; } } return true; }
+function legal(b,p){ const L=[]; for(let r=0;r<R;r++) for(let c=0;c<C;c++) if(b[r][c].o===-1||b[r][c].o===p) L.push([r,c]); return L; }
+function evalB(b,p,turns){ const k=counts(b); if(turns>=2&&k[1-p]===0) return 1e6; if(turns>=2&&k[p]===0) return -1e6; let s=k[p]-k[1-p];
+  for(let r=0;r<R;r++) for(let c=0;c<C;c++){ const x=b[r][c]; if(x.o!==p) continue; let danger=false; for(const [a,d] of nbrs(r,c)){ const y=b[a][d]; if(y.o===1-p&&y.n===cap(a,d)-1) danger=true; }
+    if(danger) s-=x.n*2; else { if(cap(r,c)===2) s+=2; if(x.n===cap(r,c)-1) s+=2; } } return s; }
+function cpuPick(){ const p=1, L=legal(G.b,p); if(G.mode==='easy'){ if(Math.random()<.5) return L[Math.floor(Math.random()*L.length)]; }
+  let best=null, bv=-Infinity; const deep=G.mode==='hard';
+  for(const [r,c] of L){ const b=clone(G.b); b[r][c].n++; b[r][c].o=p; settle(b,p,G.turns+1); let v=evalB(b,p,G.turns+1);
+    if(deep&&v<1e6){ let worst=Infinity; const L2=legal(b,0); for(const [r2,c2] of L2){ const b2=clone(b); b2[r2][c2].n++; b2[r2][c2].o=0; settle(b2,0,G.turns+2); const v2=evalB(b2,p,G.turns+2); if(v2<worst) worst=v2; if(worst<=-1e6) break; } v=worst; }
+    v+=Math.random()*.5; if(v>bv){ bv=v; best=[r,c]; } }
+  return best; }
+function newGame(mode){ G={mode,b:blank(),turn:0,turns:0,over:false,t:0,anim:null,wait:0,fx:[],moves:[0,0],last:null}; if(mode!=='2p'&&Math.random()<.5){ G.turn=1; G.wait=.6; } }
+function place(r,c){ if(G.over||G.anim) return false; const p=G.turn, x=G.b[r][c]; if(x.o!==-1&&x.o!==p) return false; x.n++; x.o=p; G.turns++; G.moves[p]++; G.last=[r,c]; AK.tone(p?520:440,.05,'triangle',.05); G.anim={p,t:0,waves:0}; return true; }
+function stepWave(){ const a=G.anim, p=a.p, b=G.b; const pop=[]; for(let r=0;r<R;r++) for(let c=0;c<C;c++) if(b[r][c].n>=cap(r,c)) pop.push([r,c]);
+  if(!pop.length){ G.anim=null; afterMove(p); return; }
+  for(const [r,c] of pop){ b[r][c].n-=cap(r,c); if(b[r][c].n===0) b[r][c].o=-1; for(const [a2,d] of nbrs(r,c)){ b[a2][d].n++; b[a2][d].o=p; G.fx.push({x0:OX+c*CS+CS/2,y0:OY+r*CS+CS/2,x1:OX+d*CS+CS/2,y1:OY+a2*CS+CS/2,t:0,col:PC[p]}); } }
+  a.waves++; AK.tone(300+Math.min(a.waves,20)*30,.04,'square',.03);
+  if(G.turns>=2){ const k=counts(b); if(k[1-p]===0){ G.anim=null; return finish(p); } } }
+function afterMove(p){ G.turn=1-p; if(G.mode!=='2p'&&G.turn===1) G.wait=.45; }
+function finish(w){ G.over=true; const k=counts(G.b); const you=w===0; let sc; if(G.mode==='2p') sc=500+k[w]*10; else sc=you?(G.mode==='hard'?2500:G.mode==='normal'?1500:800)+Math.max(0,60-G.moves[0])*15:k[0]*5;
+  AK.sfx(you||G.mode==='2p'?'win':'lose'); const title=G.mode==='2p'?(w?'Pink':'Blue')+' wins!':you?'You win!':'CPU wins!';
+  setTimeout(()=>AK.over({score:sc,txt:title,title,win:G.mode==='2p'||you,stats:[['Your moves',G.moves[0]],['Dots left',k[w]]]}),1000); }
+function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<.25);
+  if(G.anim){ G.anim.t+=dt; if(G.anim.t>=.16){ G.anim.t=0; stepWave(); } return; }
+  if(!G.over&&G.mode!=='2p'&&G.turn===1){ G.wait-=dt; if(G.wait<=0){ const m=cpuPick(); if(m) place(m[0],m[1]); } } }
+function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0f172a'); bg.addColorStop(1,'#111827'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+  const k=counts(G.b), names=G.mode==='2p'?['Blue','Pink']:['You','CPU'];
+  for(let p=0;p<2;p++){ const x=p?W-200:20, on=G.turn===p&&!G.over; g.fillStyle=on?PC[p]:'#1e293b'; rr(x,24,180,72,18); g.fill(); T(names[p]+'  '+k[p],x+90,60,24,on?'#0f172a':PC[p],'center',700); }
+  T(G.over?'':G.anim?'Pop!':(G.mode!=='2p'&&G.turn===1?'CPU…':'Go!'),W/2,60,20,'#e2e8f0','center',700);
+  g.strokeStyle=PC[G.over?0:G.turn]; g.globalAlpha=.6; g.lineWidth=3; rr(OX-6,OY-6,C*CS+12,R*CS+12,14); g.stroke(); g.globalAlpha=1;
+  for(let r=0;r<R;r++) for(let c=0;c<C;c++){ const x=OX+c*CS, y=OY+r*CS, cell=G.b[r][c]; g.fillStyle=(r+c)%2?'#1e293b':'#172033'; g.fillRect(x,y,CS,CS);
+    if(cell.n>0){ const crit=cell.n===cap(r,c)-1; const jig=crit?Math.sin(G.t*18+r+c)*2:0; g.fillStyle=PC[cell.o]; const pos=[[[0,0]],[[-14,0],[14,0]],[[-14,8],[14,8],[0,-14]],[[-14,-14],[14,-14],[-14,14],[14,14]]][Math.min(cell.n,4)-1];
+      for(const [dx,dy] of pos){ g.beginPath(); g.arc(x+CS/2+dx+jig,y+CS/2+dy,13,0,7); g.fill(); g.fillStyle='rgba(255,255,255,.35)'; g.beginPath(); g.arc(x+CS/2+dx+jig-4,y+CS/2+dy-4,4,0,7); g.fill(); g.fillStyle=PC[cell.o]; }
+      if(cell.n>4) T(String(cell.n),x+CS/2,y+CS/2,24,'#fff','center',700); }
+    if(G.last&&G.last[0]===r&&G.last[1]===c&&!G.anim){ g.strokeStyle='rgba(255,255,255,.5)'; g.lineWidth=2; g.strokeRect(x+3,y+3,CS-6,CS-6); } }
+  g.strokeStyle='rgba(148,163,184,.25)'; g.lineWidth=1; for(let i=0;i<=C;i++){ g.beginPath(); g.moveTo(OX+i*CS,OY); g.lineTo(OX+i*CS,OY+R*CS); g.stroke(); } for(let i=0;i<=R;i++){ g.beginPath(); g.moveTo(OX,OY+i*CS); g.lineTo(OX+C*CS,OY+i*CS); g.stroke(); }
+  for(const f of G.fx){ const k2=f.t/.25; g.fillStyle=f.col; g.beginPath(); g.arc(f.x0+(f.x1-f.x0)*k2,f.y0+(f.y1-f.y0)*k2,10,0,7); g.fill(); }
+  if(G.turns<2&&!G.over) T('Corners pop at 2, edges at 3, middles at 4',W/2,OY+R*CS+36,17,'#94a3b8','center',600);
+}
+AK.init({ id:'chainpop', goals:[[800,'Beat the Easy CPU',100],[1500,'Beat the Normal CPU',300],[2500,'Beat the Hard CPU',800]],
+  title:'Chain Pop', icon:'💥', W, H, accent:'#38bdf8', sub:'Fill squares until they pop. Chain reactions win games!',
+  modes:[{k:'easy',n:'vs Easy CPU',d:'Plays loose'},{k:'normal',n:'vs Normal CPU',d:'Looks for the best pop'},{k:'hard',n:'vs Hard CPU',d:'Thinks about your reply'},{k:'2p',n:'2 players',d:'Pass and play'}],
+  how:'Tap an <b>empty square</b> or one of <b>your own</b> to add a dot. A square <b>pops</b> when it holds as many dots as it has neighbours: <b>2</b> in a corner, <b>3</b> on an edge, <b>4</b> in the middle. It sends one dot to each neighbour and turns them <b>your colour</b>, which can set off huge chain reactions! Wobbly squares are one dot from popping. Wipe out all your rival\'s dots to win.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||G.over||type!=='down'||G.anim) return; if(G.mode!=='2p'&&G.turn===1) return; const c=Math.floor((pt.x-OX)/CS), r=Math.floor((pt.y-OY)/CS); if(r<0||c<0||r>=R||c>=C) return; if(!place(r,c)) AK.sfx('hit'); } });
+AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+if(/[?&]test\b/.test(location.search)) window.__CP={ get G(){ return G; }, place, legal, counts, cpuPick, settle, clone, evalB, OX, OY, CS };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
