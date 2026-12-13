@@ -1880,6 +1880,7 @@ export class Site {
         return J({today:{req:live('req'),beat:live('beat'),wr:live('wr')},yesterday:(await this.s.get('use:'+y))||null,online:on,limits:{req:333000,wr:1000000,paid:true},resetIn:Math.round((Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()+1)-d)/60000)}); }
       /* spectate: owner and moderators can watch any player's screen. The player is told to connect to the watcher and sees "An admin is watching you". */
       if((full||role==='mod')&&(m.op==='watchList'||m.op==='watchReq'||m.op==='watchStop')){ const now=Date.now();
+        if(m.op==='watchList'&&m.pv){ const pid=cleanPid(m.pv); return J({visits:this.sql.exec('SELECT start,last,game,games,dev FROM visit WHERE pid=? ORDER BY id DESC LIMIT 30',pid).toArray()}); }   /* a player's recent visits (player file) */
         if(m.op==='watchList') return J({now,players:this.sql.exec('SELECT pid,name,game,last,dev,cc FROM pl WHERE last>? ORDER BY last DESC LIMIT 300',now-75000).toArray()});
         const pid=cleanPid(m.pid); if(pid.length<8) return J({err:'bad'},400);
         if(m.op==='watchStop'){ this.queue(pid,'watchstop',{}); return J({ok:true}); }
