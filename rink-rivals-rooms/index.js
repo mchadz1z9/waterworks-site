@@ -580,7 +580,7 @@ export default {
         if(bj.op==='setPw'){ const cfg=await call({op:'authcfg'}), old=String(bj.oldPw||''); const ok=cfg.pwh?(await pbkdf(old,cfg.pwh.salt))===cfg.pwh.hash:((env.ADMIN_KEY&&await sameSecret(old,env.ADMIN_KEY))||(env.SITE_ADMIN_KEY&&await sameSecret(old,env.SITE_ADMIN_KEY))); if(!ok){ await call({op:'fail',ip,why:'wrong old password (change)',ua}); return J({err:'oldpw'},403); } } }
       const h=new Headers(); h.set('content-type','application/json'); h.set('x-admin-role',role); if(tok) h.set('x-admin-th',await sha(tok));
       /* every change is written to the activity log (reads are not) */
-      try{ const bj=JSON.parse(body||'{}'), op=String(bj.op||''); if(op&&!/^(get|players|who|recent|list|daily|stats|tags|bans|muted|grants|sbans|msgs|secStatus|auditLog|loginLog|sessions|lockstatus|player|liveStats|notes|polls|pinfo|export|reports|gameStats|econ)$/.test(op)){ const d2={...bj}; for(const k of ['pw','oldPw','newPw','code','token']) delete d2[k]; await call({op:'audit',role:tok?role+' (password)':role+' (device)',ip,what:ad[1]+'/'+op,detail:JSON.stringify(d2).slice(0,300)}); } }catch(e){}
+      try{ const bj=JSON.parse(body||'{}'), op=String(bj.op||''); if(op&&!/^(get|players|who|recent|list|daily|stats|tags|bans|muted|grants|sbans|msgs|secStatus|auditLog|loginLog|sessions|lockstatus|player|liveStats|notes|polls|pinfo|export|reports|gameStats|econ|warns)$/.test(op)){ const d2={...bj}; for(const k of ['pw','oldPw','newPw','code','token']) delete d2[k]; await call({op:'audit',role:tok?role+' (password)':role+' (device)',ip,what:ad[1]+'/'+op,detail:JSON.stringify(d2).slice(0,300)}); } }catch(e){}
       const r2=new Request(u,{method:'POST',headers:h,body});
       if(ad[1]==='acct'){ if(role!=='full') return J({err:'forbidden'},403); return env.ACCT.get(env.ACCT.idFromName('ACCT')).fetch(new Request('https://do/admin',{method:'POST',headers:h,body})); }
       if(ad[1]==='lb'&&ad[2]) return env.BOARDS.get(env.BOARDS.idFromName(ad[2])).fetch(r2);
@@ -1012,6 +1012,7 @@ export class Site {
   tpSettle(){ const now=Date.now(); if(this.tpT&&now-this.tpT<60000) return; this.tpT=now; this.tpInit(); for(const t of this.sql.exec("SELECT * FROM tp WHERE st='open' AND ts<? LIMIT 50",now-2*864e5).toArray()){ const G=JSON.parse(t.give); this.sql.exec("UPDATE tp SET st='expired' WHERE id=?",t.id); this.queue(t.a,'cards',{ids:G.cards,n:G.coins,why:`Your trade offer to ${t.bname} expired, so your side came back`}); } }
   shInit(){ if(this.shOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS shp(id INTEGER PRIMARY KEY AUTOINCREMENT, pid TEXT, name TEXT, item TEXT, price INTEGER, st TEXT, ts INTEGER)'); this.sql.exec('CREATE TABLE IF NOT EXISTS sho(pid TEXT PRIMARY KEY, title TEXT, emo TEXT)'); this.shOk=1; }
   ctInit(){ if(this.ctOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS ctc(pid TEXT, k TEXT, qty INTEGER, PRIMARY KEY(pid,k))'); this.sql.exec('CREATE TABLE IF NOT EXISTS cto(k TEXT, ts INTEGER)'); this.ctOk=1; }
+  wInit(){ if(this.wOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS warn(id INTEGER PRIMARY KEY AUTOINCREMENT, pid TEXT, name TEXT, text TEXT, ts INTEGER, ack INTEGER DEFAULT 0, by TEXT)'); this.sql.exec('CREATE INDEX IF NOT EXISTS ix_warn ON warn(pid)'); this.wOk=1; }
   queue(pid,kind,data,ts){ this.sql.exec('INSERT INTO cmd(pid,kind,data,ts) VALUES(?,?,?,?)',pid,kind,JSON.stringify(data||{}),ts||Date.now()); }
   banFor(pid,iph,name,fp){ const now=Date.now(); for(const k of ['p:'+pid,'n:'+String(name||'').toLowerCase(),...(fp?['f:'+fp]:[])]){ const r=this.sql.exec('SELECT reason,until FROM sban WHERE k=?',k).toArray()[0]; if(r&&(r.until===0||r.until>now)) return {reason:r.reason||'',until:r.until}; } return null; }
   async state(){ const poll=await this.s.get('poll'); return { poll: poll&&poll.open?{id:poll.id,q:poll.q,opts:poll.opts}:null, ann: await this.s.get('ann')||null, ov: await this.s.get('ov')||[], settings: await (async()=>{ const st=await this.s.get('settings')||{}, a=autoEv(Date.now()), ev=st.events||{}; return {...st,wev:a.f,wevN:[...a.names,...Object.keys(EV_NAMES).filter(k=>ev[k]&&!a.f[k]).map(k=>EV_NAMES[k])]}; })(), tourneys: await this.s.get('tourneys')||[] }; }
@@ -1780,6 +1781,7 @@ export class Site {
     if(url.pathname==='/play'){ try{ this.auSettle(); }catch(e){} }
     if(url.pathname==='/play'){ let m={}; try{ m=await req.json(); }catch(e){}
       const pid=cleanPid(m.pid), name=cleanName(m.name); if(pid.length<8) return J({err:'bad'},400);
+      if(m.wack){ this.wInit(); this.sql.exec('UPDATE warn SET ack=? WHERE id=? AND pid=? AND ack=0',Date.now(),+m.wack,pid); return J({ok:true}); }   /* tapped "I understand" on a warning */
       if(m.leave){ this.sql.exec('UPDATE pl SET last=MIN(last,?) WHERE pid=?',Date.now()-70000,pid); return J({ok:true}); }   /* tab closed: show offline right away */
       const now0=Date.now(), iph=(await sha('rr-ip:'+(req.headers.get('cf-connecting-ip')||'?'))).slice(0,24), game=String(m.game||'').replace(/[^a-z0-9-]/g,'').slice(0,24);
       const fp=String(m.fp||'').replace(/[^a-z0-9]/gi,'').slice(0,24), set0=(await this.s.get('settings'))||{};
@@ -1879,6 +1881,11 @@ export class Site {
         let on=0; for(const [,tt] of (this.live||new Map())) if(Date.now()-tt<100000) on++;
         return J({today:{req:live('req'),beat:live('beat'),wr:live('wr')},yesterday:(await this.s.get('use:'+y))||null,online:on,limits:{req:333000,wr:1000000,paid:true},resetIn:Math.round((Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()+1)-d)/60000)}); }
       /* spectate: owner and moderators can watch any player's screen. The player is told to connect to the watcher and sees "An admin is watching you". */
+      if((full||role==='mod')&&(m.op==='warn'||m.op==='warns')){ this.wInit(); const pid=cleanPid(m.pid); if(pid.length<8) return J({err:'bad'},400);
+        if(m.op==='warn'){ const text=String(m.text||'').trim().slice(0,400); if(!text) return J({err:'bad'},400); const nm=(this.sql.exec('SELECT name FROM pl WHERE pid=?',pid).toArray()[0]||{}).name||'';
+          this.sql.exec('INSERT INTO warn(pid,name,text,ts,ack,by) VALUES(?,?,?,?,0,?)',pid,nm,text,Date.now(),full?'owner':'mod'); const id=this.sql.exec('SELECT last_insert_rowid() AS i').one().i, n=this.sql.exec('SELECT COUNT(*) c FROM warn WHERE pid=?',pid).one().c;
+          this.queue(pid,'warn',{id,text,n}); return J({ok:true,n}); }
+        return J({rows:this.sql.exec('SELECT id,text,ts,ack,by FROM warn WHERE pid=? ORDER BY id DESC LIMIT 50',pid).toArray()}); }
       if((full||role==='mod')&&(m.op==='watchList'||m.op==='watchReq'||m.op==='watchStop')){ const now=Date.now();
         if(m.op==='watchList'&&m.pv){ const pid=cleanPid(m.pv); return J({visits:this.sql.exec('SELECT start,last,game,games,dev FROM visit WHERE pid=? ORDER BY id DESC LIMIT 30',pid).toArray()}); }   /* a player's recent visits (player file) */
         if(m.op==='watchList') return J({now,players:this.sql.exec('SELECT pid,name,game,last,dev,cc FROM pl WHERE last>? ORDER BY last DESC LIMIT 300',now-75000).toArray()});
@@ -1911,6 +1918,7 @@ export class Site {
       if(m.op==='ovClear'){ await this.s.delete('ov'); return J({ok:true}); }
       if(m.op==='settings'){ const cur=(await this.s.get('settings'))||{}, p=m.patch||{}, next={...cur};
         if('bannerOn' in p) next.bannerOn=!!p.bannerOn;
+        if('hours' in p){ const h=p.hours||{}, tm=v=>/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v))?String(v):null; next.hours={on:!!h.on,open:tm(h.open)||'07:00',close:tm(h.close)||'21:00',days:(Array.isArray(h.days)?h.days:[0,1,2,3,4,5,6]).map(Number).filter(d=>d>=0&&d<=6).slice(0,7),msg:String(h.msg||'').slice(0,200)}; }
         if('maint' in p) next.maint=!!p.maint; if('maintMsg' in p) next.maintMsg=String(p.maintMsg||'').slice(0,300);
         if('off' in p) next.off=(Array.isArray(p.off)?p.off:[]).map(x=>String(x).replace(/[^a-z0-9-]/g,'').slice(0,24)).filter(Boolean).slice(0,100);
         if('hidden' in p) next.hidden=(Array.isArray(p.hidden)?p.hidden:[]).map(x=>String(x).replace(/[^a-z0-9-]/g,'').slice(0,24)).filter(Boolean).slice(0,100);
