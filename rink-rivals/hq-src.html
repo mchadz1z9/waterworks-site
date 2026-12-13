@@ -263,6 +263,31 @@ body{background:radial-gradient(1200px 600px at 10% -10%,#1e1b4b 0,transparent 6
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:10px"><div><h3 class="sec">Online right now, by game</h3><div id="lsNow" class="mut"></div></div><div><h3 class="sec">Most played (24h)</h3><div id="lsDay" class="mut"></div></div><div><h3 class="sec">Last 7 days</h3><div id="lsWeek" class="mut"></div></div><div><h3 class="sec">Most time played ever</h3><div id="lsTop" class="mut"></div></div></div>
   </div>
 
+  <div class="card full" data-grp="dash">
+    <h2>🚨 Reports inbox</h2>
+    <p class="mut">Everything players reported, in one place: chat messages, Clips videos, comments and web games. Most-reported first. 3 reports already hides a chat message by itself.</p>
+    <div class="row"><button class="ghost" id="rpGo" style="flex:0 0 auto">↻ Refresh</button><label class="mut" style="align-self:center"><input type="checkbox" id="rpDone"> show ones already dealt with</label><span class="msg" id="rpMsg"></span></div>
+    <h3 class="sec">💬 Chat messages</h3><div id="rpChat" class="list"><span class="mut">Loading…</span></div>
+    <h3 class="sec">📱 Clips &amp; comments</h3><div id="rpFeed" class="list"><span class="mut">Loading…</span></div>
+    <h3 class="sec">🌐 Web games</h3><div id="rpNet" class="list"><span class="mut">Loading…</span></div>
+  </div>
+
+  <div class="card full" data-grp="dash">
+    <h2>💰 Economy</h2>
+    <p class="mut">Coins in every saved account (coins in hand + Rival Bank). Your own account isn't counted. Players without an account aren't saved on the server, so they're not here.</p>
+    <div class="row"><button class="ghost" id="ecGo" style="flex:0 0 auto">↻ Refresh</button><span class="mut" id="ecInfo" style="align-self:center"></span></div>
+    <div class="ovgrid" id="ecGrid" style="margin-top:10px"></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:10px"><div><h3 class="sec">How rich are players?</h3><div id="ecBuckets" class="mut"></div></div><div><h3 class="sec">Richest 25</h3><div id="ecTop" class="mut" style="max-height:340px;overflow:auto"></div></div></div>
+  </div>
+
+  <div class="card full" data-grp="dash">
+    <h2>🎮 Game stats</h2>
+    <p class="mut">How many visits played each game. "Nobody played" lists games with no visits in the last 7 days.</p>
+    <div class="row"><button class="ghost" id="gsGo" style="flex:0 0 auto">↻ Refresh</button><select id="gsWin" style="flex:0 0 auto"><option value="d1">Last 24 hours</option><option value="d7" selected>Last 7 days</option><option value="d30">Last 30 days</option></select><span class="mut" id="gsInfo" style="align-self:center"></span></div>
+    <h3 class="sec">Players each day (last 14 days)</h3><div class="bars" id="gsDays" style="height:90px"></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:10px"><div><h3 class="sec">Most played</h3><div id="gsTop" class="mut" style="max-height:420px;overflow:auto"></div></div><div><h3 class="sec">Least played (but played)</h3><div id="gsLow" class="mut" style="max-height:420px;overflow:auto"></div></div><div><h3 class="sec">😴 Nobody played (7 days)</h3><div id="gsNone" class="mut" style="max-height:420px;overflow:auto"></div></div></div>
+  </div>
+
   <div class="card full">
     <h2>🎉 Events &amp; home page</h2>
     <h3 class="sec">Countdown to an event (bar on every page)</h3>
@@ -928,6 +953,7 @@ function initMore(set){ if(initMore.done) return; initMore.done=1; try{ t2Init()
   $('cmRef').onclick=loadChat2; $('cmList').onclick=async e=>{ const b=e.target.closest('[data-cmdel]'); if(!b) return; await api('/admin/chat','del',{id:+b.dataset.cmdel}); loadChat2(); };
   $('lsGo').onclick=loadStats2;
   $('lsCsv').onclick=async()=>{ const d=await api('/admin/site','export'); const rows=[['name','device','first seen','last seen','minutes played','last game']].concat((d.rows||[]).map(r=>[r.name,r.pid,r.first?new Date(r.first).toISOString():'',r.last?new Date(r.last).toISOString():'',Math.round(r.secs/60),r.game])); const csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n'); const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download='rink-rivals-players.csv'; a.click(); };
+  initV3();
   loadStats2(); loadPolls(); loadPending(); loadLb(); loadChat2(); setInterval(()=>{ if(document.visibilityState==='visible'){ loadStats2(); loadPolls(); } },30000); }
 /* ---- security centre ---- */
 function uaShort(u){ u=String(u||''); return /iPhone|iPad/.test(u)?'iPhone/iPad':/Android/.test(u)?'Android':/CrOS/.test(u)?'Chromebook':/Windows/.test(u)?'Windows':/Mac OS/.test(u)?'Mac':/Linux/.test(u)?'Linux':'Unknown device'; }
@@ -1007,6 +1033,47 @@ function initControl(set){ $('scMaint').checked=!!set.maint; $('scMaintMsg').val
   $('scAllMsgGo').onclick=async()=>{ const t=$('scAllMsg').value.trim(); if(!t) return; const r=await api('/admin/site','pcmd',{kind:'msg',pid:'*',text:t,title:'📣 Message from the admin'}); setMsg('scMsg',r.ok?'Sent to everyone online.':'Could not send.',r.ok?1:0); $('scAllMsg').value=''; };
   $('scAllGiftGo').onclick=async()=>{ const n=+$('scAllGift').value; if(!(n>0)) return; const r=await api('/admin/site','pcmd',{kind:'gift',pid:'*',what:'cash',n,note:'A gift for everyone!'}); setMsg('scMsg',r.ok?`$${n.toLocaleString()} sent to everyone online.`:'Could not send.',r.ok?1:0); };
   $('scAllReload').onclick=async()=>{ if(!confirm('Reload the page for everyone online?')) return; const r=await api('/admin/site','pcmd',{kind:'reload',pid:'*'}); setMsg('scMsg',r.ok?'Everyone online will reload.':'Could not send.',r.ok?1:0); }; }
+
+/* ================= v3: reports inbox, economy, game stats ================= */
+const fmtN=n=>Math.round(+n||0).toLocaleString();
+const barH=(n,mx,col)=>`<span style="display:inline-block;height:9px;border-radius:5px;background:${col||'#22c55e'};width:${Math.max(3,Math.round(n/Math.max(1,mx)*140))}px;margin-right:6px;vertical-align:middle"></span>`;
+let GMETA=null; async function gMeta(){ if(GMETA) return GMETA; try{ const t=await fetch('/games-meta.js',{cache:'no-store'}).then(r=>r.text()); const m=t.match(/GAMEMETA=(\{[\s\S]*?\});/); GMETA=m?JSON.parse(m[1]):{}; }catch(e){ GMETA={}; } return GMETA; }
+const gNice=k=>{ const n=gName(k); return n!==k?n:String(k).replace(/[-_]/g,' ').replace(/\b\w/g,c=>c.toUpperCase()); };
+async function loadReports(){ const all=$('rpDone').checked;
+  try{ const d=await api('/admin/chat','reports'), mu=new Set(d.muted||[]), rows=(d.rows||[]).filter(r=>all||!r.hid);
+    $('rpChat').innerHTML=rows.map(r=>`<div class="urow" style="opacity:${r.hid?.5:1}"><span class="nm">${esc(r.name)}: <span style="font-weight:500">${esc(r.text)}</span> <span class="pill">🚩 ${r.n}</span>${r.hid?'<span class="pill">hidden</span>':''}${mu.has(r.who)?'<span class="pill">muted</span>':''}</span><span class="mut">${agoT(r.ts)}${r.game?' · '+esc(gName(r.game)):''}</span><span style="display:flex;gap:6px">${r.hid?'':`<button class="del" data-rpdel="${r.id}" style="flex:0 0 auto">Delete</button>`}${mu.has(r.who)?'':`<button class="ghost" data-rpmute="${esc(r.who)}" data-mins="60" style="flex:0 0 auto">Mute 1 h</button><button class="ghost" data-rpmute="${esc(r.who)}" data-mins="1440" style="flex:0 0 auto">Mute 1 day</button>`}</span></div>`).join('')||'<span class="mut">No reported chat messages this week. 🎉</span>';
+  }catch(e){ $('rpChat').innerHTML='<span class="mut">Could not load.</span>'; }
+  try{ const d=await api('/admin/site','reports'), hide=new Set(d.hide||[]);
+    const ps=(d.posts||[]).filter(p=>all||p.st!=='hidden').map(p=>`<div class="urow" style="opacity:${p.st==='hidden'?.5:1}"><span class="nm">📹 ${esc(p.name)}: <span style="font-weight:500">${esc(p.cap||'(no caption)')}</span> <span class="pill">🚩 ${p.n}</span>${p.st==='hidden'?'<span class="pill">hidden</span>':''}</span><span class="mut">${agoT(p.ts)}</span><span style="display:flex;gap:6px">${p.st==='hidden'?`<button class="ghost" data-rpfeed="ok" data-id="${p.id}" style="flex:0 0 auto">It's fine, show it</button>`:`<button class="ghost" data-rpfeed="ok" data-id="${p.id}" style="flex:0 0 auto">It's fine</button><button class="del" data-rpfeed="hidden" data-id="${p.id}" style="flex:0 0 auto">Hide</button>`}</span></div>`);
+    const cs=(d.coms||[]).filter(c=>all||!hide.has('c:'+c.cid)).map(c=>`<div class="urow"><span class="nm">💬 ${esc(c.name)}: <span style="font-weight:500">${esc(c.text)}</span> <span class="pill">🚩 ${c.n}</span></span><span class="mut">${agoT(c.ts)}</span><button class="del" data-rpcom="${c.cid}" style="flex:0 0 auto">Delete comment</button></div>`);
+    $('rpFeed').innerHTML=ps.concat(cs).join('')||'<span class="mut">No reported clips or comments. 🎉</span>';
+    $('rpNet').innerHTML=(d.net||[]).map(g=>`<div class="urow"><span class="nm">🌐 ${esc(g.id)} <span class="pill">🚩 ${g.n}</span>${g.n>=3?'<span class="pill">hidden from the list</span>':''}</span><span class="mut">last report ${agoT(g.ts)}</span></div>`).join('')||'<span class="mut">No reported web games. 🎉</span>';
+  }catch(e){ $('rpFeed').innerHTML=$('rpNet').innerHTML='<span class="mut">Could not load.</span>'; } }
+async function loadEcon(){ if(ROLE!=='full'){ $('ecInfo').textContent='Full admin only.'; return; }
+  try{ const d=await api('/admin/acct','econ'); if(d.err) throw 0;
+    $('ecGrid').innerHTML=[d.total>=1e6?(d.total/1e6).toFixed(d.total>=1e8?0:2)+'M':fmtN(d.total),'Coins in all accounts'],[fmtN(d.accounts),'Accounts'],[fmtN(d.active7),'Saved this week'],[fmtN(d.median),'Typical player (median)'],[fmtN(d.avg),'Average']].map(([v,l])=>`<div class="ovt"><b>${v}</b><span>${l}</span></div>`).join('');
+    const mx=Math.max(1,...d.buckets.map(b=>b.n)); $('ecBuckets').innerHTML=d.buckets.map(b=>`<div>${barH(b.n,mx,'#eab308')}${fmtN(b.lo)}${b.hi?' – '+fmtN(b.hi):'+'} coins: <b>${b.n}</b></div>`).join('');
+    $('ecTop').innerHTML=d.top.map((r,i)=>`<div>${i+1}. ${esc(r.name)} — <b>${fmtN(r.coins+r.bank)}</b>${r.bank?` <span class="mut">(${fmtN(r.bank)} in bank)</span>`:''} <span class="mut">· saved ${agoT(r.ts)}</span></div>`).join('')||'—';
+    $('ecInfo').textContent='Updated '+new Date().toLocaleTimeString(); }catch(e){ $('ecInfo').textContent='Could not load (the server may need updating).'; } }
+let GSD=null;
+async function loadGameStats(){ try{ GSD=await api('/admin/site','gameStats'); }catch(e){ $('gsInfo').textContent='Could not load.'; return; } renderGameStats(); }
+async function renderGameStats(){ const d=GSD; if(!d) return; const meta=await gMeta(), w=$('gsWin').value, m=d[w]||{}, list=Object.entries(m).filter(([k])=>k&&k!=='home'&&k!=='index').sort((a,b)=>b[1]-a[1]), mx=list.length?list[0][1]:1;
+  const mxd=Math.max(1,...d.days.map(x=>x.players)); $('gsDays').innerHTML=d.days.map(x=>`<div title="${esc(x.day)}: ${x.players} players, ${x.visits} visits" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px"><span style="font-size:10px;color:var(--mut)">${x.players}</span><div style="width:70%;background:#38bdf8;border-radius:4px 4px 0 0;height:${Math.max(2,Math.round(x.players/mxd*60))}px"></div><span style="font-size:10px;color:var(--mut)">${esc(x.day.slice(5))}</span></div>`).join('');
+  $('gsDays').style.display='flex'; $('gsDays').style.gap='3px';
+  $('gsTop').innerHTML=list.slice(0,30).map(([k,n],i)=>`<div>${i+1}. ${barH(n,mx)}${esc(gNice(k))} <b>${n}</b></div>`).join('')||'—';
+  $('gsLow').innerHTML=list.slice(-20).reverse().map(([k,n])=>`<div>${barH(n,mx,'#f97316')}${esc(gNice(k))} <b>${n}</b></div>`).join('')||'—';
+  const seen=new Set(Object.keys(d.d7||{})), none=Object.keys(meta).filter(k=>!seen.has(k)).sort((a,b)=>(meta[a][0]||0)-(meta[b][0]||0));
+  $('gsNone').innerHTML=none.length?none.map(k=>`<div>${esc(gNice(k))} <span class="mut">· added ${agoT((meta[k][0]||0)*1000)}${(d.d30||{})[k]?` · ${d.d30[k]} in 30 days`:' · none in 30 days'}</span></div>`).join(''):'Every game got played this week! 🎉';
+  $('gsInfo').textContent=`${list.length} games played · ${none.length} not played this week · ${fmtN(d.tot)} players ever`; }
+function initV3(){
+  $('rpGo').onclick=loadReports; $('rpDone').onchange=loadReports; $('ecGo').onclick=loadEcon; $('gsGo').onclick=loadGameStats; $('gsWin').onchange=renderGameStats;
+  $('rpChat').onclick=async e=>{ const d=e.target.closest('[data-rpdel]'), m=e.target.closest('[data-rpmute]');
+    if(d){ await api('/admin/chat','del',{id:+d.dataset.rpdel}).catch(()=>{}); setMsg('rpMsg','Message deleted.',1); loadReports(); }
+    if(m){ await api('/admin/chat','mute',{who:m.dataset.rpmute,mins:+m.dataset.mins}).catch(()=>{}); setMsg('rpMsg',`Muted for ${+m.dataset.mins>=1440?'1 day':'1 hour'}.`,1); loadReports(); } };
+  $('rpFeed').onclick=async e=>{ const f=e.target.closest('[data-rpfeed]'), c=e.target.closest('[data-rpcom]');
+    if(f){ await api('/admin/site','feedSet',{id:+f.dataset.id,st:f.dataset.rpfeed}).catch(()=>{}); setMsg('rpMsg',f.dataset.rpfeed==='ok'?'Marked as fine.':'Clip hidden.',1); loadReports(); }
+    if(c){ if(!confirm('Delete this comment?')) return; await api('/admin/site','feedComDel',{cid:+c.dataset.rpcom}).catch(()=>{}); setMsg('rpMsg','Comment deleted.',1); loadReports(); } };
+  loadReports(); loadEcon(); loadGameStats(); setInterval(()=>{ if(document.visibilityState==='visible') loadReports(); },60000); }
 
 /* ================= v2: navigation, dashboard and the new tools ================= */
 const GRP=[['all','🧭 Everything'],['dash','📊 Dashboard'],['players','🧑‍🤝‍🧑 Players'],['accounts','🔑 Accounts & live view'],['fun','🎭 Fun & trolls'],['chat','💬 Chat'],['site','🕹️ Site & events'],['games','🏆 Games & boards'],['sec','🔐 Security'],['arcade','🏟️ Arcade'],['feed','📱 Clips'],['tools','🧰 Tools']];

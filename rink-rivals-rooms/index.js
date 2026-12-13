@@ -553,7 +553,7 @@ export default {
       return env.CHAT.get(env.CHAT.idFromName('SITE')).fetch(req);
     }
     /* site owner tools: clean leaderboards and chat. Needs the ADMIN_KEY secret. */
-    const ad=url.pathname.match(/^\/admin\/(lb|chat|site|sec|who)(?:\/([a-z0-9]{2,16}))?$/);
+    const ad=url.pathname.match(/^\/admin\/(lb|chat|site|sec|who|acct)(?:\/([a-z0-9]{2,16}))?$/);
     /* admin sign-in: the password is only ever checked here, on the server (it's a Cloudflare secret, never in the page).
        Wrong guesses are rate-limited per IP; a right one is swapped for a random session token that expires. */
     if(url.pathname==='/admin/login'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); if(req.method!=='POST') return J({err:'method'},405);
@@ -580,8 +580,9 @@ export default {
         if(bj.op==='setPw'){ const cfg=await call({op:'authcfg'}), old=String(bj.oldPw||''); const ok=cfg.pwh?(await pbkdf(old,cfg.pwh.salt))===cfg.pwh.hash:((env.ADMIN_KEY&&await sameSecret(old,env.ADMIN_KEY))||(env.SITE_ADMIN_KEY&&await sameSecret(old,env.SITE_ADMIN_KEY))); if(!ok){ await call({op:'fail',ip,why:'wrong old password (change)',ua}); return J({err:'oldpw'},403); } } }
       const h=new Headers(); h.set('content-type','application/json'); h.set('x-admin-role',role); if(tok) h.set('x-admin-th',await sha(tok));
       /* every change is written to the activity log (reads are not) */
-      try{ const bj=JSON.parse(body||'{}'), op=String(bj.op||''); if(op&&!/^(get|players|who|recent|list|daily|stats|tags|bans|muted|grants|sbans|msgs|secStatus|auditLog|loginLog|sessions|lockstatus|player|liveStats|notes|polls|pinfo|export)$/.test(op)){ const d2={...bj}; for(const k of ['pw','oldPw','newPw','code','token']) delete d2[k]; await call({op:'audit',role:tok?role+' (password)':role+' (device)',ip,what:ad[1]+'/'+op,detail:JSON.stringify(d2).slice(0,300)}); } }catch(e){}
+      try{ const bj=JSON.parse(body||'{}'), op=String(bj.op||''); if(op&&!/^(get|players|who|recent|list|daily|stats|tags|bans|muted|grants|sbans|msgs|secStatus|auditLog|loginLog|sessions|lockstatus|player|liveStats|notes|polls|pinfo|export|reports|gameStats|econ)$/.test(op)){ const d2={...bj}; for(const k of ['pw','oldPw','newPw','code','token']) delete d2[k]; await call({op:'audit',role:tok?role+' (password)':role+' (device)',ip,what:ad[1]+'/'+op,detail:JSON.stringify(d2).slice(0,300)}); } }catch(e){}
       const r2=new Request(u,{method:'POST',headers:h,body});
+      if(ad[1]==='acct'){ if(role!=='full') return J({err:'forbidden'},403); return env.ACCT.get(env.ACCT.idFromName('ACCT')).fetch(new Request('https://do/admin',{method:'POST',headers:h,body})); }
       if(ad[1]==='lb'&&ad[2]) return env.BOARDS.get(env.BOARDS.idFromName(ad[2])).fetch(r2);
       if(ad[1]==='chat'||ad[1]==='sec') return env.CHAT.get(env.CHAT.idFromName('SITE')).fetch(r2);
       if(ad[1]==='site'){ const res=await env.SITE.get(env.SITE.idFromName('SITE')).fetch(r2); try{ const bj=JSON.parse(body||'{}'); if(/^(reserve|unreserve|reservePid)$/.test(bj.op)){ const d=await res.clone().json(); if(d&&d.reserved){ const h2=new Headers(); h2.set('content-type','application/json'); h2.set('x-admin-role','full'); await chat.fetch(new Request('https://do/admin',{method:'POST',headers:h2,body:JSON.stringify({op:'reservedSet',list:d.reserved})})); } } }catch(e){} return res; }
@@ -785,6 +786,8 @@ export class Chat {
       if(m.op==='grantPid'){ const pid=String(m.pid||'').replace(/[^a-z0-9]/gi,'').slice(0,24), lvl=['full','mod','arcade','news'].includes(m.lvl)?m.lvl:'arcade', nm=String(m.name||'').slice(0,24); if(pid.length<8) return J({err:'bad'},400);
         const pub=pubId(pid); this.sql.exec('INSERT OR REPLACE INTO grnt2(sh,pubid,lvl,name,ts) VALUES(?,?,?,?,?)',await sha('rr-grant:'+pid),pub,lvl,nm,Date.now()); for(const ws of this.socksByPub(pub)) this.send(ws,{t:'role',lvl,url:ADMIN_URL}); return J({ok:true,pubid:pub}); }
       if(m.op==='list') return J({rows:this.sql.exec('SELECT * FROM m ORDER BY id DESC LIMIT 200').toArray()});
+      /* moderation inbox: chat messages people reported (last 7 days), most reports first */
+      if(m.op==='reports') return J({rows:this.sql.exec('SELECT m.id,m.ts,m.name,m.text,m.who,m.hid,m.game,COUNT(r.who) AS n FROM r JOIN m ON m.id=r.mid WHERE m.ts>? GROUP BY r.mid ORDER BY m.hid ASC, n DESC, m.id DESC LIMIT 150',Date.now()-7*864e5).toArray(),muted:this.sql.exec('SELECT who,until FROM mute WHERE until>?',Date.now()).toArray().map(x=>x.who)});
       if(m.op==='del'&&m.id){ this.sql.exec('UPDATE m SET hid=1 WHERE id=?',+m.id); this.all({t:'del',id:+m.id}); return J({ok:true}); }
       /* owner update tools: a countdown banner on every open page, then every page reloads; and instant notices */
       if(m.op==='restart'||m.op==='notice'||m.op==='restartcancel'){ if(req.headers.get('x-admin-role')!=='full') return J({err:'forbidden'},403);
@@ -1977,6 +1980,18 @@ export class Site {
       if(m.op==='sched'){ let sc=(await this.s.get('sched'))||[]; if(m.add){ const text=String(m.add.text||'').slice(0,500), at=+m.add.at; if(!text||!(at>Date.now())) return J({err:'bad'},400); sc.push({id:Date.now().toString(36),at,title:String(m.add.title||'').slice(0,80),text}); } if(m.del) sc=sc.filter(x=>x.id!==m.del); sc=sc.sort((a,b)=>a.at-b.at).slice(0,50); await this.s.put('sched',sc); return J({ok:true,list:sc}); }
       if(m.op==='slog') return J({rows:this.sql.exec('SELECT ts,op,detail FROM slog ORDER BY id DESC LIMIT 300').toArray()});
       if(m.op==='peakReset'){ await this.s.delete('peak'); return J({ok:true}); }
+      /* moderation inbox: reported clips, comments and web games */
+      if(m.op==='reports'){ const q=(sql,...x)=>{ try{ return this.sql.exec(sql,...x).toArray(); }catch(e){ return []; } };
+        const posts=q("SELECT p.id,p.pid,p.name,p.kind,p.cap,p.ts,p.st,COUNT(r.pid) n FROM frep r JOIN fpost p ON r.id='p:'||p.id WHERE p.st<>'gone' GROUP BY p.id ORDER BY n DESC LIMIT 100");
+        const coms=q("SELECT c.cid,c.id,c.pid,c.name,c.text,c.ts,COUNT(r.pid) n FROM frep r JOIN fcom c ON r.id='c:'||c.cid GROUP BY c.cid ORDER BY n DESC LIMIT 100");
+        const net=q('SELECT id,COUNT(*) n,MAX(ts) ts FROM netrep WHERE ts>? GROUP BY id ORDER BY n DESC LIMIT 60',Date.now()-30*864e5);
+        return J({posts,coms,net,hide:((await this.s.get('settings'))||{}).feedHide||[]}); }
+      /* stats: how many visits played each game in the last 1, 7 and 30 days (from the visit log) */
+      if(m.op==='gameStats'){ const now=Date.now(), d1={}, d7={}, d30={}, days=[];
+        for(const r of this.sql.exec('SELECT games,last FROM visit WHERE last>?',now-30*864e5)) for(const g of String(r.games||'').split(',')){ if(!g) continue; d30[g]=(d30[g]||0)+1; if(r.last>now-7*864e5) d7[g]=(d7[g]||0)+1; if(r.last>now-864e5) d1[g]=(d1[g]||0)+1; }
+        for(let i=13;i>=0;i--){ const a=now-(i+1)*864e5, b2=now-i*864e5; days.push({day:new Date(b2).toLocaleDateString('en-CA',{timeZone:'America/Toronto'}),players:this.sql.exec('SELECT COUNT(DISTINCT pid) c FROM visit WHERE last>? AND start<=?',a,b2).one().c,visits:this.sql.exec('SELECT COUNT(*) c FROM visit WHERE start>? AND start<=?',a,b2).one().c}); }
+        const tot=this.sql.exec('SELECT COUNT(*) c FROM pl').one().c, oldest=this.sql.exec('SELECT MIN(start) t FROM visit').one().t;
+        return J({d1,d7,d30,days,tot,oldest}); }
       if(m.op==='feedAll'){ const posts=this.sql.exec('SELECT p.id,p.pid,p.name,p.kind,p.mime,p.size,p.cap,p.ts,p.st,(SELECT COUNT(*) FROM frep r WHERE r.id=\'p:\'||p.id) reps,(SELECT COUNT(*) FROM flike l WHERE l.id=\'p:\'||p.id) likes FROM fpost p WHERE p.st<>\'gone\' ORDER BY p.id DESC LIMIT 300').toArray();
         const coms=this.sql.exec('SELECT cid,id,pid,name,text,ts FROM fcom ORDER BY cid DESC LIMIT 200').toArray(), reps=this.sql.exec("SELECT id,COUNT(*) n FROM frep WHERE id NOT LIKE 'p:%' GROUP BY id ORDER BY n DESC LIMIT 100").toArray(), bans=this.sql.exec('SELECT f.pid,(SELECT name FROM pl WHERE pl.pid=f.pid) name FROM fban f').toArray();
         const set=(await this.s.get('settings'))||{}; return J({posts,coms,reps,bans,hide:set.feedHide||[],approve:set.feedApprove!==false,off:!!set.feedOff}); }
@@ -2116,6 +2131,14 @@ export class Acct {
     if(req.method==='OPTIONS') return new Response(null,{headers:CORS});
     let m={}; try{ m=JSON.parse(await req.text()); }catch(e){ return J({err:'bad'},400); }
     const now=Date.now(), clean=s=>String(s||'').trim().replace(/[^\w .\-]/g,'').slice(0,20), key=s=>clean(s).toLowerCase(), pinOk=p=>/^\d{4,8}$/.test(String(p||''));
+    if(new URL(req.url).pathname==='/admin'){ if(req.headers.get('x-admin-role')!=='full') return J({err:'forbidden'},403);
+      if(m.op==='econ'){ const num=v=>{ const x=parseFloat(String(v==null?'':v).replace(/[^\d.\-]/g,'')); return isFinite(x)?Math.floor(x):0; };
+        const rows=this.sql.exec("SELECT nm,disp,ts,CASE WHEN json_valid(data) THEN json_extract(data,'$.rrCoins') END c,CASE WHEN json_valid(data) THEN json_extract(data,'$.rrCoinBank') END b,length(data) sz FROM acct").toArray().filter(r=>!OWNER_ACCTS.has(r.nm)).map(r=>({name:r.disp,coins:num(r.c),bank:(()=>{ try{ return num(JSON.parse(r.b||'{}').a); }catch(e){ return 0; } })(),ts:r.ts,sz:r.sz}));
+        const tot=rows.reduce((a,r)=>a+r.coins+r.bank,0), sorted=rows.map(r=>r.coins+r.bank).sort((a,b)=>a-b), med=sorted.length?sorted[sorted.length>>1]:0, wk=Date.now()-7*864e5;
+        const buckets=[[0,1000],[1000,10000],[10000,50000],[50000,250000],[250000,1e6],[1e6,Infinity]].map(([lo,hi])=>({lo,hi:hi===Infinity?null:hi,n:sorted.filter(v=>v>=lo&&v<hi).length}));
+        const top=rows.slice().sort((a,b)=>(b.coins+b.bank)-(a.coins+a.bank)).slice(0,25);
+        return J({accounts:rows.length,active7:rows.filter(r=>r.ts>wk).length,total:tot,median:med,avg:rows.length?Math.round(tot/rows.length):0,buckets,top}); }
+      return J({err:'op'},400); }
     /* owner devices (marked full admin on the server when you sign into the admin page) sign straight into the owner account — no PIN */
     if(m.op==='ownerAuto'){ const pid=String(m.pid||'').replace(/[^a-z0-9]/gi,'').slice(0,24); if(pid.length<8) return J({err:'no'},403);
       let lvl=null; try{ const r=await this.env.CHAT.get(this.env.CHAT.idFromName('SITE')).fetch('https://do/authpid',{method:'POST',body:JSON.stringify({pid})}); lvl=(await r.json()).lvl; }catch(e){}
