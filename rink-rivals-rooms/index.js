@@ -1017,18 +1017,19 @@ export class Site {
      never past 10× up or 7.5× down. A gentle pull back toward the real price keeps it from drifting off forever over many days. */
   async wild(group,syms){ const STEP=30000, now=Date.now(), k=Math.floor(now/STEP), OFF=-5*3600e3, dayOf=t=>Math.floor((t+OFF)/864e5);
     let W=this['wild_'+group]; if(!W){ W=(await this.s.get('wild:'+group))||{k,s:{}}; this['wild_'+group]=W; }
-    const caps=()=>({up:+(1.5+Math.random()*8.5).toFixed(2),dn:+(1.5+Math.random()*6).toFixed(2)});
-    for(const sy of syms) if(!W.s[sy]){ const c=caps(); W.s[sy]={x:0,x0:0,day:dayOf(now),up:c.up,dn:c.dn,f:[1],h:[]}; }
+    const hr=(t)=>{ let h=2166136261; for(const ch of t) h=Math.imul(h^ch.charCodeAt(0),16777619); return ((h>>>0)%100000)/100000; };   /* same limits all day, even after a restart */
+    const caps=(sy,d)=>({up:+(1.5+hr(sy+'u'+d)*8.5).toFixed(2),dn:+(1.5+hr(sy+'d'+d)*6).toFixed(2)});
+    let dirty=false; for(const sy of syms) if(!W.s[sy]){ const d=dayOf(now), c=caps(sy,d); W.s[sy]={x:0,x0:0,day:d,up:c.up,dn:c.dn,f:[1],h:[]}; dirty=true; }
     const gauss=()=>{ let u=0,v=0; while(!u) u=Math.random(); while(!v) v=Math.random(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); };
     const n=Math.max(0,Math.min(k-(W.k||k),3000));
     for(let i=1;i<=n;i++){ const t=(k-n+i)*STEP, d=dayOf(t);
       for(const sy of syms){ const st=W.s[sy]; if(!st) continue;
-        if(st.day!==d){ st.day=d; st.x0=st.x; const c=caps(); st.up=c.up; st.dn=c.dn; }
+        if(st.day!==d){ st.day=d; st.x0=st.x; const c=caps(sy,d); st.up=c.up; st.dn=c.dn; }
         let dx=.03*gauss()-.0004*st.x; if(Math.random()<.004) dx+=(Math.random()<.5?-1:1)*(.1+Math.random()*.3);   /* now and then a sudden jump */
         const lo=st.x0-Math.log(st.dn), hi=st.x0+Math.log(st.up); let x=st.x+dx; if(x>hi) x=hi-(x-hi); if(x<lo) x=lo+(lo-x); st.x=Math.max(lo,Math.min(hi,x));
         st.f.push(+Math.exp(st.x).toFixed(5)); if(st.f.length>120) st.f.splice(0,st.f.length-120);
         if((k-n+i)%10===0){ st.h.push([t,+Math.exp(st.x).toFixed(5)]); if(st.h.length>300) st.h.splice(0,st.h.length-300); } } }
-    W.k=k; if(n>0&&now-(W.saved||0)>60000){ W.saved=now; try{ await this.s.put('wild:'+group,W); }catch(e){} }
+    W.k=k; if(n>0||dirty){ try{ await this.s.put('wild:'+group,W); }catch(e){} }
     return W.s; }
   wInit(){ if(this.wOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS warn(id INTEGER PRIMARY KEY AUTOINCREMENT, pid TEXT, name TEXT, text TEXT, ts INTEGER, ack INTEGER DEFAULT 0, by TEXT)'); this.sql.exec('CREATE INDEX IF NOT EXISTS ix_warn ON warn(pid)'); this.wOk=1; }
   queue(pid,kind,data,ts){ this.sql.exec('INSERT INTO cmd(pid,kind,data,ts) VALUES(?,?,?,?)',pid,kind,JSON.stringify(data||{}),ts||Date.now()); }
