@@ -1012,6 +1012,24 @@ export class Site {
   tpSettle(){ const now=Date.now(); if(this.tpT&&now-this.tpT<60000) return; this.tpT=now; this.tpInit(); for(const t of this.sql.exec("SELECT * FROM tp WHERE st='open' AND ts<? LIMIT 50",now-2*864e5).toArray()){ const G=JSON.parse(t.give); this.sql.exec("UPDATE tp SET st='expired' WHERE id=?",t.id); this.queue(t.a,'cards',{ids:G.cards,n:G.coins,why:`Your trade offer to ${t.bname} expired, so your side came back`}); } }
   shInit(){ if(this.shOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS shp(id INTEGER PRIMARY KEY AUTOINCREMENT, pid TEXT, name TEXT, item TEXT, price INTEGER, st TEXT, ts INTEGER)'); this.sql.exec('CREATE TABLE IF NOT EXISTS sho(pid TEXT PRIMARY KEY, title TEXT, emo TEXT)'); this.shOk=1; }
   ctInit(){ if(this.ctOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS ctc(pid TEXT, k TEXT, qty INTEGER, PRIMARY KEY(pid,k))'); this.sql.exec('CREATE TABLE IF NOT EXISTS cto(k TEXT, ts INTEGER)'); this.ctOk=1; }
+  /* "wild" markets (owner's request, Dec 2026): on top of the real price, every coin and stock takes a big random step every 30 seconds.
+     Each one gets its own daily limits, picked fresh every day (Toronto time): up to 1.5×–10× above and 1.5×–7.5× below that day's opening level,
+     never past 10× up or 7.5× down. A gentle pull back toward the real price keeps it from drifting off forever over many days. */
+  async wild(group,syms){ const STEP=30000, now=Date.now(), k=Math.floor(now/STEP), OFF=-5*3600e3, dayOf=t=>Math.floor((t+OFF)/864e5);
+    let W=this['wild_'+group]; if(!W){ W=(await this.s.get('wild:'+group))||{k,s:{}}; this['wild_'+group]=W; }
+    const caps=()=>({up:+(1.5+Math.random()*8.5).toFixed(2),dn:+(1.5+Math.random()*6).toFixed(2)});
+    for(const sy of syms) if(!W.s[sy]){ const c=caps(); W.s[sy]={x:0,x0:0,day:dayOf(now),up:c.up,dn:c.dn,f:[1],h:[]}; }
+    const gauss=()=>{ let u=0,v=0; while(!u) u=Math.random(); while(!v) v=Math.random(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); };
+    const n=Math.max(0,Math.min(k-(W.k||k),3000));
+    for(let i=1;i<=n;i++){ const t=(k-n+i)*STEP, d=dayOf(t);
+      for(const sy of syms){ const st=W.s[sy]; if(!st) continue;
+        if(st.day!==d){ st.day=d; st.x0=st.x; const c=caps(); st.up=c.up; st.dn=c.dn; }
+        let dx=.03*gauss()-.0004*st.x; if(Math.random()<.004) dx+=(Math.random()<.5?-1:1)*(.1+Math.random()*.3);   /* now and then a sudden jump */
+        const lo=st.x0-Math.log(st.dn), hi=st.x0+Math.log(st.up); let x=st.x+dx; if(x>hi) x=hi-(x-hi); if(x<lo) x=lo+(lo-x); st.x=Math.max(lo,Math.min(hi,x));
+        st.f.push(+Math.exp(st.x).toFixed(5)); if(st.f.length>120) st.f.splice(0,st.f.length-120);
+        if((k-n+i)%10===0){ st.h.push([t,+Math.exp(st.x).toFixed(5)]); if(st.h.length>300) st.h.splice(0,st.h.length-300); } } }
+    W.k=k; if(n>0&&now-(W.saved||0)>60000){ W.saved=now; try{ await this.s.put('wild:'+group,W); }catch(e){} }
+    return W.s; }
   wInit(){ if(this.wOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS warn(id INTEGER PRIMARY KEY AUTOINCREMENT, pid TEXT, name TEXT, text TEXT, ts INTEGER, ack INTEGER DEFAULT 0, by TEXT)'); this.sql.exec('CREATE INDEX IF NOT EXISTS ix_warn ON warn(pid)'); this.wOk=1; }
   queue(pid,kind,data,ts){ this.sql.exec('INSERT INTO cmd(pid,kind,data,ts) VALUES(?,?,?,?)',pid,kind,JSON.stringify(data||{}),ts||Date.now()); }
   banFor(pid,iph,name,fp){ const now=Date.now(); for(const k of ['p:'+pid,'n:'+String(name||'').toLowerCase(),...(fp?['f:'+fp]:[])]){ const r=this.sql.exec('SELECT reason,until FROM sban WHERE k=?',k).toArray()[0]; if(r&&(r.until===0||r.until>now)) return {reason:r.reason||'',until:r.until}; } return null; }
@@ -1555,14 +1573,15 @@ export class Site {
     /* ---------- Rival Crypto: joke coins that follow real crypto prices, plus hype events and mining rigs ---------- */
     if(url.pathname.startsWith('/cr/')){ const now=Date.now(), FEE=.015;
       if(!this.crOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS crh(pid TEXT, name TEXT, sym TEXT, qty REAL, cost REAL, PRIMARY KEY(pid,sym))'); this.sql.exec('CREATE TABLE IF NOT EXISTS crlog(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, pid TEXT, name TEXT, sym TEXT, qty REAL, px REAL, side TEXT)'); this.sql.exec('CREATE TABLE IF NOT EXISTS crr(pid TEXT PRIMARY KEY, name TEXT, rigs TEXT, last INTEGER, acc REAL, oc INTEGER, ocn INTEGER, off INTEGER)'); this.crOk=1; }
-      const CL=[['BTC','Bitcorn','🌽','BTC-USD',1/50,'The OG coin'],['ETH','Etherium','💠','ETH-USD',1/2,'Smart coin'],['DOGE','Doggocoin','🐶','DOGE-USD',4000,'Much wow'],['SOL','Solarana','☀️','SOL-USD',5,'Super fast'],['XRP','Ripplez','🌊','XRP-USD',300,'Bank coin'],['ADA','Cardanya','🃏','ADA-USD',1500,'Science coin'],['SHIB','Shibu Inu','🦊','SHIB-USD',5e7,'Doggo’s cousin'],['LTC','Litecorn','🪶','LTC-USD',6,'Lighter Bitcorn'],['DOT','Polkadoodle','🎯','DOT-USD',400,'Connects chains'],['LINK','Chainlinky','🔗','LINK-USD',30,'Data coin'],['AVAX','Avalanch','🏔️','AVAX-USD',40,'Snowy coin']];
+      const CL=[['BTC','Bitcorn','🌽','BTC-USD',1/50,'The OG coin'],['ETH','Etherium','💠','ETH-USD',1/2,'Smart coin'],['DOGE','Doggocoin','🐶','DOGE-USD',4000,'Much wow'],['SOL','Solarana','☀️','SOL-USD',5,'Super fast'],['XRP','Ripplez','🌊','XRP-USD',300,'Bank coin'],['ADA','Cardanya','🃏','ADA-USD',1500,'Science coin'],['SHIB','Shibu Inu','🦊','SHIB-USD',5e7,'Doggo’s cousin'],['LTC','Litecorn','🪶','LTC-USD',6,'Lighter Bitcorn'],['DOT','Polkadoodle','🎯','DOT-USD',400,'Connects chains'],['LINK','Chainlinky','🔗','LINK-USD',30,'Data coin'],['AVAX','Avalanch','🏔️','AVAX-USD',40,'Snowy coin'],['BNB','Binancy','🟡','BNB-USD',2,'Exchange coin'],['TRX','Tronix','🔺','TRX-USD',2000,'Fast tokens'],['TON','Tonkoin','💎','TON11419-USD',800,'Chat app coin'],['XLM','Stellur','✨','XLM-USD',5000,'Space money'],['UNI','Unicorny','🦄','UNI7083-USD',150,'Trading coin'],['NEAR','Nearby','📍','NEAR-USD',200,'Easy apps'],['ATOM','Atomz','⚛️','ATOM-USD',500,'Chain of chains'],['PEPE','Pepper','🐸','PEPE24478-USD',1e8,'Meme frog'],['BCH','Bitcorn Cash','💵','BCH-USD',3,'Bitcorn’s twin'],['HBAR','Hashbar','🍫','HBAR-USD',10000,'Sweet ledger'],['ETC','Etherium Classic','🏛️','ETC-USD',100,'The old Etherium'],['APT','Aptoz','🛸','APT21794-USD',1500,'Spaceship speed'],['FIL','File Cabinet','🗄️','FIL-USD',1200,'Cloud storage'],['ICP','Internet Cookie','🍪','ICP-USD',300,'Web computer'],['SUI','Suishi','🍣','SUI20947-USD',800,'Speedy sushi']];
       const load=async()=>{ if(this.crQ&&now-this.crQ.t<60000) return this.crQ; let q=null;
-        try{ const d=await fetch('https://query1.finance.yahoo.com/v7/finance/spark?symbols='+CL.map(x=>x[3]).join(',')+'&range=1d&interval=15m',{headers:{'user-agent':'Mozilla/5.0'}}).then(r=>r.json()); q={};
-          for(const it of (d.spark&&d.spark.result)||[]){ const R=(it.response||[])[0]; if(!R||!R.meta) continue; const px=+R.meta.regularMarketPrice; if(!(px>0)) continue; const cl=((R.indicators||{}).quote||[{}])[0].close||[];
+        try{ const grp=[]; for(let i=0;i<CL.length;i+=15) grp.push(CL.slice(i,i+15).map(x=>x[3]).join(','));
+          const res=await Promise.all(grp.map(g=>fetch('https://query1.finance.yahoo.com/v7/finance/spark?symbols='+g+'&range=1d&interval=15m',{headers:{'user-agent':'Mozilla/5.0'}}).then(r=>r.json()).catch(()=>({})))); q={};
+          for(const it of res.flatMap(d=>(d.spark&&d.spark.result)||[])){ const R=(it.response||[])[0]; if(!R||!R.meta) continue; const px=+R.meta.regularMarketPrice; if(!(px>0)) continue; const cl=((R.indicators||{}).quote||[{}])[0].close||[];
             q[it.symbol]={px,prev:+(R.meta.chartPreviousClose||px),pts:cl.filter(v=>v!=null).slice(-48)}; } }catch(e){}
-        if(q&&Object.keys(q).length>=5){ this.crQ={t:now,q}; await this.s.put('crQ',this.crQ); return this.crQ; }
+        if(q&&Object.keys(q).length>=5){ if(this.crQ&&this.crQ.q) for(const k2 in this.crQ.q) if(!q[k2]) q[k2]=this.crQ.q[k2]; this.crQ={t:now,q}; await this.s.put('crQ',this.crQ); return this.crQ; }
         return this.crQ||(this.crQ=(await this.s.get('crQ'))||{t:0,q:{}}); };
-      const Q=(await load()).q;
+      const Q=(await load()).q, WX=await this.wild('cr',CL.filter(c=>Q[c[3]]).map(c=>c[0])), wm=sy=>WX[sy]?Math.exp(WX[sy].x):1;
       /* hype events: every 40 minutes there is a 70% chance one coin gets a hype event. Everyone sees the same one (seeded by the time slot).
          The price ramps for 6 minutes, holds for 8, then slowly drifts back to the real price over 40 minutes. */
       const SLOT=2400000, rnd=s=>{ let x=Math.sin(s*9301+49297)*233280; return x-Math.floor(x); };
@@ -1575,9 +1594,9 @@ export class Site {
       const EVS=await (async()=>{ const st=(await this.s.get('settings'))||{}; return {...(st.events||{}),...autoEv(now).f}; })();
       if(EVS.hype){ const S2=600000, k0=Math.floor(now/S2); for(let k=k0-5;k<=k0;k++){ const e=evOf(k*S2/SLOT+.5); if(e){ e.start=k*S2+60000; if(e.start<=now) EV0.push(e); } } }
       const EV=EV0, mult=s=>{ let m=1; for(const e of EV) if(e.sym===s) m*=1+e.amt*hypeF(e); return m; };
-      const px=s=>{ const c=CL.find(x=>x[0]===s); const r=c&&Q[c[3]]; return r?+(r.px*c[4]*mult(s)).toFixed(4):0; };
-      const quotes=()=>CL.filter(c=>Q[c[3]]).map(c=>{ const r=Q[c[3]], p=px(c[0]), pr=r.prev*c[4], e=EV.find(x=>x.sym===c[0]&&hypeF(x)>0);
-        return {s:c[0],n:c[1],ic:c[2],what:c[5],px:p,chg:+((p-pr)/pr*100).toFixed(2),pts:r.pts.map(v=>+(v*c[4]).toFixed(4)).concat([p]),hype:e?{kind:e.kind,txt:e.txt,pct:+(e.amt*hypeF(e)*100).toFixed(1)}:null}; });
+      const px=s=>{ const c=CL.find(x=>x[0]===s); const r=c&&Q[c[3]]; return r?+(r.px*c[4]*mult(s)*wm(s)).toFixed(4):0; };
+      const quotes=()=>CL.filter(c=>Q[c[3]]).map(c=>{ const r=Q[c[3]], p=px(c[0]), w=WX[c[0]], pr=r.prev*c[4]*(w?Math.exp(w.x0):1), e=EV.find(x=>x.sym===c[0]&&hypeF(x)>0), base=r.px*c[4]*mult(c[0]);
+        return {s:c[0],n:c[1],ic:c[2],what:c[5],px:p,chg:+((p-pr)/pr*100).toFixed(2),pts:w?w.f.slice(-60).map(v=>+(base*v).toFixed(4)):r.pts.map(v=>+(v*c[4]).toFixed(4)).concat([p]),cap:w?{up:w.up,dn:w.dn}:null,hype:e?{kind:e.kind,txt:e.txt,pct:+(e.amt*hypeF(e)*100).toFixed(1)}:null}; });
       const RIGS=[['potato','🥔','Potato PC',500,20],['laptop','💻','Gaming Laptop',2000,90],['gpu','🖥️','GPU Tower',8000,400],['farm','🏭','Mining Farm',30000,1600],['quantum','⚛️','Quantum Rig',120000,7000]];
       const rigCost=(k,have)=>{ const r=RIGS.find(x=>x[0]===k); return r?Math.round(r[3]*(1+.5*(have||0))):0; };
       if(url.pathname==='/cr/quotes') return new Response(JSON.stringify({q:quotes(),fee:FEE,rigs:RIGS,ts:this.crQ&&this.crQ.t,now}),{headers:{...CORS,'content-type':'application/json','cache-control':'public, max-age=15'}});
@@ -1645,7 +1664,7 @@ export class Site {
       return J({err:'nf'},404); }
     if(url.pathname.startsWith('/rs/')){ const now=Date.now(), FEE=.01;
       if(!this.rsOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS rsh(pid TEXT, name TEXT, sym TEXT, qty INTEGER, cost INTEGER, PRIMARY KEY(pid,sym))'); this.sql.exec('CREATE TABLE IF NOT EXISTS rslog(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, pid TEXT, name TEXT, sym TEXT, qty INTEGER, px REAL, side TEXT)'); this.rsOk=1; }
-      const LIST=[['AMZN','Amazin','📦','Online shopping'],['AAPL','Pear','🍐','Phones & laptops'],['MSFT','Microsorta','🪟','Computers & games'],['GOOGL','Goggle','🔍','Search & videos'],['TSLA','Teslo','⚡','Electric cars'],['NVDA','Nvidio','🎮','Graphics chips'],['NFLX','Netflicks','🍿','Streaming'],['META','Metta','👓','Social apps'],['DIS','Dizney','🏰','Movies & parks'],['NKE','Nikey','👟','Sneakers'],['SBUX','Starbacks','☕','Coffee'],['MCD',"McDougal's",'🍔','Burgers'],['KO','Koka-Kola','🥤','Soda'],['RBLX','Robloxy','🧱','Kids games'],['NTDOY','Nintenda','🍄','Game consoles'],['SONY','Sonny','🎧','PlayStation & TVs'],['WMT','Wallmert','🛒','Stores'],['SPOT','Spotifly','🎵','Music'],['UBER','Ubber','🚗','Rides'],['AMD','AMDee','💻','Computer chips'],['RY','Royal Bank of Rivals','🏦','Canadian bank'],['BNS','Royal Bank of Arcade','🏛️','Canadian bank'],['TD','Toronto Arcade Bank','🏦','Canadian bank'],['SHOP','Shopifly','🛍️','Online stores'],['QSR','Tim Hortonz','🍩','Coffee & donuts'],['EA','Electronic Arcs','🎮','Video games'],['HSY',"Hershy's",'🍫','Chocolate'],['MAT','Mattle','🧸','Toys'],['HAS','Hasbru','🎲','Board games & toys'],['COST','Costgo','🛒','Big warehouse stores'],['CMG','Chipotlay','🌯','Burritos']];
+      const LIST=[['AMZN','Amazin','📦','Online shopping'],['AAPL','Pear','🍐','Phones & laptops'],['MSFT','Microsorta','🪟','Computers & games'],['GOOGL','Goggle','🔍','Search & videos'],['TSLA','Teslo','⚡','Electric cars'],['NVDA','Nvidio','🎮','Graphics chips'],['NFLX','Netflicks','🍿','Streaming'],['META','Metta','👓','Social apps'],['DIS','Dizney','🏰','Movies & parks'],['NKE','Nikey','👟','Sneakers'],['SBUX','Starbacks','☕','Coffee'],['MCD',"McDougal's",'🍔','Burgers'],['KO','Koka-Kola','🥤','Soda'],['RBLX','Robloxy','🧱','Kids games'],['NTDOY','Nintenda','🍄','Game consoles'],['SONY','Sonny','🎧','PlayStation & TVs'],['WMT','Wallmert','🛒','Stores'],['SPOT','Spotifly','🎵','Music'],['UBER','Ubber','🚗','Rides'],['AMD','AMDee','💻','Computer chips'],['RY','Royal Bank of Rivals','🏦','Canadian bank'],['BNS','Royal Bank of Arcade','🏛️','Canadian bank'],['TD','Toronto Arcade Bank','🏦','Canadian bank'],['SHOP','Shopifly','🛍️','Online stores'],['QSR','Tim Hortonz','🍩','Coffee & donuts'],['EA','Electronic Arcs','🎮','Video games'],['HSY',"Hershy's",'🍫','Chocolate'],['MAT','Mattle','🧸','Toys'],['HAS','Hasbru','🎲','Board games & toys'],['COST','Costgo','🛒','Big warehouse stores'],['CMG','Chipotlay','🌯','Burritos'],['PYPL','PayPail','🪣','Online payments'],['ADBE','Adobi','🎨','Art & photo apps'],['INTC','Intell','🧠','Computer chips'],['PEP','Pepsy','🥤','Soda & snacks'],['TGT','Targit','🎯','Stores'],['TTWO','Take-Three','🕹️','Video games'],['F','Fjord','🚙','Trucks & cars'],['GM','General Motorz','🚗','Cars'],['BA','Boing','✈️','Airplanes'],['V','Vizza','💳','Credit cards'],['MA','MasterCart','💳','Credit cards'],['LULU','Lululime','🧘','Sportswear'],['PINS','Pinterust','📌','Idea boards'],['SNAP','Snapchap','👻','Photo app'],['ABNB','AirBnBee','🏠','Places to stay'],['CROX','Crocz','🐊','Comfy shoes'],['DPZ','Dominoz','🍕','Pizza'],['YUM','Yum Yum Brands','🍗','Fast food'],['HMC','Hondo','🏍️','Cars & bikes']];
       const load=async()=>{ if(this.rsQ&&now-this.rsQ.t<60000) return this.rsQ; let q=null;
         try{ const grp=[]; for(let i=0;i<LIST.length;i+=15) grp.push(LIST.slice(i,i+15).map(x=>x[0]).join(','));
           const res=await Promise.all(grp.map(g=>fetch('https://query1.finance.yahoo.com/v7/finance/spark?symbols='+g+'&range=5d&interval=1h',{headers:{'user-agent':'Mozilla/5.0'}}).then(r=>r.json()).catch(()=>({})))); q={};
@@ -1653,17 +1672,20 @@ export class Site {
             const pts=[]; let prev=null; for(let i=0;i<ts.length;i++){ if(cl[i]==null) continue; pts.push(+cl[i].toFixed(2)); if(ts[i]<reg.start) prev=cl[i]; }
             const px=+m.regularMarketPrice; if(!(px>0)) continue; prev=prev||m.previousClose||m.chartPreviousClose||px; const t=now/1000;
             q[it.symbol]={px:+px.toFixed(2),prev:+(+prev).toFixed(2),pts:pts.slice(-40),open:t>=reg.start&&t<reg.end}; } }catch(e){}
-        if(q&&Object.keys(q).length>=5){ this.rsQ={t:now,q}; await this.s.put('rsQ',this.rsQ); return this.rsQ; }
+        if(q&&Object.keys(q).length>=5){ if(this.rsQ&&this.rsQ.q) for(const k2 in this.rsQ.q) if(!q[k2]) q[k2]=this.rsQ.q[k2]; this.rsQ={t:now,q}; await this.s.put('rsQ',this.rsQ); return this.rsQ; }
         return this.rsQ||(this.rsQ=(await this.s.get('rsQ'))||{t:0,q:{}}); };
-      const Q=(await load()).q;
-      const quotes=()=>LIST.filter(([s])=>Q[s]).map(([s,n,ic,what])=>({s,n,ic,what,px:Q[s].px,chg:+((Q[s].px-Q[s].prev)/Q[s].prev*100).toFixed(2),pts:Q[s].pts,open:Q[s].open}));
+      const Q0=(await load()).q, WX=await this.wild('rs',LIST.filter(([s])=>Q0[s]).map(([s])=>s)), Q={};
+      for(const sy in Q0){ const r=Q0[sy], w=WX[sy]; Q[sy]=w?{...r,real:r.px,px:Math.max(.01,+(r.px*Math.exp(w.x)).toFixed(2)),prev:Math.max(.01,+(r.prev*Math.exp(w.x0)).toFixed(2)),pts:w.f.slice(-60).map(v=>+(r.px*v).toFixed(2)),cap:{up:w.up,dn:w.dn}}:r; }
+      const quotes=()=>LIST.filter(([s])=>Q[s]).map(([s,n,ic,what])=>({s,n,ic,what,cap:Q[s].cap||null,px:Q[s].px,chg:+((Q[s].px-Q[s].prev)/Q[s].prev*100).toFixed(2),pts:Q[s].pts,open:Q[s].open}));
       /* price history for the chart: 1 day, 5 days, 1 month or 1 year */
       if(url.pathname==='/rs/hist'){ const sym=String(url.searchParams.get('s')||'').toUpperCase(), r=String(url.searchParams.get('r')||'5d'); if(!LIST.some(x=>x[0]===sym)) return J({err:'nf'},404);
         const RG={'1d':['1d','5m',120000],'5d':['5d','30m',600000],'1mo':['1mo','1d',1800000],'1y':['1y','1wk',3600000]}[r]; if(!RG) return J({err:'bad'},400);
-        this.rsH=this.rsH||new Map(); const key=sym+'|'+r, c=this.rsH.get(key); if(c&&now-c.t<RG[2]) return J(c.d);
+        const w=WX[sym], qq=Q0[sym]; if(w&&qq&&r==='1d'&&w.h.length>4){ const pts=w.h.map(([t,v])=>+(qq.px*v).toFixed(2)).concat([Q[sym].px]), tt=w.h.map(([t])=>t).concat([now]); return J({s:sym,r,pts,ts:tt,hi:Math.max(...pts),lo:Math.min(...pts)}); }
+        const scl=(d)=>{ if(!w||!d||!d.pts||!d.pts.length) return d; const f=Q[sym].px/d.pts[d.pts.length-1]; const pts=d.pts.map(v=>+(v*f).toFixed(2)); return {...d,pts,hi:Math.max(...pts),lo:Math.min(...pts)}; };
+        this.rsH=this.rsH||new Map(); const key=sym+'|'+r, c=this.rsH.get(key); if(c&&now-c.t<RG[2]) return J(scl(c.d));
         try{ const res=await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${sym}?range=${RG[0]}&interval=${RG[1]}`,{headers:{'user-agent':'Mozilla/5.0'}}); const d=await res.json(), R0=d.chart.result[0], ts=R0.timestamp||[], cl=R0.indicators.quote[0].close||[];
           const pts=[], tt=[]; for(let i=0;i<ts.length;i++) if(cl[i]!=null){ pts.push(+cl[i].toFixed(2)); tt.push(ts[i]*1000); } const out={s:sym,r,pts,ts:tt,hi:Math.max(...pts),lo:Math.min(...pts)};
-          if(pts.length){ this.rsH.set(key,{t:now,d:out}); if(this.rsH.size>300) this.rsH.clear(); } return J(out); }catch(e){ return c?J(c.d):J({err:'net'},502); } }
+          if(pts.length){ this.rsH.set(key,{t:now,d:out}); if(this.rsH.size>300) this.rsH.clear(); } return J(scl(out)); }catch(e){ return c?J(scl(c.d)):J({err:'net'},502); } }
       /* market news: real-company movers, big player trades and team-market headlines */
       if(url.pathname==='/rs/news'){ const Lq=quotes(), out=[]; const nm=s=>{ const x=LIST.find(y=>y[0]===s); return x?x[2]+' '+x[1]:s; };
         for(const x of [...Lq].sort((a,b)=>b.chg-a.chg).slice(0,3)) if(x.chg>0) out.push({ic:'🚀',t:`${x.ic} ${x.n} is up ${x.chg.toFixed(1)}% today, now ${x.px} 🪙`,ts:this.rsQ.t,k:'up',s:x.s});
