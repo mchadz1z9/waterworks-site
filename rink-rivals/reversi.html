@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,torus,group,pool} from './ak3d.js';
 /* Reversi: trap your rival's discs between yours to flip them. Most discs at the end wins. */
 (function(){
 const W=640, H=820, N=8, CS=72, OX=(W-N*CS)/2, OY=150;
@@ -57,37 +59,46 @@ function end(){ G.over=true; const [a,c]=counts(); const win=a>c; let sc;
   setTimeout(()=>AK.over({score:sc,txt:a+' – '+c,title,win:G.mode==='2p'||win,stats:[[G.mode==='2p'?'Black':'Your discs',a],[G.mode==='2p'?'White':'CPU discs',c],['Moves',G.moves]]}),1200); }
 function update(dt){ if(!G) return; G.t+=dt; G.msgT+=dt; for(const k in G.flipAnim){ G.flipAnim[k]+=dt; if(G.flipAnim[k]>.3) delete G.flipAnim[k]; }
   if(G.over) return; if(isCpu(G.turn)){ G.cpuT+=dt; if(G.cpuT>.55){ const m=cpuPick(G.b,-1,G.mode); if(m>=0) doMove(m); else advance(); } } }
-function disc(g,x,y,v,k){ const sx=Math.abs(Math.cos(k*Math.PI)); g.save(); g.translate(x,y); g.scale(Math.max(.08,sx),1);
-  g.fillStyle='rgba(0,0,0,.3)'; g.beginPath(); g.arc(2,4,CS*.38,0,7); g.fill();
-  g.fillStyle=v===1?'#18181b':'#fafafa'; g.beginPath(); g.arc(0,0,CS*.38,0,7); g.fill();
-  g.fillStyle=v===1?'#3f3f46':'#e4e4e7'; g.beginPath(); g.arc(0,0,CS*.28,0,7); g.fill();
-  g.fillStyle=v===1?'rgba(255,255,255,.18)':'rgba(255,255,255,.9)'; g.beginPath(); g.ellipse(-CS*.1,-CS*.14,CS*.12,CS*.06,-.5,0,7); g.fill(); g.restore(); }
-function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#064e3b'); bg.addColorStop(1,'#022c22'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+const U=1/40; let V, discs, hints, lastRing, hov=-1;
+function cellXY(i){ return [OX+(i%N+.5)*CS, OY+(Math.floor(i/N)+.5)*CS]; }
+function build3d(){ V=view3d({unit:U,bg:0x032b22,cam:[0,27,14.5],look:[0,0,1.3],fov:42,ground:null,groundTint:0x14532d});
+  V.sun.position.set(-6,16,8);
+  const tbl=cyl(14,14,.4,0x3f2a1d,{roughness:.8},48); V.put(tbl,W/2,OY+N*CS/2,-.45); V.board.add(tbl);
+  const base=box(N*CS*U+.7,.4,N*CS*U+.7,0x14532d,{roughness:.6}); V.put(base,W/2,OY+N*CS/2,-.2); base.receiveShadow=true; V.board.add(base);
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++){ const t=box(CS*U*.96,.08,CS*U*.96,(r+c)%2?0x15803d:0x178a42,{roughness:.7}); V.put(t,OX+(c+.5)*CS,OY+(r+.5)*CS,.04); t.castShadow=false; t.receiveShadow=true; V.board.add(t); }
+  for(const [x,y] of [[2,2],[6,2],[2,6],[6,6]]){ const d=cyl(.07,.07,.02,0x052e16,{},10); V.put(d,OX+x*CS,OY+y*CS,.09); V.board.add(d); }
+  const dg=new THREE.CylinderGeometry(CS*U*.38,CS*U*.38,.09,32);
+  discs=pool(V.board,()=>{ const a=new THREE.Mesh(dg,mat(0x18181b,{roughness:.35})), b=new THREE.Mesh(dg,mat(0xfafafa,{roughness:.35})); a.position.y=.045; b.position.y=-.045; a.castShadow=b.castShadow=true; const g=group(group(a,b)); return g; });
+  const hg=new THREE.CylinderGeometry(.2,.2,.03,16);
+  hints=pool(V.board,()=>new THREE.Mesh(hg,mat(0x000000,{transparent:true,opacity:.35})));
+  lastRing=torus(CS*U*.44,.04,0xfacc15,{emissive:0xfacc15,emissiveIntensity:.6}); lastRing.rotation.x=Math.PI/2; V.board.add(lastRing);
+}
+function draw(g){ g.clearRect(0,0,W,H); if(!G){ if(V){ discs([]); hints([]); lastRing.visible=false; V.render(1/60); } return; }
+  const list=[]; for(let i=0;i<64;i++) if(G.b[i]) list.push(G.cells?.[i]||((G.cells??={})[i]={i}));
+  discs(list,(m,o)=>{ const i=o.i, [x,y]=cellXY(i), k=G.flipAnim[i]!==undefined?1-G.flipAnim[i]/.3:0, v=G.b[i];
+    V.put(m,x,y,.14+Math.sin(k*Math.PI)*.8); m.children[0].rotation.x=(v===1?0:Math.PI)+k*Math.PI; });
+  const showHints=!G.over&&!isCpu(G.turn); const L=showHints?moves(G.b,G.turn):[];
+  hints(L.map(i=>({i})).map(o=>(G.hs??={})[o.i+'_'+G.turn]||(G.hs[o.i+'_'+G.turn]=o)),(m,o)=>{ const [x,y]=cellXY(o.i); V.put(m,x,y,.1); m.material=mat(G.turn===1?0x000000:0xffffff,{transparent:true,opacity:o.i===hov?.8:.5}); m.scale.setScalar(o.i===hov?2.2:1); });
+  lastRing.visible=G.last>=0; if(G.last>=0){ const [x,y]=cellXY(G.last); V.put(lastRing,x,y,.1); }
+  V.render(1/60);
   const [a,c]=counts(); const names=G.mode==='2p'?['Black','White']:['You','CPU'];
   for(let p=0;p<2;p++){ const x=p?W-220:20, me=p?-1:1, on=G.turn===me&&!G.over; rr(x,28,200,76,18); g.fillStyle=on?'#facc15':'#065f46'; g.fill();
-    disc(g,x+42,66,me,0); T(names[p]+'  '+(p?c:a),x+120,66,26,on?'#052e16':'#d1fae5','center',700); }
+    g.fillStyle=me===1?'#18181b':'#fafafa'; g.beginPath(); g.arc(x+42,66,26,0,7); g.fill(); T(names[p]+'  '+(p?c:a),x+120,66,26,on?'#052e16':'#d1fae5','center',700); }
   const msg=G.over?'':G.msgT<1.6&&G.msg?G.msg:isCpu(G.turn)?'CPU is thinking…':(G.mode==='2p'?names[G.turn===1?0:1]+' to move':'Your move');
   T(msg,W/2,128,20,'#a7f3d0','center',600);
-  rr(OX-12,OY-12,N*CS+24,N*CS+24,18); g.fillStyle='#14532d'; g.fill();
-  for(let r=0;r<N;r++) for(let cc=0;cc<N;cc++){ g.fillStyle=(r+cc)%2?'#15803d':'#178a42'; g.fillRect(OX+cc*CS,OY+r*CS,CS,CS); }
-  g.strokeStyle='rgba(0,0,0,.25)'; g.lineWidth=2; for(let i=0;i<=N;i++){ g.beginPath(); g.moveTo(OX+i*CS,OY); g.lineTo(OX+i*CS,OY+N*CS); g.stroke(); g.beginPath(); g.moveTo(OX,OY+i*CS); g.lineTo(OX+N*CS,OY+i*CS); g.stroke(); }
-  g.fillStyle='rgba(0,0,0,.4)'; for(const [x,y] of [[2,2],[6,2],[2,6],[6,6]]){ g.beginPath(); g.arc(OX+x*CS,OY+y*CS,5,0,7); g.fill(); }
-  const showHints=!G.over&&!isCpu(G.turn); const L=showHints?moves(G.b,G.turn):[];
-  for(const i of L){ g.fillStyle=G.turn===1?'rgba(0,0,0,.28)':'rgba(255,255,255,.38)'; g.beginPath(); g.arc(OX+(i%N+.5)*CS,OY+(Math.floor(i/N)+.5)*CS,9,0,7); g.fill(); }
-  for(let i=0;i<64;i++) if(G.b[i]){ const k=G.flipAnim[i]!==undefined?1-G.flipAnim[i]/.3:0; const v=k>.5?-G.b[i]:G.b[i]; disc(g,OX+(i%N+.5)*CS,OY+(Math.floor(i/N)+.5)*CS,v,k); }
-  if(G.last>=0){ g.strokeStyle='#facc15'; g.lineWidth=3; rr(OX+(G.last%N)*CS+4,OY+Math.floor(G.last/N)*CS+4,CS-8,CS-8,10); g.stroke(); }
-  T('Corners can never be flipped. Grab them!',W/2,OY+N*CS+50,18,'rgba(209,250,229,.6)','center',500);
+  T('Corners can never be flipped. Grab them!',W/2,H-28,18,'rgba(209,250,229,.6)','center',500);
 }
 AK.init({ id:'reversi', goals:[[800,'Beat the Easy CPU',100],[2000,'Beat the Hard CPU',400],[2600,'Beat Hard CPU by 30+',800]],
-  title:'Reversi', icon:'⚫', W, H, accent:'#22c55e', sub:'Trap discs to flip them. Most discs wins!',
+  title:'Reversi 3D', icon:'⚫', W, H, accent:'#22c55e', sub:'Trap discs to flip them. Most discs wins!',
   modes:[{k:'easy',n:'vs Easy CPU',d:'Learn the moves'},{k:'hard',n:'vs Hard CPU',d:'Looks ahead, loves corners'},{k:'2p',n:'2 players',d:'Pass and play'}],
   how:'You play <b>black</b> and go first. Place a disc so that it traps a straight line (across, down or diagonal) of your rival\'s discs between it and another of your discs: they all flip to your colour. Dots show where you can play. If you can\'t move, your turn passes. When nobody can move, the player with the most discs wins.',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
-  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over||isCpu(G.turn)) return; const c=Math.floor((pt.x-OX)/CS), r=Math.floor((pt.y-OY)/CS); if(c<0||r<0||c>=N||r>=N) return;
+  onPointer:(type,pt)=>{ if(V) pt=V.toGame(pt,.1); if(G&&type==='move'){ const c=Math.floor((pt.x-OX)/CS), r=Math.floor((pt.y-OY)/CS); hov=(c<0||r<0||c>=N||r>=N)?-1:r*N+c; } if(!G||type!=='down'||G.over||isCpu(G.turn)) return; const c=Math.floor((pt.x-OX)/CS), r=Math.floor((pt.y-OY)/CS); if(c<0||r<0||c>=N||r>=N) return;
     if(!doMove(r*N+c)) AK.tone(160,.05,'square',.03); } });
+build3d();
 AK.loop(dt=>update(Math.min(dt,1/30)), draw);
-if(/[?&]test\b/.test(location.search)) window.__RV={ get G(){ return G; }, moves, play, flips, cpuPick, evalB, doMove, OX, OY, CS };
+if(/[?&]test\b/.test(location.search)) window.__RV={ get G(){ return G; }, get V(){ return V; }, moves, play, flips, cpuPick, evalB, doMove, OX, OY, CS };
 })();
 </script>
 <script src="online.js"></script>
