@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,label,pool,particles} from './ak3d.js';
 /* Sumo Bumpers: an original party game. Two bouncy bumpers slide around an icy ring that shrinks over time.
    Push your rival out of the ring! Dash (a burst of speed) has a short cooldown. First to 3 rounds wins.
    Play vs the CPU (a ladder of 10 opponents that get smarter) or 2 players on one keyboard. */
@@ -35,7 +37,7 @@ function step(p,c,dt){ const acc=900*(p.dash>0?2.2:1); p.vx+=c.x*acc*dt; p.vy+=c
   p.x+=p.vx*dt; p.y+=p.vy*dt; p.dash=Math.max(0,p.dash-dt); p.dcd=Math.max(0,p.dcd-dt); p.hit=Math.max(0,p.hit-dt); }
 function collide(a,b){ const dx=b.x-a.x, dy=b.y-a.y, d=Math.hypot(dx,dy); if(d>=BR*2||d===0) return; const nx=dx/d, ny=dy/d, ov=BR*2-d; a.x-=nx*ov/2; a.y-=ny*ov/2; b.x+=nx*ov/2; b.y+=ny*ov/2;
   const rv=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny; if(rv>0) return; const j=-1.9*rv/2, ma=a.dash>0?.6:1, mb=b.dash>0?.6:1; a.vx-=j*nx*mb*1.2; a.vy-=j*ny*mb*1.2; b.vx+=j*nx*ma*1.2; b.vy+=j*ny*ma*1.2;
-  if(Math.abs(rv)>150){ a.hit=b.hit=.2; AK.sfx('hit'); for(let i=0;i<10;i++) G.fx.push({x:a.x+nx*BR,y:a.y+ny*BR,vx:rand(-200,200),vy:rand(-200,200),t:.4,c:'#fff'}); } }
+  if(Math.abs(rv)>150){ a.hit=b.hit=.2; AK.sfx('hit'); if(FX) FX.burst(a.x+nx*BR,a.y+ny*BR,'#ffffff',12,.6,4,.15); if(V&&Math.abs(rv)>350) V.shake(.4); } }
 function update(dt){ G.t+=dt; for(const f of G.fx){ f.t-=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; } G.fx=G.fx.filter(f=>f.t>0); if(G.over) return;
   if(G.res){ G.resT-=dt; for(const p of [G.a,G.b]) if(p.out){ p.x+=p.vx*dt; p.y+=p.vy*dt; p.fall=(p.fall||1)*Math.pow(.3,dt); } if(G.resT<=0) after(); return; }
   if(G.cd>0){ G.cd-=dt; return; }
@@ -48,29 +50,38 @@ function after(){ const [a,b]=G.wins; if(a>=3||b>=3){ if(G.mode==='cpu'){ if(a>=
       else { G.over=true; AK.over({score:G.score,txt:G.score.toLocaleString()+' pts',title:`${G.bName} knocked you out`,stats:[['Rivals beaten',G.rung],['Final rival',G.bName]]}); } }
     else { G.over=true; AK.over({score:0,title:a>=3?'🟢 Player 1 wins!':'🔵 Player 2 wins!',win:true,stats:[['Score',`${a} - ${b}`]]}); } return; }
   round(false); }
-function drawB(g,p,name){ if(p.out&&p.fall<.05) return; const s=p.out?p.fall||1:1; g.save(); g.translate(p.x,p.y); g.scale(s,s); g.fillStyle='rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(4,BR*.8,BR,BR*.35,0,0,7); g.fill();
-  const gr=g.createRadialGradient(-10,-12,4,0,0,BR); gr.addColorStop(0,'#fff'); gr.addColorStop(.3,p.col); gr.addColorStop(1,'rgba(0,0,0,.35)'); g.fillStyle=p.col; g.beginPath(); g.arc(0,0,BR,0,7); g.fill(); g.fillStyle=gr; g.fill();
-  if(p.dash>0){ g.strokeStyle='#fde047'; g.lineWidth=4; g.stroke(); } text(p.hit>0?'😵':p.face,0,2,30,'#fff','center',700,false); g.restore();
-  if(!p.out) text(name,p.x,p.y-BR-14,15,'#fff','center'); if(!p.out&&p.dcd>0){ g.fillStyle='rgba(0,0,0,.4)'; g.fillRect(p.x-20,p.y+BR+8,40,5); g.fillStyle='#fde047'; g.fillRect(p.x-20,p.y+BR+8,40*(1-p.dcd/1.4),5); } }
-function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0c4a6e'); bg.addColorStop(1,'#082f49'); g.fillStyle=bg; g.fillRect(0,0,W,H);
-  if(!G){ text('💥',W/2,H/2,90,'#fff','center'); return; }
-  g.fillStyle='rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(CX,CY+14,R0+20,R0*.95+20,0,0,7); g.fill();
-  const ice=g.createRadialGradient(CX-60,CY-80,20,CX,CY,G.r); ice.addColorStop(0,'#f0f9ff'); ice.addColorStop(1,'#bae6fd'); g.fillStyle=ice; g.beginPath(); g.arc(CX,CY,G.r,0,7); g.fill();
-  g.strokeStyle=G.r<R0?'#ef4444':'#0ea5e9'; g.lineWidth=6; g.stroke(); g.strokeStyle='rgba(14,165,233,.3)'; g.lineWidth=2; g.beginPath(); g.arc(CX,CY,40,0,7); g.stroke();
-  drawB(g,G.a,G.mode==='cpu'?'You':'P1'); drawB(g,G.b,G.bName);
-  for(const f of G.fx){ g.fillStyle=f.c; g.globalAlpha=f.t*2.5; g.fillRect(f.x-3,f.y-3,6,6); g.globalAlpha=1; }
+let V=null, FX=null, M3=null;
+function bumperMesh(){ const T=V.THREE, g=new T.Group(); const body=sph(BR/40,0xffffff,{roughness:.25,metalness:.1},28); body.position.y=BR/40; const ring=torus(BR/40*.98,.07,0xfde047,{emissive:0xfde047,emissiveIntensity:.8}); ring.rotation.x=Math.PI/2; ring.position.y=BR/40*.55; ring.visible=false; const face=label('😐',1); face.position.set(0,BR/40*1.05,BR/40*1.08); g.add(body,ring,face); g.userData={body,ring,face,fk:''}; return g; }
+function build3d(){ V=view3d({unit:1/40,bg:0x0c4a6e,cam:[0,15,13.5],look:[0,0,.8],ground:null,groundTint:0x075985}); FX=particles(V);
+  const T=V.THREE; const water=new T.Mesh(new T.BoxGeometry(60,.4,40),new T.MeshStandardMaterial({color:0x0369a1,roughness:.1,metalness:.2})); water.position.y=-1.4; water.receiveShadow=true; V.board.add(water);
+  const base=cyl(R0/40+.6,R0/40+.9,1.2,0x334155,{},64); V.put(base,CX,CY,-.75); V.board.add(base);
+  const ice=cyl(1,1,.3,0xe0f2fe,{roughness:.08,metalness:.1},64); V.put(ice,CX,CY,-.15); V.board.add(ice);
+  const edge=torus(1,.05,0x0ea5e9,{emissive:0x0ea5e9,emissiveIntensity:.8}); edge.rotation.x=Math.PI/2; V.put(edge,CX,CY,.02); V.board.add(edge);
+  const mid=torus(40/40,.02,0x7dd3fc,{emissive:0x0ea5e9,emissiveIntensity:.3}); mid.rotation.x=Math.PI/2; V.put(mid,CX,CY,.02); V.board.add(mid);
+  for(let i=0;i<10;i++){ const a=i/10*Math.PI*2; const p=cyl(.25,.3,1.6,0x94a3b8,{metalness:.6}); p.position.set(Math.cos(a)*(R0/40+.6),-.2,Math.sin(a)*(R0/40+.6)+(CY-H/2)/40); V.board.add(p); }
+  M3={ice,edge,a:bumperMesh(),b:bumperMesh()}; V.board.add(M3.a); V.board.add(M3.b); }
+function syncB(m,p,face){ const u=m.userData; if(!p){ m.visible=false; return; } const s=p.out?p.fall||1:1; m.visible=!(p.out&&p.fall<.05);
+  V.put(m,p.x,p.y,p.out?-(1-s)*6:0); m.scale.setScalar(Math.max(.05,s)); const sq=p.hit>0?1.25:1; u.body.scale.set(sq,1/sq,sq);
+  if(u.col!==p.col){ u.col=p.col; u.body.material=mat(p.col,{roughness:.25,metalness:.1}); } u.ring.visible=p.dash>0;
+  const f=p.hit>0?'😵':face; if(u.fk!==f){ u.fk=f; const nl=label(f,1); nl.position.copy(u.face.position); m.remove(u.face); m.add(nl); u.face=nl; } }
+function draw(g){ g.clearRect(0,0,W,H); if(!V) return; const dt=1/60; FX.update(dt);
+  const r=G?G.r:R0; M3.ice.scale.set(r/40,1,r/40); M3.edge.scale.set(r/40,r/40,1); M3.edge.material=mat(G&&G.r<R0?'#ef4444':'#0ea5e9',{emissive:G&&G.r<R0?'#ef4444':'#0ea5e9',emissiveIntensity:.8});
+  syncB(M3.a,G&&G.a,G&&G.a.face); syncB(M3.b,G&&G.b,G&&G.b.face);
+  V.render(dt); if(!G){ text('💥',W/2,H/2-150,70,'#fff','center'); return; }
+  for(const [p,name] of [[G.a,G.mode==='cpu'?'You':'P1'],[G.b,G.bName]]){ if(p.out) continue; const q=V.toScreen(p.x,p.y,BR/40*2.4); text(name,q.x,q.y-8,15,'#fff','center');
+    if(p.dcd>0){ g.fillStyle='rgba(0,0,0,.4)'; g.fillRect(q.x-20,q.y+2,40,5); g.fillStyle='#fde047'; g.fillRect(q.x-20,q.y+2,40*(1-p.dcd/1.4),5); } }
   text(`${G.mode==='cpu'?'You':'P1'} ${'🟢'.repeat(G.wins[0])}${'⚪'.repeat(3-G.wins[0])}`,24,34,22,'#fff'); text(`${'🔵'.repeat(G.wins[1])}${'⚪'.repeat(3-G.wins[1])} ${G.bName}`,W-24,34,22,'#fff','right');
   if(G.mode==='cpu') text(`Rival ${G.rung+1} / ${RIV.length} · ⭐ ${G.score.toLocaleString()}`,W/2,34,20,'#bae6fd','center');
-  if(G.cd>0) text(G.cd>.6?String(Math.ceil(G.cd-.6)):'PUSH!',CX,CY-G.r-30>60?CY-G.r-30:90,48,'#fde047','center');
+  if(G.cd>0) text(G.cd>.6?String(Math.ceil(G.cd-.6)):'PUSH!',W/2,100,48,'#fde047','center');
   if(G.res) text(G.res,W/2,H-40,32,'#fff','center');
   if(G.rt>4&&G.rt<6.5&&!G.res) text('⚠️ The ring is shrinking!',W/2,H-40,22,'#fca5a5','center'); }
-AK.init({ id:'sumo', goals:[[800, 'Beat your first rival', 100], [4800, 'Beat 3 rivals', 300], [12000, 'Beat 5 rivals', 600], [44000, 'Beat The Champ', 1500]], title:'Sumo Bumpers', icon:'💥', W, H, accent:'#38bdf8', sub:'Bump your rival off the icy ring!',
+AK.init({ id:'sumo', goals:[[800, 'Beat your first rival', 100], [4800, 'Beat 3 rivals', 300], [12000, 'Beat 5 rivals', 600], [44000, 'Beat The Champ', 1500]], title:'Sumo Bumpers 3D', icon:'💥', W, H, accent:'#38bdf8', sub:'Bump your rival off the icy ring!',
   modes:[{k:'cpu',n:'Vs CPU',d:'Beat 10 rivals in a row'},{k:'2p',n:'2 Players',d:'Same keyboard'}],
   how:'Push the other bumper out of the ring! First to <b>3 rounds</b> wins. <b>Dash</b> for a big shove (it needs a second to recharge). After a few seconds the ring starts to <b>shrink</b>.<br><b>Player 1:</b> WASD to move, Space to dash. <b>Player 2:</b> arrow keys to move, Enter to dash.<br>On a phone: hold to roll toward your finger, double-tap to dash.',
   boards:[{id:'best',name:'Best ladder score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
   onStart:m=>{ ptr=null; newGame(m); }, onQuit:()=>{ G=null; },
-  onPointer:(type,pt)=>{ if(type==='down'){ const now=performance.now(); const dbl=ptr===null&&now-(AK.__lastTap||0)<300; AK.__lastTap=now; ptr={x:pt.x,y:pt.y,dash:dbl}; } else if(type==='move'&&ptr){ ptr.x=pt.x; ptr.y=pt.y; } else if(type==='up') ptr=null; } });
-AK.loop(dt=>{ if(G) update(dt); }, draw);
+  onPointer:(type,pt)=>{ if(V) pt=V.toGame(pt,.6); if(type==='down'){ const now=performance.now(); const dbl=ptr===null&&now-(AK.__lastTap||0)<300; AK.__lastTap=now; ptr={x:pt.x,y:pt.y,dash:dbl}; } else if(type==='move'&&ptr){ ptr.x=pt.x; ptr.y=pt.y; } else if(type==='up') ptr=null; } });
+build3d(); AK.loop(dt=>{ if(G) update(dt); }, draw);
 if(/[?&]test\b/.test(location.search)) window.__SU={ get G(){ return G; } };
 })();
 </script>
