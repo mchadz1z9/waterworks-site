@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,torus,group,pool,label} from './ak3d.js';
 /* Mancala (the Kalah rules): pick up all the seeds in one of your pits and drop them one by one to the right.
    Land your last seed in your store for another turn; land it in an empty pit on your side to capture. */
 (function(){
@@ -61,35 +63,54 @@ function update(dt){ if(!G) return; G.t+=dt; if(G.msgT) G.msgT-=dt;
     if(a.i>=a.r.path.length&&a.t>.25) finishMove(); return; }
   if(!G.over&&G.mode!=='2p'&&G.turn===1){ G.wait-=dt; if(G.wait<=0){ const m=cpuPick(); if(m!=null) move(m); } } }
 function pitAt(pt){ for(let i=0;i<14;i++){ if(i===6||i===13) continue; const p=pitPos(i); if(Math.abs(pt.x-p.x)<PW/2&&Math.abs(pt.y-p.y)<BH*.25) return i; } return -1; }
-function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#1c1917'); bg.addColorStop(1,'#292524'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+const U=1/40; let V, SD, rims=[], hand;
+function build3d(){ V=view3d({unit:U,bg:0x1c1917,cam:[0,21,13.2],look:[0,0,.7],fov:44,ground:null,groundTint:0x44403c});
+  V.sun.position.set(-5,14,7);
+  const tbl=box(26,.4,22,0x292524,{roughness:.9}); V.put(tbl,W/2,H/2,-.45); V.board.add(tbl);
+  const bw=(BW-BH)*U, bh=BH*U, bd=.55; const body=box(bw,bd,bh,0x92400e,{roughness:.55}); V.put(body,W/2,BY+BH/2,bd/2-.25); V.board.add(body);
+  for(const sx of [-1,1]){ const e=cyl(bh/2,bh/2,bd,0x92400e,{roughness:.55},40); V.put(e,W/2+sx*(BW-BH)/2,BY+BH/2,bd/2-.25); V.board.add(e); }
+  const top=box(bw,.02,bh*.96,0xb45309,{roughness:.5}); V.put(top,W/2,BY+BH/2,.31); top.castShadow=false; V.board.add(top);
+  for(const sx of [-1,1]){ const e=cyl(bh*.48,bh*.48,.02,0xb45309,{roughness:.5},40); V.put(e,W/2+sx*(BW-BH)/2,BY+BH/2,.31); e.castShadow=false; V.board.add(e); }
+  for(let i=0;i<14;i++){ const p=pitPos(i); let m, r;
+    if(p.store){ m=cyl(1,1,.04,0x431407,{roughness:.9},32); m.scale.set(32*U,1,BH*.4*U); r=torus(1,.06,0x78350f,{roughness:.6}); r.rotation.x=Math.PI/2; r.scale.set(32*U,BH*.4*U,1); }
+    else { m=cyl(1,1,.04,0x431407,{roughness:.9},32); m.scale.set(PW*.42*U,1,BH*.19*U); r=torus(1,.06,0x7c2d12,{roughness:.6}); r.rotation.x=Math.PI/2; r.scale.set(PW*.42*U,BH*.19*U,1); }
+    V.put(m,p.x,p.y,.33); m.castShadow=false; V.put(r,p.x,p.y,.34); V.board.add(m,r); rims[i]=r; }
+  const sg=new THREE.SphereGeometry(7*U*1.15,14,10); SD=pool(V.board,s=>{ const m=new THREE.Mesh(sg,mat(s.col,{roughness:.25,metalness:.1})); m.castShadow=true; m.scale.set(1,.75,1.2); m.rotation.y=Math.random()*6; return m; });
+  hand=label('✋',1.1); V.board.add(hand);
+}
+function draw(g){ g.clearRect(0,0,W,H); if(!G){ if(V){ SD([]); hand.visible=false; V.render(1/60); } return; }
   const names=G.mode==='2p'?['Green','Orange']:['You','CPU'];
-  T(names[1]+(G.mode==='2p'?'':' ('+(G.mode==='hard'?'hard':'easy')+')'),W/2,BY-80,22,PC[1],'center',700);
-  T(names[0],W/2,BY+BH+80,22,PC[0],'center',700);
+  const cnt={}; SD(G.seeds,(m,s)=>{ if(s.k==null){ s.k=cnt[s.pit]=(cnt[s.pit]||0); } cnt[s.pit]=(cnt[s.pit]||0)+1; });
+  // stack seeds that share a pit a little so piles look full
+  const byPit={}; for(const s of G.seeds){ (byPit[s.pit]??=[]).push(s); }
+  for(const pit in byPit) byPit[pit].forEach((s,k)=>{ s.h=.4+Math.floor(k/(pitPos(+pit).store?14:6))*.13; });
+  SD(G.seeds,(m,s)=>V.put(m,s.x,s.y,s.h));
+  for(let i=0;i<14;i++){ const can=!G.over&&!G.anim&&legal(G.b,G.turn).includes(i)&&!(G.mode!=='2p'&&G.turn===1);
+    rims[i].material=can&&G.hov===i?mat(0xfde047,{emissive:0xfde047,emissiveIntensity:.7}):can?mat(0xeab308,{emissive:0xa16207,emissiveIntensity:.35}):i===G.last&&!G.anim?mat(0xfef3c7,{emissive:0x78350f,emissiveIntensity:.3}):mat(pitPos(i).store?0x78350f:0x7c2d12,{roughness:.6}); }
+  hand.visible=!!(G.anim&&G.anim.hand>0); if(hand.visible){ const pit=G.anim.r.path[Math.min(G.anim.i,G.anim.r.path.length-1)]; const p=pitPos(pit); V.put(hand,p.x,p.y,1.6+Math.sin(G.t*8)*.1); }
+  V.render(1/60);
+  const sc=(x,y,h=.35)=>V.toScreen(x,y,h);
+  let q=sc(W/2,BY-70); T(names[1]+(G.mode==='2p'?'':' ('+(G.mode==='hard'?'hard':'easy')+')'),q.x,q.y,22,PC[1],'center',700);
+  q=sc(W/2,BY+BH+70); T(names[0],q.x,q.y,22,PC[0],'center',700);
   const who=G.over?'Game over':G.anim?'':(G.mode!=='2p'&&G.turn===1?'CPU is thinking…':(G.mode==='2p'?names[G.turn]+"'s turn":'Your turn: tap a pit'));
-  T(who,W/2,G.turn===1&&!G.over?BY-40:BY+BH+40,20,'#e7e5e4','center',700);
-  // board
-  g.fillStyle='#92400e'; rr(BX,BY,BW,BH,40); g.fill(); g.fillStyle='#b45309'; rr(BX+6,BY+6,BW-12,BH-12,36); g.fill();
-  for(let i=0;i<14;i++){ const p=pitPos(i); const can=!G.over&&!G.anim&&legal(G.b,G.turn).includes(i)&&!(G.mode!=='2p'&&G.turn===1);
-    g.fillStyle=p.store?'#78350f':'#7c2d12'; g.beginPath(); if(p.store) g.ellipse(p.x,p.y,32,BH*.4,0,0,7); else g.ellipse(p.x,p.y,PW*.42,BH*.19,0,0,7); g.fill();
-    if(can&&G.hov===i){ g.strokeStyle='#fde047'; g.lineWidth=4; g.stroke(); } else if(can){ g.strokeStyle='rgba(253,224,71,.35)'; g.lineWidth=2; g.stroke(); }
-    if(i===G.last&&!G.anim){ g.strokeStyle='rgba(255,255,255,.6)'; g.lineWidth=2; g.stroke(); } }
-  for(const s of G.seeds){ g.fillStyle=s.col; g.beginPath(); g.arc(s.x,s.y,7,0,7); g.fill(); g.fillStyle='rgba(255,255,255,.45)'; g.beginPath(); g.arc(s.x-2,s.y-2,2.5,0,7); g.fill(); }
+  q=sc(W/2,G.turn===1&&!G.over?BY-30:BY+BH+30); T(who,q.x,q.y,20,'#e7e5e4','center',700);
   for(let i=0;i<14;i++){ const p=pitPos(i); const n=G.b[i];
-    if(p.store) T(String(n),p.x,i===6?BY+BH+18:BY-18,30,i===6?PC[0]:PC[1],'center',700);
-    else T(String(n),p.x,i<6?BY+BH-10:BY+12,18,'#fde68a','center',700); }
-  if(G.anim&&G.anim.hand>0){ const pit=G.anim.r.path[Math.min(G.anim.i,G.anim.r.path.length-1)]; const p=pitPos(pit); T('✋ '+G.anim.hand,p.x,p.y-(pit<7?-62:62),18,'#fff','center',700); }
+    if(p.store){ q=sc(p.x,i===6?BY+BH+14:BY-14); T(String(n),q.x,q.y,30,i===6?PC[0]:PC[1],'center',700); }
+    else { q=sc(p.x,i<6?BY+BH-8:BY+8,.35); T(String(n),q.x,q.y,18,'#fde68a','center',700); } }
+  if(G.anim&&G.anim.hand>0){ const pit=G.anim.r.path[Math.min(G.anim.i,G.anim.r.path.length-1)]; const p=pitPos(pit); q=sc(p.x,p.y,2.4); T(String(G.anim.hand),q.x,q.y,22,'#fff','center',800); }
   if(G.msgT>0){ g.globalAlpha=Math.min(1,G.msgT*2); g.fillStyle='rgba(0,0,0,.7)'; rr(W/2-220,BY+BH/2-26,440,52,16); g.fill(); T(G.msg,W/2,BY+BH/2,20,'#fde047','center',700); g.globalAlpha=1; }
   T('Seeds move this way ⟳',W/2,H-60,15,'#a8a29e','center',600);
 }
 AK.init({ id:'mancala', goals:[[800,'Beat the Easy CPU',100],[2000,'Beat the Hard CPU',400],[2600,'Beat Hard CPU by 15+',800]],
-  title:'Mancala', icon:'🫘', W, H, accent:'#d97706', sub:'Sow seeds, steal pits, fill your store.',
+  title:'Mancala 3D', icon:'🫘', W, H, accent:'#d97706', sub:'Sow seeds, steal pits, fill your store.',
   modes:[{k:'easy',n:'vs Easy CPU',d:'Learn the moves'},{k:'hard',n:'vs Hard CPU',d:'Thinks six moves ahead'},{k:'2p',n:'2 players',d:'Pass and play'}],
   how:'Tap one of <b>your pits</b> (bottom row) to pick up all its seeds. They\'re dropped one at a time into the next pits going around the board, counter-clockwise, including <b>your store</b> on the right (but never your rival\'s store). If your <b>last seed lands in your store</b>, you go again. If it lands in an <b>empty pit on your side</b>, you capture it plus everything in the pit across from it! When one side runs out of seeds, the game ends. Most seeds in your store wins.',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
-  onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='move'){ G.hov=pitAt(pt); return; } if(type!=='down') return; if(G.anim){ G.fast=true; return; } G.fast=false; if(G.mode!=='2p'&&G.turn===1) return; const i=pitAt(pt); if(i>=0) move(i); } });
+  onPointer:(type,pt)=>{ if(V) pt=V.toGame(pt,.35); if(!G||G.over) return; if(type==='move'){ G.hov=pitAt(pt); return; } if(type!=='down') return; if(G.anim){ G.fast=true; return; } G.fast=false; if(G.mode!=='2p'&&G.turn===1) return; const i=pitAt(pt); if(i>=0) move(i); } });
+build3d();
 AK.loop(dt=>update(Math.min(dt,1/30)), draw);
-if(/[?&]test\b/.test(location.search)) window.__MC={ get G(){ return G; }, move, sow, legal, search, pitPos, update };
+if(/[?&]test\b/.test(location.search)) window.__MC={ get G(){ return G; }, get V(){ return V; }, move, sow, legal, search, pitPos, update };
 })();
 </script>
 <script src="online.js"></script>
