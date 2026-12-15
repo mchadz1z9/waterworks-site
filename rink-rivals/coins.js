@@ -41,14 +41,15 @@
     return n; }
   /* login streak milestones: [coins, legendary crates] */
   const STREAKMILE={3:[300,0],14:[1500,1],30:[5000,2],50:[10000,3],75:[15000,3],100:[30000,5],200:[60000,8],365:[150000,15]};
-  function streakPop(st,day,saved,mile){ if(PAGE!=='index') return; if(document.getElementById('rrStreak')) return; const el=document.createElement('div'); el.id='rrStreak'; el.style.cssText='position:fixed;inset:0;z-index:2147482800;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,.6);font-family:system-ui,sans-serif';
-    const CAL=['50','75','100','150','200','300','🎁'], next=Object.keys(STREAKMILE).map(Number).find(n=>n>st.n);
-    el.innerHTML=`<div style="background:linear-gradient(160deg,#1e1b4b,#0f172a);border:2px solid #f97316;border-radius:20px;padding:22px 24px;width:min(440px,92vw);color:#f1f5f9;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.6)">
+  function streakPop(st,day,saved,mile,got){ if(PAGE!=='index') return; if(document.getElementById('rrStreak')) return; const el=document.createElement('div'); el.id='rrStreak'; el.style.cssText='position:fixed;inset:0;z-index:2147482800;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,.6);font-family:system-ui,sans-serif';
+    const fm=v=>v?(v>=1e6?(v/1e6)+'M':(v/1e3)+'K'):'—', cur=Math.min(st.n,10), nx=[2,3,4,5,6,10].find(d=>d>st.n);
+    el.innerHTML=`<div style="background:linear-gradient(160deg,#1e1b4b,#0f172a);border:2px solid #f97316;border-radius:20px;padding:22px 24px;width:min(460px,94vw);color:#f1f5f9;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.6)">
       <div style="font-size:54px;line-height:1">🔥</div><div style="font:900 30px system-ui;margin:6px 0 2px">${st.n}-day streak!</div>
-      <div style="color:#fdba74;font-size:14px">${saved?'🧊 A streak saver kept your streak alive! · ':''}Best ever: ${st.best||st.n} days</div>
-      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:14px 0">${CAL.map((c,i)=>`<div style="border-radius:10px;padding:7px 0;font:800 12px system-ui;background:${i+1<day?'#14532d':i+1===day?'#f97316':'#1e293b'};color:${i+1===day?'#111':'#e2e8f0'}">D${i+1}<div style="font-size:13px;margin-top:3px;white-space:nowrap">${c}</div><div style="font-size:12px;margin-top:2px">${i<6?'🪙':''}</div></div>`).join('')}</div>
+      <div style="color:#fdba74;font-size:14px">${saved?'🧊 A streak saver kept your streak alive! · ':''}Best ever: ${st.best||st.n} day${(st.best||st.n)===1?"":"s"}</div>
+      ${got>0?`<div style="font:900 26px system-ui;color:#fde047;margin-top:10px">+${got.toLocaleString()} 🪙</div>`:''}
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin:14px 0">${Array.from({length:10},(_,i)=>{ const d=i+1; return `<div style="border-radius:10px;padding:7px 0;font:800 12px system-ui;background:${d<cur?'#14532d':d===cur?'#f97316':'#1e293b'};color:${d===cur?'#111':'#e2e8f0'}">Day ${d}<div style="font-size:14px;margin-top:3px">${fm(STRK[d])}</div></div>`; }).join('')}</div>
       ${mile?`<div style="background:#422006;border:1px solid #f59e0b;border-radius:12px;padding:10px;margin-bottom:10px;font-weight:800">🏆 MILESTONE! +${mile[0].toLocaleString()} 🪙${mile[1]?` + ${mile[1]} Legendary crate${mile[1]>1?'s':''}`:''}</div>`:''}
-      ${next?`<div style="color:#94a3b8;font-size:13px">Next milestone: day ${next} → ${STREAKMILE[next][0].toLocaleString()} 🪙${STREAKMILE[next][1]?' + '+STREAKMILE[next][1]+' Legendary crate'+(STREAKMILE[next][1]>1?'s':''):''}</div>`:''}
+      <div style="color:#94a3b8;font-size:13px">${nx?`Next reward: day ${nx} → ${STRK[nx].toLocaleString()} 🪙`:'You beat day 10! Keep the streak going for milestones and crates.'}</div>
       <div style="color:#94a3b8;font-size:12px;margin-top:4px">🧊 Streak savers: ${inv.streakSave||0} — buy them in the shop so one missed day doesn't reset you</div>
       <button style="margin-top:14px;font:900 18px system-ui;padding:10px 30px;border-radius:999px;border:0;background:#f97316;color:#111;cursor:pointer">Collect 🔥</button></div>`;
     el.onclick=e=>{ if(e.target===el||e.target.tagName==='BUTTON') el.remove(); }; document.body.appendChild(el); }
@@ -199,13 +200,40 @@
   const equipped=slot=>{ const k=eq[slot]; const it=ITEMS.find(i=>i.k===k); return it&&has(k)?it.val:null; };
   /* ---- earning ---- */
   { const st=J('rrCoinStreak',{d:'',n:0}); if(st.d!==today()){ const y=new Date(Date.now()-864e5).toDateString(), y2=new Date(Date.now()-2*864e5).toDateString(); let saved=false;
-    if(st.d===y) st.n++; else if(st.d===y2&&(inv.streakSave||0)>0){ inv.streakSave--; ls.set('rrInv',JSON.stringify(inv)); st.n++; saved=true; } else st.n=1;
+    if(st.d===y) st.n++; else if(st.d===y2&&(inv.streakSave||0)>0){ st.n++; saved=true; } else st.n=1;
     st.best=Math.max(st.best||0,st.n); st.d=today(); ls.set('rrCoinStreak',JSON.stringify(st)); ls.set('rrStreakPend',JSON.stringify({n:st.n,saved})); } }
   /* the reward + pop-up wait in storage, so a page reload right after arriving can't lose them */
-  { const pd=J('rrStreakPend',null); if(pd&&pd.n) setTimeout(()=>{ if(!ls.get('rrStreakPend')) return; try{ localStorage.removeItem('rrStreakPend'); }catch(e){}
-      const st=J('rrCoinStreak',{n:pd.n}), n=pd.n, day=((n-1)%7)+1, CAL=[50,75,100,150,200,300,0], mile=STREAKMILE[n];
-      streakPop(st,day,pd.saved,mile); if(mile){ inv.crateLegend=(inv.crateLegend||0)+mile[1]; save(); add(mile[0],`🔥 ${n}-day streak milestone!`,true,true); }
-      if(day===7){ inv.crateEpic=(inv.crateEpic||0)+1; save(); toast('📅 Day 7! A free EPIC crate — open it in the shop','#c084fc'); add(150,'day 7 login',true,true); } else add(CAL[day-1],`login day ${day}/7 · ${n} day streak 🔥`,false,true); },2600); }
+  /* 🔥 login streak rewards (Dec 2026): the server counts the days and pays once a day.
+     Day 2 5K · day 3 10K · day 4 30K · day 5 100K · day 6 300K · days 7-9 nothing · day 10 1,000,000. The first time, a 4-slide explainer comes first. */
+  const STRK={2:5000,3:10000,4:30000,5:100000,6:300000,10:1000000};
+  { const pd=J('rrStreakPend',null); if(pd&&pd.n) setTimeout(async()=>{ if(!ls.get('rrStreakPend')) return;
+      const SV=(()=>{ try{ if(localStorage.getItem('rrSrv')==='relay') return location.origin+'/rr'; }catch(e){} return 'https://rink-rivals-rooms.mitchellchad2026.workers.dev'; })();
+      let r=null; try{ r=await fetch(SV+'/streak',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pid:ls.get('rrPid')||'',name:ls.get('rrOnlineName')||'Player',n:pd.n,saver:pd.saved&&(inv.streakSave||0)>0,claim:1})}).then(x=>x.json()); }catch(e){}
+      if(!r||!r.ok) return;   /* no server right now: try again on the next page */
+      try{ localStorage.removeItem('rrStreakPend'); }catch(e){}
+      const st=J('rrCoinStreak',{n:r.n}); st.n=r.n; st.best=Math.max(st.best||0,r.best||r.n); ls.set('rrCoinStreak',JSON.stringify(st));
+      if(r.saved&&(inv.streakSave||0)>0){ inv.streakSave--; save(); }
+      const mile=STREAKMILE[r.n]; if(mile&&r.fresh){ inv.crateLegend=(inv.crateLegend||0)+mile[1]; save(); add(mile[0],`🔥 ${r.n}-day streak milestone!`,true,true); }
+      if(r.reward>0){ bal+=r.reward; logIt(r.reward,`🔥 Day ${r.n} login streak reward`); save(); try{ render(); }catch(e){} }
+      const pop=()=>streakPop(st,r.n,r.saved,mile,r.reward);
+      if(PAGE==='index'&&ls.get('rrStreakIntro')!=='1') streakIntro(st.n,pop); else pop(); },1200); }
+  /* the explainer: 4 slides, each one stays at least 2 seconds before "Next" works. "Skip" always works. Shown once. */
+  function streakIntro(n,done){ if(document.getElementById('rrStreak')) return done(); const el=document.createElement('div'); el.id='rrStreak'; el.style.cssText='position:fixed;inset:0;z-index:2147483600;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,.85);font-family:system-ui,sans-serif';
+    const fm=v=>v>=1e6?(v/1e6)+'M':(v/1e3)+'K';
+    const S=[['🔥','Login streaks are here!','Come to Arcade Rivals every day in a row and your streak grows. The longer your streak, the bigger the coins.'],
+      ['🪙','Huge daily rewards',`<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px">${[2,3,4,5,6].map(d=>`<div style="background:#1e293b;border-radius:10px;padding:8px 0"><div style="font-size:12px;color:#94a3b8">Day ${d}</div><b style="font-size:17px;color:#fde047">${fm(STRK[d])}</b></div>`).join('')}</div>`],
+      ['💰','Day 10 = 1,000,000 coins!','Days 7, 8 and 9 have no reward, so hold on! Make it to day 10 and you get <b style="color:#fde047">ONE MILLION</b> coins.'],
+      ['🧊','Don\'t break it!',`Miss a day and your streak goes back to day 1. A 🧊 streak saver from the shop saves you once.<br><br>Your streak right now: <b style="color:#fdba74">${n} day${n===1?'':'s'}</b>`]];
+    let i=0, t=null; const draw=()=>{ const [ic,h,p]=S[i], last=i===S.length-1;
+      el.innerHTML=`<div style="background:linear-gradient(160deg,#1e1b4b,#0f172a);border:2px solid #f97316;border-radius:22px;padding:24px;width:min(460px,92vw);color:#f1f5f9;text-align:center;box-shadow:0 20px 60px #000a">
+        <div style="display:flex;justify-content:center;gap:6px;margin-bottom:12px">${S.map((_,k)=>`<i style="width:28px;height:5px;border-radius:9px;background:${k<=i?'#f97316':'#334155'}"></i>`).join('')}</div>
+        <div style="font-size:60px;line-height:1">${ic}</div><div style="font:900 26px system-ui;margin:10px 0 6px">${h}</div><div style="color:#cbd5e1;font-size:16px;line-height:1.45">${p}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:20px"><button data-skip style="background:none;border:1px solid #475569;color:#94a3b8;border-radius:999px;padding:8px 16px;font:700 14px system-ui;cursor:pointer">Skip</button>
+        <button data-next disabled style="font:900 17px system-ui;padding:10px 26px;border-radius:999px;border:0;background:#f97316;color:#111;opacity:.45;cursor:pointer">${last?'Let\'s go!':'Next ▶'} <span>(2)</span></button></div></div>`;
+      const b=el.querySelector('[data-next]'), c=b.querySelector('span'); let left=2; clearInterval(t); t=setInterval(()=>{ left--; if(left>0){ c.textContent=`(${left})`; return; } clearInterval(t); c.remove(); b.disabled=false; b.style.opacity='1'; },1000); };
+    const end=()=>{ clearInterval(t); ls.set('rrStreakIntro','1'); el.remove(); done(); };
+    el.onclick=e=>{ if(e.target.closest('[data-skip]')) return end(); const b=e.target.closest('[data-next]'); if(b&&!b.disabled){ if(i===S.length-1) end(); else { i++; draw(); } } };
+    draw(); document.body.appendChild(el); }
   /* active playtime: 50 coins every 30 seconds you're really playing (100 a minute). Idle / AFK players get nothing:
      there must have been a key press, click, touch, mouse move or controller input in the last 30 seconds. */
   let topWin=true; try{ topWin=window.top===window.self; }catch(e){ topWin=false; }
