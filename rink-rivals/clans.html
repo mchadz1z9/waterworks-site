@@ -51,7 +51,7 @@ canvas{width:100%;height:170px;display:block;background:#090d1a;border-radius:12
 <body>
 <i id="arena" hidden></i>
 <header id="hd"><a class="bk" href="./" title="Back" onclick="if(document.referrer.indexOf(location.origin)===0&&history.length>1){history.back();return false}">←</a><a id="logo" href="clans"><i>🛡️</i>Clans</a><span class="sp"></span><span id="bal">🪙 …</span>
-  <nav class="tabs"><button data-t="my" class="on">🛡️ My clan</button><button data-t="war">⚔️ Clan war</button><button data-t="find">🔍 Find a clan</button></nav></header>
+  <nav class="tabs"><button data-t="my" class="on">🛡️ My clan</button><button data-t="war">⚔️ Clan war</button><button data-t="contests">🏆 Contests</button><button data-t="find">🔍 Find a clan</button></nav></header>
 <main id="main"><p class="note">Loading…</p></main>
 <script>
 (function(){
@@ -70,15 +70,29 @@ canvas{width:100%;height:170px;display:block;background:#090d1a;border-radius:12
   const left=t=>{ const s=Math.max(0,(t-Date.now())/1000); return Math.floor(s/86400)+'d '+Math.floor(s%86400/3600)+'h'; };
   async function loadMe(){ const d=await post('/cl/me'); if(d&&!d.err) ME=d; }
   async function loadList(){ const d=await get('/cl/list'); if(d&&d.clans) LIST=d; }
-  function draw(){ document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab)); if(view) return clanView(view,false); const V={my,war,find}; if(!V[tab]) tab='my'; V[tab](); }
+  function draw(){ document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab)); if(view) return clanView(view,false); const V={my,war,find,contests}; if(!V[tab]) tab='my'; V[tab](); }
   function clanCard(c,mine){ const lead=mine&&ME.lead; return `<div class="hero"><div class="e">${esc(c.emo)}</div><h2>${esc(c.name)} <span class="tagc">${esc(c.tag)}</span></h2><div class="note" style="color:#e0e7ff">${c.n}/20 members · ⚔️ ${fmt(c.pts)} war points this week</div></div>
       <div class="sum"><div><small>🏦 Clan bank</small><b>${fmt(c.bank)} 🪙</b></div><div><small>⚔️ War points</small><b>${fmt(c.pts)}</b></div><div><small>👥 Members</small><b>${c.n}/20</b></div></div>
-      ${mine?`<div class="card"><h3>🏦 Clan bank</h3><p class="note">📈 <b>The clan bank grows every day</b> at midnight: it <b>doubles</b> until it reaches 600,000, then grows <b>40% a day</b>. Put coins in the clan bank. ${lead?'As leader, you can give bank coins to members.':'The leader can give them out to members.'}</p><div class="row"><input id="don" type="number" min="1" placeholder="Coins" style="width:130px"><button class="btn" id="donGo">🪙 Put in bank</button></div>
+      ${mine?`<div class="card"><h3>🏦 Clan bank</h3><p class="note">📈 <b>The clan bank grows every day</b> at midnight: it <b>doubles</b> until it reaches 1,000,000, then grows <b>40% a day</b> until 10,000,000. Over 10,000,000 it only grows when members add coins. Put coins in the clan bank. ${lead?'As leader, you can give bank coins to members.':'The leader can give them out to members.'}</p><div class="row"><input id="don" type="number" min="1" placeholder="Coins" style="width:130px"><button class="btn" id="donGo">🪙 Put in bank</button></div>
         ${lead?`<div class="row" style="margin-top:8px"><select id="giveTo">${c.members.map(m=>`<option>${esc(m.name)}</option>`).join('')}</select><input id="giveN" type="number" min="1" placeholder="Coins" style="width:110px"><button class="btn g" id="giveGo">🎁 Give from bank</button></div>`:''}</div>`:''}
+      ${mine?chatCard():''}
       <div class="card"><h3>👥 Members (most war points first)</h3>${c.members.map((m,i)=>`<div class="mb"><span>${['🥇','🥈','🥉'][i]||'·'}</span><div><b>${esc(m.name)}</b>${m.lead?' 👑':''}<small class="note" style="display:block">joined ${ago(m.ts)}</small></div><b>${fmt(m.pts)} pts</b>${lead&&!m.lead?`<button class="btn g" data-kick="${esc(m.name)}" style="padding:5px 9px">👢</button>`:'<span></span>'}</div>`).join('')}</div>
       ${c.log&&c.log.length?`<div class="card"><h3>📜 Clan log</h3>${c.log.map(l=>`<div class="note" style="padding:3px 0">${esc(l.txt)} <small>· ${ago(l.ts)}</small></div>`).join('')}</div>`:''}
       ${mine?`<button class="btn g" id="leave">🚪 Leave clan</button>`:''}`; }
-  function my(){ if(!ME){ $('main').innerHTML='<p class="note">Loading…</p>'; return; } if(ME.clan){ $('main').innerHTML=clanCard(ME.clan,true); return; }
+  /* clan chat (only your clan sees it) */
+  function chatRows(){ const L=(ME&&ME.chat)||[]; return L.length?L.map(c=>`<div style="padding:4px 0;border-top:1px solid var(--line)"><b>${esc(c.name)}</b> <small class="note">${ago(c.ts)}</small><div>${esc(c.txt)}</div></div>`).join(''):'<p class="note">No messages yet. Say hi to your clan! 👋</p>'; }
+  function chatCard(){ return `<div class="card"><h3>💬 Clan chat</h3><div id="clChat" style="max-height:300px;overflow:auto;margin-bottom:8px">${chatRows()}</div><form id="clChatF" class="row"><input id="clChatIn" maxlength="200" placeholder="Message your clan…" autocomplete="off" style="flex:1"><button class="btn">Send</button></form><p class="note" style="margin:6px 0 0;font-size:12px">Only your clan can see this chat. Be nice!</p></div>`; }
+  function chatPaint(){ const b=$('clChat'); if(!b) return; const atEnd=b.scrollTop+b.clientHeight>=b.scrollHeight-30; b.innerHTML=chatRows(); if(atEnd) b.scrollTop=b.scrollHeight; }
+  setInterval(async()=>{ if(document.hidden||!$('clChat')||!ME||!ME.clan) return; const d=await post('/cl/chat'); if(d&&d.chat){ const old=JSON.stringify(ME.chat||[]); ME.chat=d.chat; if(JSON.stringify(d.chat)!==old) chatPaint(); } },5000);
+  document.addEventListener('submit',async e=>{ if(e.target.id!=='clChatF') return; e.preventDefault(); const i=$('clChatIn'), txt=i.value.trim(); if(!txt) return; i.value=''; const r=await post('/cl/chat',{txt}); if(!r.ok){ i.value=txt; return toast(r.msg||'Could not send.'); } ME.chat=r.chat; chatPaint(); const b=$('clChat'); if(b) b.scrollTop=b.scrollHeight; });
+  /* contests the owner runs: the clan with the most points (minutes played) since the start leads; the owner decides who wins the prize */
+  let CX=null; async function loadCx(){ const d=await get('/cl/contests'); CX=d&&d.list?d.list:[]; }
+  function contests(){ if(!CX){ $('main').innerHTML='<p class="note">Loading…</p>'; return; }
+    $('main').innerHTML=`<div class="banner" style="background:linear-gradient(135deg,#92400e,#7c3aed)">🏆 Clan contests<small>Every minute a clan member plays a game scores 1 point. When a contest ends, the owner decides who wins the prize.</small></div>`+
+      (CX.length?CX.map(x=>{ const st=x.st==='open'?`⏳ Ends in ${left(x.ends)}`:x.st==='ended'?'🏁 Ended · the owner is choosing the winner':x.st==='paid'?`🏆 Winner: <b>${esc(x.win&&x.win.name)}</b> · got ${fmt(x.win&&x.win.n||0)} 🪙`:'🏁 Ended · no prize given';
+        return `<div class="card"><h3>🏆 ${esc(x.title)}</h3><div class="sum"><div><small>🎁 Prize</small><b>${x.prize?fmt(x.prize)+' 🪙':'—'}</b></div><div><small>Status</small><b style="font-size:14px">${st}</b></div></div>
+        ${x.board.filter(c=>c.pts>0).slice(0,15).map((c,i)=>`<div class="cl" data-cl="${c.id}"><span class="e">${['🥇','🥈','🥉'][i]||esc(c.emo)}</span><div><b>${esc(c.name)}<span class="tagc">${esc(c.tag)}</span></b></div><div class="pr" style="font:900 16px system-ui">${fmt(c.pts)} pts</div></div>`).join('')||'<p class="note">No points yet. Go play some games!</p>'}</div>`; }).join(''):'<div class="card"><p class="note">No contests right now. Check back soon!</p></div>'); }
+  function my(){ if(!ME){ $('main').innerHTML='<p class="note">Loading…</p>'; return; } if(ME.clan){ $('main').innerHTML=clanCard(ME.clan,true); const b=$('clChat'); if(b) b.scrollTop=b.scrollHeight; return; }
     $('main').innerHTML=`<div class="banner" style="background:linear-gradient(135deg,#1e3a8a,#7c3aed)">🛡️ Clans<small>Team up with friends! Every minute clan members spend playing games scores war points. Each week, every member of the top 3 clans wins coins: 🥇 3,000 · 🥈 2,000 · 🥉 1,000.</small></div>
       <div class="card"><h3>➕ Start a clan (${fmt(COST)} 🪙)</h3><div class="row"><input id="cName" placeholder="Clan name" maxlength="20" style="flex:1;min-width:160px"><input id="cTag" placeholder="TAG" maxlength="4" style="width:80px;text-transform:uppercase"></div>
         <div class="row" style="margin:8px 0">${EMO.map(e=>`<button class="btn g" data-emo="${e}" style="padding:6px 9px;font-size:20px;${e===emo?'outline:2px solid #3b82f6':''}">${e}</button>`).join('')}</div><button class="btn" id="create">🛡️ Start my clan</button></div>
@@ -92,7 +106,7 @@ canvas{width:100%;height:170px;display:block;background:#090d1a;border-radius:12
   async function clanView(id,fetchIt=true){ view=id; if(fetchIt){ $('main').innerHTML='<p class="note">Loading…</p>'; const d=await get('/cl/get?id='+id); if(!d.clan){ view=null; return toast('Clan not found'); } view=d.clan; }
     const c=view, mine=ME&&ME.clan&&ME.clan.id===c.id; $('main').innerHTML=`<button class="btn g" id="back" style="margin-bottom:10px">← Back</button>`+clanCard(mine?ME.clan:c,mine)+(!mine&&!(ME&&ME.clan)?`<button class="btn" data-join="${c.id}" style="width:100%;padding:13px;font-size:16px" ${c.n>=20?'disabled':''}>${c.n>=20?'Clan is full':'👋 Join '+esc(c.name)}</button>`:''); }
   let busy=false;
-  document.addEventListener('click',async e=>{ const t=e.target.closest('.tabs button,[data-t2]'); if(t){ tab=t.dataset.t||t.dataset.t2; view=null; if(tab!=='my') await loadList(); else await loadMe(); draw(); return; }
+  document.addEventListener('click',async e=>{ const t=e.target.closest('.tabs button,[data-t2]'); if(t){ tab=t.dataset.t||t.dataset.t2; view=null; if(tab==='contests'){ CX=null; draw(); await loadCx(); } else if(tab!=='my') await loadList(); else await loadMe(); draw(); return; }
     if(e.target.id==='back'){ view=null; draw(); return; }
     const em=e.target.closest('[data-emo]'); if(em){ emo=em.dataset.emo; const n=$('cName').value, t2=$('cTag').value; my(); $('cName').value=n; $('cTag').value=t2; return; }
     const cl=e.target.closest('[data-cl]'); if(cl){ clanView(+cl.dataset.cl); return; }
@@ -105,7 +119,7 @@ canvas{width:100%;height:170px;display:block;background:#090d1a;border-radius:12
     if(e.target.id==='giveGo'){ const n=Math.floor(+$('giveN').value||0), who=$('giveTo').value; if(n<1) return toast('Type how many coins.'); const r=await post('/cl/give',{who,n}); if(!r.ok) return toast(r.msg||'Could not give.'); toast(`🎁 Sent ${fmt(n)} to ${who}!`); await loadMe(); draw(); return; }
     const k=e.target.closest('[data-kick]'); if(k){ if(!confirm('Remove '+k.dataset.kick+' from the clan?')) return; const r=await post('/cl/kick',{who:k.dataset.kick}); if(!r.ok) return toast(r.msg||'Could not remove.'); await loadMe(); draw(); return; }
     } finally{ busy=false; } });
-  const w=setInterval(()=>{ if(window.RRCOIN&&RRCOIN.tradeTake){ clearInterval(w); try{ const t=new URLSearchParams(location.search).get('t'); if(['my','war','find'].includes(t)) tab=t; }catch(e){} Promise.all([loadMe(),loadList()]).then(draw); } },100);
+  const w=setInterval(()=>{ if(window.RRCOIN&&RRCOIN.tradeTake){ clearInterval(w); try{ const t=new URLSearchParams(location.search).get('t'); if(['my','war','find','contests'].includes(t)) tab=t; }catch(e){} Promise.all([loadMe(),loadList(),tab==='contests'?loadCx():0]).then(draw); } },100);
 })();
 </script>
 <script src="online.js"></script>
