@@ -20,7 +20,8 @@ let S=null, speed=1, timer=null, tab='market', sel=null, range='week', ordAmt=''
 /* ---------------- the market engine ---------------- */
 function newGame(mode){ const M=MODES.find(m=>m.k===mode)||MODES[0];
   S={v:2,mode:M.k,days:M.days,day:1,t:0,cash:C.start||10000,hold:{},A:C.assets.map(a=>({...a,p:a.p*rnd(.85,1.15),h:[],open:0,trend:0})),fx:[],news:[],trades:0,best:0,goals:{},nw:[],realized:0,div:0,launched:[],rigs:{},up:{},mineSym:C.mining?C.mining.coins[0]:null,mined:0,diff:1,crashes:0};
-  for(const a of S.A){ a.p0=a.p; a.open=a.p; for(let i=0;i<40;i++) a.h.push(+(a.p*Math.exp(gauss()*a.vol*.6*Math.sqrt(40-i)/6)).toPrecision(6)); a.h.push(a.p); }
+  for(const a of S.A) if(a.band){ a.p=rnd(a.band[0]+2000,a.band[1]-2000); a.pg=a.p; }
+  for(const a of S.A){ a.p0=a.p; a.open=a.p; for(let i=0;i<40;i++) a.h.push(+(a.band?Math.min(a.band[1],Math.max(a.band[0],a.p*(1+.012*Math.sin(i/5)+.004*gauss()))):a.p*Math.exp(gauss()*a.vol*.6*Math.sqrt(40-i)/6)).toPrecision(6)); a.h.push(a.p); }
   if(C.mining) for(const k of C.mining.coins){ const a=S.A.find(x=>x.s===k); if(a) a.y=(C.mining.usd[k]||3)/a.p; }
   say('📣',C.welcome||'The market is open! Buy low, sell high.'); S.nw.push(worth()); save(); }
 function worth(){ let v=S.cash; for(const s in S.hold){ const a=S.A.find(x=>x.s===s); if(a) v+=S.hold[s].q*a.p; } return v; }
@@ -41,11 +42,12 @@ function tick(){ if(!S||S.done) return;
   if(Math.random()<(C.eventChance||.14)) event();
   /* every price wanders around a "fair value". News moves the fair value (so it sticks); the day-to-day wiggles get pulled back toward it */
   for(const a of S.A){ if(!a.f) a.f=a.p; let r;
-    if(a.stable) r=-(Math.log(a.p/1))*.5+a.vol*gauss();
+    if(a.band){ a.pg=Math.min(a.band[1]-1500,Math.max(a.band[0]+1500,(a.pg||a.p)*Math.exp(.006*gauss()))); r=-(Math.log(a.p/a.pg))*.25+a.vol*gauss(); }
+    else if(a.stable) r=-(Math.log(a.p/1))*.5+a.vol*gauss();
     else { a.f*=Math.exp((a.drift||0)+a.vol*.3*gauss()); a.trend=a.trend*.9+gauss()*a.vol*.15; r=a.vol*gauss()+a.trend-.04*Math.log(a.p/a.f); if(a.isNew&&S.day-a.isNew<10) r+=gauss()*a.vol*1.2;
       for(const f of S.fx) if(f.n>0&&!f.later&&!f.dead&&(f.all||f.s===a.s||(f.sec&&f.sec===a.sec))){ r+=f.per; a.f*=Math.exp(f.per); }
       a.f=Math.max(C.minPx||.0001,a.f); }
-    a.p=Math.max(C.minPx||.0001,a.p*Math.exp(r)); a.h.push(+a.p.toPrecision(6)); if(a.h.length>MAXH) a.h.splice(0,a.h.length-MAXH); }
+    a.p=Math.max(C.minPx||.0001,a.p*Math.exp(r)); if(a.band) a.p=Math.min(a.band[1],Math.max(a.band[0],a.p)); a.h.push(+a.p.toPrecision(6)); if(a.h.length>MAXH) a.h.splice(0,a.h.length-MAXH); }
   for(const f of S.fx) if(f.n>0&&!f.later) f.n--; S.fx=S.fx.filter(f=>(f.n>0||f.later>0)&&!f.dead);
   S.t++; if(S.t>=TPD){ S.t=0; endDay(); }
   draw(); }
@@ -142,7 +144,7 @@ function toast(t){ let b=$('#msToast'); if(!b){ b=document.createElement('div');
 /* ---------------- clicks ---------------- */
 document.addEventListener('click',e=>{ const q=s=>e.target.closest(s); let b;
   if((b=q('[data-mode]'))){ newGame(b.dataset.mode); tab='market'; sel=null; speed=1; $('#ms').innerHTML=''; start(); return; }
-  if(q('[data-resume]')){ S=LS.get(KEY); $('#ms').innerHTML=''; start(); return; }
+  if(q('[data-resume]')){ S=LS.get(KEY); for(const a of C.assets) if(a.band&&!S.A.some(x=>x.s===a.s)){ const p=rnd(a.band[0]+2000,a.band[1]-2000); S.A.push({...a,p,pg:p,p0:p,open:p,trend:0,h:[p]}); } $('#ms').innerHTML=''; start(); return; }
   if(q('[data-again]')){ S=null; menu(); return; }
   if(q('[data-lb]')){ try{ RRL.show(); }catch(err){ toast('Leaderboards are loading, try again'); } return; }
   if(q('[data-menu]')){ save(); sel=null; menu(); return; }
