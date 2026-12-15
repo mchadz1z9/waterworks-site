@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,label,pool,particles} from './ak3d.js';
 /* Sky Stack: an original timing game. A block slides back and forth above your tower; tap to drop it.
    Whatever hangs over the edge gets chopped off, so the tower gets thinner unless you line it up.
    Perfect drops (almost exactly lined up) build a streak, and every 5 perfects in a row the block grows back. */
@@ -35,30 +37,42 @@ function update(dt){ G.t+=dt; const c=G.cur; if(c){ c.x+=c.vx*dt; if(c.x<-c.w*.5
   G.cam=lerp(G.cam,G.camT,Math.min(1,dt*4)); G.shake=Math.max(0,G.shake-dt);
   for(const f of G.falls){ f.vy+=1400*dt; f.y+=f.vy*dt; f.r+=f.vr*dt; } G.falls=G.falls.filter(f=>f.y-G.cam<H+200&&f.y<G.blocks[0].y+H*2);
   for(const f of G.fx){ f.t-=dt; if(f.vx!=null){ f.x+=f.vx*dt; f.y+=f.vy*dt; f.vy+=400*dt; } else f.y-=30*dt; } G.fx=G.fx.filter(f=>f.t>0); }
-function block(g,b,y){ g.fillStyle=hue(b.c); g.fillRect(b.x,y,b.w,BH); g.fillStyle=hueD(b.c); g.fillRect(b.x,y+BH-7,b.w,7); g.fillStyle='rgba(255,255,255,.25)'; g.fillRect(b.x,y,b.w,4);
-  if(b.w>30){ g.fillStyle='rgba(255,255,255,.35)'; for(let wx=b.x+10;wx<b.x+b.w-14;wx+=22) g.fillRect(wx,y+10,10,10); } }
-function draw(g){ const lv=G?G.blocks.length:0, k=clamp(lv/60,0,1); const sky=g.createLinearGradient(0,0,0,H);
-  sky.addColorStop(0,`hsl(${lerp(205,250,k)} ${lerp(80,60,k)}% ${lerp(70,12,k)}%)`); sky.addColorStop(1,`hsl(${lerp(200,280,k)} 70% ${lerp(88,25,k)}%)`); g.fillStyle=sky; g.fillRect(0,0,W,H);
-  if(k>.5){ for(let i=0;i<60;i++){ g.fillStyle=`rgba(255,255,255,${(k-.5)*1.6*((i*37)%10)/10})`; g.fillRect((i*97)%W,(i*53)%H,2,2); } }
+let V=null, M3=null; const DEP=220/40, BASE=H-120;
+const hY=y=>(BASE-y)/40, cX=b=>(b.x+b.w/2-W/2)/40;
+function slab(b){ const T=V.THREE, m=new T.Mesh(new T.BoxGeometry(1,BH/40,DEP),mat(`hsl(${(200+b.c*9)%360},75%,58%)`,{roughness:.45})); m.castShadow=m.receiveShadow=true; m.scale.x=b.w/40; return m; }
+function build3d(){ V=view3d({unit:1/40,bg:0x7dd3fc,cam:[9,6,12],look:[0,0,0],ground:null});
+  const T=V.THREE; V.sun.shadow.camera.left=V.sun.shadow.camera.bottom=-12; V.sun.shadow.camera.right=V.sun.shadow.camera.top=12; V.sun.shadow.camera.updateProjectionMatrix();
+  const gr=box(60,1,60,0x16a34a); gr.position.y=-.5-BH/80; V.board.add(gr); const pl=box(220/40+1.5,.3,DEP+1.5,0x64748b); pl.position.y=-BH/80+.15-.3; V.board.add(pl);
+  const clouds=[]; for(let i=0;i<14;i++){ const c=new T.Group(); for(let k=0;k<4;k++){ const p=sph(.8+Math.random()*.6,0xffffff,{roughness:1},10); p.position.set(k*.9-1.3,Math.random()*.3,Math.random()*.5); p.castShadow=false; c.add(p); } c.position.set(-14+Math.random()*28,6+i*9,-6-Math.random()*6); c.userData.sp=.3+Math.random()*.5; V.board.add(c); clouds.push(c); }
+  const stars=new T.Points(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(Array.from({length:900},(_,i)=>i%3===1?60+Math.random()*200:(Math.random()-.5)*120),3)),new T.PointsMaterial({color:0xffffff,size:.25,transparent:true,opacity:0})); V.board.add(stars);
+  M3={clouds,stars,blocks:pool(V.board,slab),falls:pool(V.board,slab),cur:null,ghost:null,camY:0,fx:pool(V.board,f=>{ const m=box(.1,.1,.1,0xffffff,{emissive:0xffffff,emissiveIntensity:.6}); m.castShadow=false; return m; })};
+  const gh=new T.Mesh(new T.BoxGeometry(1,BH/40,DEP),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.18,depthWrite:false})); V.board.add(gh); M3.ghost=gh; }
+const sky0=new Map();
+function draw(g){ g.clearRect(0,0,W,H); if(!V) return; const dt=1/60, lv=G?G.blocks.length:0, k=clamp(lv/60,0,1);
+  V.scene.background.setHSL(lerp(205,250,k)/360,lerp(.8,.6,k),lerp(.75,.1,k)); M3.stars.material.opacity=Math.max(0,(k-.5)*2);
+  M3.blocks(G?G.blocks:[],(m,b)=>{ m.position.set(cX(b),hY(b.y),0); m.scale.x=Math.max(.01,b.w/40); });
+  M3.falls(G?G.falls:[],(m,f)=>{ m.position.set(cX(f),hY(f.y),0); m.rotation.z=-f.r; m.scale.x=f.w/40; });
+  if(G&&G.cur){ if(!M3.cur||M3.cur.userData.c!==G.cur.c){ if(M3.cur) V.board.remove(M3.cur); M3.cur=slab(G.cur); M3.cur.userData.c=G.cur.c; V.board.add(M3.cur); } const c=G.cur, top=G.blocks[G.blocks.length-1];
+    M3.cur.position.set(cX(c),hY(c.y),0); M3.cur.scale.x=c.w/40; M3.ghost.visible=true; M3.ghost.position.set(cX(top),hY(c.y),0); M3.ghost.scale.x=top.w/40; }
+  else { if(M3.cur){ V.board.remove(M3.cur); M3.cur=null; } M3.ghost.visible=false; }
+  M3.fx(G?G.fx.filter(f=>!f.txt):[],(m,f)=>{ m.position.set((f.x-W/2)/40,hY(f.y),DEP/2); });
+  for(const c of M3.clouds){ c.position.x+=c.userData.sp*dt; if(c.position.x>16) c.position.x=-16; }
+  const topY=G?hY(G.blocks[G.blocks.length-1].y):0; M3.camY=lerp(M3.camY,topY,Math.min(1,dt*3));
+  V.camPos.set(12,M3.camY+8,17); V.look.set(0,M3.camY-.4,0); V.sun.position.set(6,M3.camY+14,8); V.sun.target.position.set(0,M3.camY,0);
+  if(G&&G.shake>.2) V.shake(G.shake*.6);
+  V.render(dt);
   if(!G){ text('🏗️',W/2,H/2,100,'#fff','center'); return; }
-  g.save(); const sh=G.shake>0?rand(-6,6)*G.shake*2:0; g.translate(sh,G.cam);
-  /* clouds drifting past as you climb */ for(let i=0;i<8;i++){ const cy=H-300-i*420, cx=((i*173+G.t*(10+i*3))%(W+200))-100; g.fillStyle='rgba(255,255,255,.6)'; g.beginPath(); g.ellipse(cx,cy,60,20,0,0,7); g.ellipse(cx+40,cy-10,40,18,0,0,7); g.fill(); }
-  g.fillStyle='#16a34a'; g.fillRect(0,G.blocks[0].y+BH,W,400); g.fillStyle='#64748b'; g.fillRect(G.blocks[0].x-30,G.blocks[0].y+BH,G.blocks[0].w+60,16);
-  for(const b of G.blocks) if(b.y+G.cam>-BH&&b.y+G.cam<H+BH) block(g,b,b.y);
-  for(const f of G.falls){ g.save(); g.translate(f.x+f.w/2,f.y+BH/2); g.rotate(f.r); block(g,{x:-f.w/2,w:f.w,c:f.c},-BH/2); g.restore(); }
-  if(G.cur){ const top=G.blocks[G.blocks.length-1]; g.fillStyle='rgba(255,255,255,.12)'; g.fillRect(top.x,G.cur.y,top.w,BH); block(g,G.cur,G.cur.y); }
-  for(const f of G.fx){ if(f.txt) text(f.txt,f.x,f.y,30,f.col,'center'); else { g.fillStyle=f.col; g.globalAlpha=f.t; g.fillRect(f.x,f.y,4,4); g.globalAlpha=1; } }
-  g.restore();
+  for(const f of G.fx) if(f.txt){ const q=V.toScreen(W/2,H/2,hY(f.y)); text(f.txt,W/2,Math.min(H*.42,q.y),30,f.col,'center'); }
   text(String(G.score),W/2,70,64,'#fff','center',700); if(G.perfect>1) text(`🔥 ${G.perfect} perfect in a row`,W/2,118,20,'#fde047','center');
   if(G.score===0&&G.cur) text('Tap or press Space to drop',W/2,H-50,22,'#fff','center'); }
-AK.init({ id:'stack', goals:[[10, 'Build 10 floors', 50], [25, 'Build 25 floors', 150], [50, 'Build 50 floors', 400], [100, 'Build 100 floors', 1000]], daily:'classic', title:'Sky Stack', icon:'🏗️', W, H, accent:'#38bdf8', sub:'Drop the blocks and build the tallest tower!',
+AK.init({ id:'stack', goals:[[10, 'Build 10 floors', 50], [25, 'Build 25 floors', 150], [50, 'Build 50 floors', 400], [100, 'Build 100 floors', 1000]], daily:'classic', title:'Sky Stack 3D', icon:'🏗️', W, H, accent:'#38bdf8', sub:'Drop the blocks and build the tallest tower!',
   modes:[{k:'classic',n:'Classic',d:'Build as high as you can'},{k:'speed',n:'Speed',d:'Blocks slide faster'}],
   how:'A block slides across the top of your tower. <b>Tap, click or press Space</b> to drop it. Anything hanging over the edge gets chopped off, so line it up! A <b>perfect drop</b> keeps the whole block, and 5 perfects in a row make it grow back. The sky turns to space as you climb.',
   boards:[{id:'best',name:'Tallest tower',mode:'max'}], noRepeat:true,
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
   onKey:(k,down)=>{ if(down&&(k==='Space'||k==='ArrowDown'||k==='Enter')) drop(); },
   onPointer:type=>{ if(type==='down') drop(); } });
-AK.loop(dt=>{ if(G) update(dt); }, draw);
+build3d(); AK.loop(dt=>{ if(G) update(dt); }, draw);
 if(/[?&]test\b/.test(location.search)) window.__ST={ get G(){ return G; }, drop };
 })();
 </script>
