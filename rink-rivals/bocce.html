@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,pool,label} from './ak3d.js';
 /* Bocce: roll your balls as close to the little white jack as you can. Knock rivals away, and the closest side scores a point for every ball nearer than the other side's best. */
 (function(){
 const W=640, H=860, CL=40, CR=W-40, CT=120, CB=800, FOUL=690, BR=15, JR=8, DEC=600, VMAX=880, START={x:W/2,y:750};
@@ -55,41 +57,63 @@ function update(dt){ if(!G) return; G.t+=dt; G.msgT+=dt; for(const f of G.fx) f.
   if(G.phase==='endover'){ G.endT+=dt; if(G.endT>2.6){ if(G.score[0]>=G.target||G.score[1]>=G.target) finish(); else newEnd(); } return; }
   if(!G.two&&G.turn===1&&(G.phase==='ball'||G.phase==='jack')){ G.cpuT+=dt; if(G.cpuT>.9){ const s=G.phase==='jack'?cpuJack():cpuPlan(); throwIt(s.ang,s.pow); } } }
 function finish(){ G.over=true; const win=G.score[0]>G.score[1]; const sc=G.two?0:(win?(G.mode==='hard'?1400:800):0)+G.score[0]*60; AK.over({score:sc,txt:G.score[0]+' – '+G.score[1],title:G.two?(win?'Red':'Blue')+' wins!':win?'You win the match!':'The CPU wins',win:G.two||win,stats:[['Ends played',G.end],['Your points',G.score[0]]]}); }
-function drawBall(g,b){ g.fillStyle='rgba(0,0,0,.25)'; g.beginPath(); g.arc(b.x+2,b.y+3,b.r,0,7); g.fill(); const gr=g.createRadialGradient(b.x-b.r*.35,b.y-b.r*.35,b.r*.1,b.x,b.y,b.r); const c=b.side<0?'#f8fafc':COLS[b.side]; gr.addColorStop(0,'#fff'); gr.addColorStop(.3,c); gr.addColorStop(1,b.side<0?'#cbd5e1':c); g.fillStyle=gr; g.beginPath(); g.arc(b.x,b.y,b.r,0,7); g.fill();
-  if(b.side>=0){ g.strokeStyle='rgba(255,255,255,.5)'; g.lineWidth=1.5; g.beginPath(); g.arc(b.x,b.y,b.r*.6,0,Math.PI*(b.side?1:2)); g.stroke(); } }
-function draw(g){ g.fillStyle='#365314'; g.fillRect(0,0,W,H); if(!G) return;
-  // court
-  rr(CL-14,CT-14,CR-CL+28,CB-CT+28,10); g.fillStyle='#92400e'; g.fill(); g.fillStyle='#d6b57f'; g.fillRect(CL,CT,CR-CL,CB-CT);
-  for(let k=0;k<12;k++){ g.fillStyle=k%2?'rgba(255,255,255,.05)':'rgba(0,0,0,.03)'; g.fillRect(CL,CT+k*(CB-CT)/12,CR-CL,(CB-CT)/12); }
-  g.strokeStyle='rgba(255,255,255,.8)'; g.lineWidth=3; g.setLineDash([12,8]); g.beginPath(); g.moveTo(CL,FOUL); g.lineTo(CR,FOUL); g.stroke(); g.beginPath(); g.moveTo(CL,FOUL-150); g.lineTo(CR,FOUL-150); g.stroke(); g.setLineDash([]);
-  // closest highlight
-  if(G.jack&&G.balls.length&&!G.moving){ const d=standing(G.balls,G.jack); const e=endPoints(G.balls,G.jack); if(e.side>=0){ for(const b of G.balls){ if(b.side===e.side&&dist(b)<((e.side?d[0][0]:d[1][0])??1e9)){ g.strokeStyle=COLS[e.side]; g.lineWidth=3; g.beginPath(); g.arc(b.x,b.y,b.r+6,0,7); g.stroke(); } } } }
-  if(G.jack) drawBall(g,G.jack); for(const b of G.balls) drawBall(g,b);
-  // thrower + aim
+const U=1/40, C3=[0xdc2626,0x2563eb]; let V, BL, RG, AD, tgt, held;
+function ballMesh(b){ const r=b.r*U; if(b.side<0) return sph(r,0xf8fafc,{roughness:.3},18);
+  const g=group(sph(r,C3[b.side],{roughness:.28,metalness:.15},22)); const t=torus(r*.98,r*.07,0xffffff,{roughness:.4}); t.rotation.y=b.side?Math.PI/2:0; g.add(t); return g; }
+function build3d(){ V=view3d({unit:U,bg:0x93c5fd,cam:[0,8.2,17.6],look:[0,0,-.6],fov:46,ground:null,groundTint:0x365314,fog:[30,70]});
+  V.sun.position.set(-6,14,8); Object.assign(V.sun.shadow.camera,{left:-12,right:12,top:14,bottom:-14});
+  const lawn=box(80,.4,80,0x4d7c0f,{roughness:1}); V.put(lawn,W/2,H/2,-.45); V.board.add(lawn);
+  const cv=document.createElement('canvas'); cv.width=(CR-CL)*2; cv.height=(CB-CT)*2; const c=cv.getContext('2d'); c.scale(2,2);
+  c.fillStyle='#d6b57f'; c.fillRect(0,0,CR-CL,CB-CT); for(let k=0;k<12;k++){ c.fillStyle=k%2?'rgba(255,255,255,.06)':'rgba(0,0,0,.035)'; c.fillRect(0,k*(CB-CT)/12,CR-CL,(CB-CT)/12); }
+  c.fillStyle='rgba(120,90,40,.25)'; for(let i=0;i<900;i++) c.fillRect(Math.random()*(CR-CL),Math.random()*(CB-CT),1.5,1.5);
+  c.strokeStyle='rgba(255,255,255,.85)'; c.lineWidth=3; c.setLineDash([12,8]); for(const y of [FOUL,FOUL-150]){ c.beginPath(); c.moveTo(0,y-CT); c.lineTo(CR-CL,y-CT); c.stroke(); }
+  const tex=new THREE.CanvasTexture(cv); tex.colorSpace=THREE.SRGBColorSpace; tex.anisotropy=8;
+  const fl=new THREE.Mesh(new THREE.BoxGeometry((CR-CL)*U,.2,(CB-CT)*U),[mat(0xb08a55),mat(0xb08a55),new THREE.MeshStandardMaterial({map:tex,roughness:.95}),mat(0xb08a55),mat(0xb08a55),mat(0xb08a55)]); fl.receiveShadow=true; V.put(fl,W/2,(CT+CB)/2,-.1); V.board.add(fl);
+  const rail=(x,y,w,d)=>{ const m=box(w*U,.4,d*U,0x92400e,{roughness:.6}); V.put(m,x+w/2,y+d/2,.12); V.board.add(m); };
+  rail(CL-14,CT-14,CR-CL+28,14); rail(CL-14,CB,CR-CL+28,14); rail(CL-14,CT,14,CB-CT); rail(CR,CT,14,CB-CT);
+  for(let i=0;i<22;i++){ const side=i%2?1:-1, y=CT-120+i*50; const t=group(cyl(.14,.18,1.2,0x78350f,{},8),sph(.9+Math.random()*.4,i%3?0x15803d:0x166534,{roughness:.9},10)); t.children[0].position.y=.6; t.children[1].position.y=1.7; V.put(t,W/2+side*(380+Math.random()*120),y,-.25); V.board.add(t); }
+  const hedge=box(20,.9,1,0x166534,{roughness:.9}); V.put(hedge,W/2,CT-120,.2); V.board.add(hedge);
+  BL=pool(V.board,ballMesh);
+  RG=pool(V.board,o=>{ const t=torus(1,.06,C3[o.side],{emissive:C3[o.side],emissiveIntensity:.6}); t.rotation.x=Math.PI/2; return t; });
+  const dg=new THREE.SphereGeometry(.06,8,6); AD=pool(V.board,()=>new THREE.Mesh(dg,mat(0xffffff,{emissive:0xffffff,emissiveIntensity:.6})));
+  tgt=torus(10*U,.03,0xffffff,{emissive:0xffffff,emissiveIntensity:.5}); tgt.rotation.x=Math.PI/2; V.board.add(tgt);
+  held={}; for(const sd of [-1,0,1]) { held[sd]=ballMesh({side:sd,r:sd<0?JR:BR}); V.board.add(held[sd]); }
+}
+function draw(g){ g.clearRect(0,0,W,H); if(!G){ if(V){ BL([]); RG([]); AD([]); tgt.visible=false; for(const k in held) held[k].visible=false; V.render(1/60); } return; }
+  const all=[...(G.jack?[G.jack]:[]),...G.balls];
+  BL(all,(m,b)=>{ V.put(m,b.x,b.y,b.r*U); m.rotation.x+=b.vy*U*.02/(b.r*U); m.rotation.z-=b.vx*U*.02/(b.r*U); });
+  const rings=[]; if(G.jack&&G.balls.length&&!G.moving){ const d=standing(G.balls,G.jack); const e=endPoints(G.balls,G.jack); if(e.side>=0) for(const b of G.balls) if(b.side===e.side&&dist(b)<((e.side?d[0][0]:d[1][0])??1e9)) rings.push(b); }
+  RG(rings,(m,b)=>{ V.put(m,b.x,b.y,.03); m.scale.setScalar((b.r+6)*U*(1+.06*Math.sin(G.t*6))); });
   const human=G.two||G.turn===0; const ready=!G.moving&&(G.phase==='ball'||G.phase==='jack');
-  if(ready){ const side=G.phase==='jack'?-1:G.turn; drawBall(g,{x:START.x,y:START.y,r:side<0?JR:BR,side}); }
-  if(G.aim&&ready&&human){ const {ang,pow}=G.aim; const d=(pow*VMAX)**2/(2*DEC); g.strokeStyle='rgba(255,255,255,.85)'; g.lineWidth=3; g.setLineDash([6,8]); const guide=G.mode==='hard'?.45:.8; g.beginPath(); g.moveTo(START.x,START.y); g.lineTo(START.x+Math.cos(ang)*d*guide,START.y+Math.sin(ang)*d*guide); g.stroke(); g.setLineDash([]);
-    if(G.mode!=='hard'){ g.strokeStyle='rgba(255,255,255,.7)'; g.lineWidth=2; g.beginPath(); g.arc(START.x+Math.cos(ang)*d,START.y+Math.sin(ang)*d,10,0,7); g.stroke(); }
-    rr(W/2-100,CB+18,200,12,6); g.fillStyle='rgba(0,0,0,.4)'; g.fill(); rr(W/2-100,CB+18,200*pow,12,6); g.fillStyle=pow>.85?'#f97316':'#facc15'; g.fill(); }
+  for(const k in held) held[k].visible=false; if(ready){ const side=G.phase==='jack'?-1:G.turn; const hm=held[side]; hm.visible=true; V.put(hm,START.x,START.y,(side<0?JR:BR)*U+.02); }
+  const dots=[]; tgt.visible=false; let pw=0;
+  if(G.aim&&ready&&human){ const {ang,pow}=G.aim; pw=pow; const d=(pow*VMAX)**2/(2*DEC), guide=G.mode==='hard'?.45:.8, n=Math.floor(d*guide/16);
+    for(let i=1;i<=n;i++) dots.push((G.dts??=[])[i]||(G.dts[i]={i})); G.aimP=[ang,d];
+    if(G.mode!=='hard'){ tgt.visible=true; V.put(tgt,START.x+Math.cos(ang)*d,START.y+Math.sin(ang)*d,.03); } }
+  AD(dots,(m,o)=>{ const [ang]=G.aimP; const t=o.i*16; V.put(m,START.x+Math.cos(ang)*t,START.y+Math.sin(ang)*t,.08); });
+  V.render(1/60);
+  if(pw){ rr(W/2-100,H-78,200,12,6); g.fillStyle='rgba(0,0,0,.45)'; g.fill(); rr(W/2-100,H-78,200*pw,12,6); g.fillStyle=pw>.85?'#f97316':'#facc15'; g.fill(); }
   // HUD
-  T((G.two?'Red ':'You ')+G.score[0],24,50,26,COLS[0],'left',700); T((G.two?'Blue ':'CPU ')+G.score[1],W-24,50,26,'#60a5fa','right',700); T('End '+G.end+' · first to '+G.target,W/2,50,18,'#ecfccb','center',700);
-  for(let s=0;s<2;s++) for(let k=0;k<4;k++){ g.globalAlpha=k<G.left[s]?1:.2; g.fillStyle=COLS[s]; g.beginPath(); g.arc(s?W-30-k*22:30+k*22,86,8,0,7); g.fill(); } g.globalAlpha=1;
+  rr(10,18,W-20,84,16); g.fillStyle='rgba(15,30,10,.55)'; g.fill();
+  T((G.two?'Red ':'You ')+G.score[0],24,50,26,'#fca5a5','left',700); T((G.two?'Blue ':'CPU ')+G.score[1],W-24,50,26,'#93c5fd','right',700); T('End '+G.end+' · first to '+G.target,W/2,50,18,'#ecfccb','center',700);
+  for(let s=0;s<2;s++) for(let k=0;k<4;k++){ g.globalAlpha=k<G.left[s]?1:.2; g.fillStyle=COLS[s]; g.beginPath(); g.arc(s?W-30-k*22:30+k*22,84,8,0,7); g.fill(); } g.globalAlpha=1;
   const msg=G.phase==='endover'?'':G.msgT<1.8&&G.msg?G.msg:G.moving?'':human?(G.phase==='jack'?'Drag back from anywhere to throw the jack':'Drag back and let go to roll'):'CPU is lining up…';
-  T(msg,W/2,CB+52,17,'#ecfccb','center',700);
+  if(msg){ g.font='700 17px system-ui'; const w=Math.min(W-30,g.measureText(msg).width)+30; rr(W/2-w/2,H-48,w,32,14); g.fillStyle='rgba(15,30,10,.6)'; g.fill(); T(msg,W/2,H-32,17,'#ecfccb','center',700); }
   if(G.phase==='endover'&&G.lastEnd){ const e=G.lastEnd; rr(W/2-200,330,400,130,20); g.fillStyle='rgba(20,30,10,.88)'; g.fill(); T(e.side<0?'No points':NAMES(e.side)+(G.two||e.side===0?' score':' scores')+' '+e.pts,W/2,388,30,e.side<0?'#fff':e.side?'#93c5fd':'#fca5a5','center',700); T(G.score[0]+' – '+G.score[1],W/2,428,22,'#fff','center',700); } }
 let drag=null;
-AK.init({ id:'bocce', title:'Bocce', icon:'🟤', W, H, accent:'#dc2626', sub:'Roll closest to the jack',
+AK.init({ id:'bocce', title:'Bocce 3D', icon:'🟤', W, H, accent:'#dc2626', sub:'Roll closest to the jack',
   modes:[{k:'classic',n:'vs CPU',d:'First to 7'},{k:'quick',n:'Quick game',d:'First to 5'},{k:'hard',n:'vs Pro CPU',d:'Sharper CPU, shorter aim guide'},{k:'2p',n:'2 players',d:'Pass and play'}],
   goals:[[900,'Win a match',100],[1300,'Win big',300],[1700,'Beat the Pro CPU',800]],
   how:'First someone rolls the small white <b>jack</b> down the court (it must pass the second dashed line). Then both sides take turns rolling their 4 balls: <b>drag back</b> from anywhere, aim with the dotted line, and <b>let go</b>. The side that is <b>farther</b> from the jack always throws next. Knock the other side\'s balls away! When all 8 balls are rolled, the closest side scores <b>1 point for every ball</b> nearer than the other side\'s best.',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
-  onPointer:(type,pt)=>{ if(!G||G.over) return; const human=G.two||G.turn===0; const ready=!G.moving&&(G.phase==='ball'||G.phase==='jack')&&human;
+  onPointer:(type,pt)=>{ if(V) pt=V.toGame(pt,0); if(!G||G.over) return; const human=G.two||G.turn===0; const ready=!G.moving&&(G.phase==='ball'||G.phase==='jack')&&human;
     if(type==='down'&&ready){ drag={x:pt.x,y:pt.y}; return; }
     if(type==='move'&&drag&&ready){ const dx=drag.x-pt.x, dy=drag.y-pt.y, l=Math.hypot(dx,dy); if(l<8){ G.aim=null; return; } let ang=Math.atan2(dy,dx); if(ang>-0.15) ang=ang>Math.PI/2?-Math.PI+.15:-.15; G.aim={ang,pow:Math.min(1,l/260)}; return; }
     if(type==='up'&&drag){ drag=null; if(ready&&G.aim&&G.aim.pow>.06) throwIt(G.aim.ang,G.aim.pow); G.aim=null; } } });
+build3d();
 AK.loop(dt=>update(Math.min(dt,1/30)),draw);
-if(/[?&]test\b/.test(location.search)) window.__BC={ get G(){ return G; }, update, throwIt, cpuPlan, cpuJack, endPoints, standing };
+if(/[?&]test\b/.test(location.search)) window.__BC={ get G(){ return G; }, get V(){ return V; }, update, throwIt, cpuPlan, cpuJack, endPoints, standing };
 })();
 </script>
 </body>
