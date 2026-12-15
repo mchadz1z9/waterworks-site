@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,pool,label,particles} from './ak3d.js';
 /* Untangle: drag the dots until no two strings cross. Every puzzle is built from random straight lines,
    so a tangle-free layout always exists. */
 (function(){
@@ -37,18 +39,26 @@ function nextLevel(){ G.level++; const L=(G.mode==='relax'?[4,5,5,6,6,7,7,8]:[4,
 function solved(){ G.done=true; G.doneT=0; const par=20+G.n*4; const tb=G.mode==='relax'?0:Math.max(0,Math.round((par-G.lt)*8)); const pts=G.level*150+tb; G.lastPts=pts; G.score+=pts; AK.sfx('win'); }
 function next(){ if(G.level>=G.lvN){ G.over=true; const sc=G.score; AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'All untangled!',win:true,stats:[['Puzzles',G.lvN],['Biggest',G.n+' dots']]}); return; } nextLevel(); }
 function update(dt){ if(!G) return; G.t+=dt; if(!G.done) G.lt+=dt; else G.doneT+=dt; }
-function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0c0a09'); bg.addColorStop(1,'#1c1917'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+const U=1/40; let V, DT, ED; const up=new THREE.Vector3(0,1,0);
+function build3d(){ V=view3d({unit:U,bg:0x0c0a09,cam:[0,24,11],look:[0,0,1.1],fov:43,ground:null,groundTint:0x292524});
+  V.sun.position.set(-5,15,8);
+  const tbl=box(W*U-.4,.4,FH*U+1,0x1c1917,{roughness:.8}); V.put(tbl,W/2,FY+FH/2,-.2); V.board.add(tbl);
+  const pegs=new THREE.Group(); for(let x=40;x<W-30;x+=40) for(let y=FY;y<=FY+FH;y+=40){ const d=cyl(.04,.04,.02,0x44403c,{},6); d.castShadow=false; V.put(d,x,y,.01); pegs.add(d); } V.board.add(pegs);
+  const sg=new THREE.SphereGeometry(NR*U,20,14); DT=pool(V.board,()=>{ const m=new THREE.Mesh(sg,mat(0x3b82f6,{roughness:.3})); m.castShadow=true; return m; });
+  const cg=new THREE.CylinderGeometry(.06,.06,1,8); cg.translate(0,.5,0); cg.rotateX(Math.PI/2); ED=pool(V.board,()=>{ const m=new THREE.Mesh(cg,mat(0xa8a29e)); m.castShadow=true; return m; }); }
+function draw(g){ g.clearRect(0,0,W,H); if(!G){ if(V){ DT([]); ED([]); V.render(1/60); } return; }
+  const P=G.pos, h=NR*U;
+  ED(G.edges,(m,e)=>{ const i=G.edges.indexOf(e), [a,b]=e, bad=G.cr.bad.has(i); const A=V.P(P[a].x,P[a].y,h), B=V.P(P[b].x,P[b].y,h); m.position.copy(A); m.lookAt(B); m.scale.set(1,1,A.distanceTo(B));
+    m.material=mat(G.done?0x4ade80:bad?0xf87171:0xa8a29e,{emissive:G.done?0x16a34a:bad?0xdc2626:0,emissiveIntensity:G.done||bad?.5:0}); });
+  const dots=[]; for(let i=0;i<G.n;i++) dots.push((G.dob??=[])[i]||(G.dob[i]={i}));
+  DT(dots,(m,o)=>{ const p=P[o.i], on=drag&&drag.i===o.i; V.put(m,p.x,p.y,h+(on?.5:0)); m.scale.setScalar(on?1.25:1); m.material=mat(G.done?0x22c55e:on?0xfacc15:0x3b82f6,{roughness:.3,emissive:G.done?0x166534:on?0xa16207:0x1e3a8a,emissiveIntensity:.35}); });
+  V.render(1/60);
   T('Puzzle '+G.level+' / '+G.lvN,24,40,26,'#fafaf9','left',700); T(G.score.toLocaleString()+' pts',W-24,40,26,'#fbbf24','right',700);
   T(G.done?'Untangled! ✨':'Crossings: '+G.cr.n,24,90,24,G.done?'#86efac':G.cr.n?'#fca5a5':'#86efac','left',700);
   if(G.mode!=='relax') T('⏱ '+Math.floor(G.lt)+'s',W-24,90,22,'#d6d3d1','right',600);
-  rr(20,FY-10,W-40,FH+20,22); g.fillStyle='rgba(255,255,255,.03)'; g.fill();
-  const P=G.pos; g.lineCap='round';
-  G.edges.forEach(([a,b],i)=>{ const bad=G.cr.bad.has(i); g.strokeStyle=G.done?'#4ade80':bad?'#f87171':'#a8a29e'; g.lineWidth=bad?3.5:4; g.beginPath(); g.moveTo(P[a].x,P[a].y); g.lineTo(P[b].x,P[b].y); g.stroke(); });
-  for(let i=0;i<G.n;i++){ const p=P[i], on=drag&&drag.i===i; g.fillStyle='rgba(0,0,0,.4)'; g.beginPath(); g.arc(p.x+2,p.y+3,NR,0,7); g.fill();
-    const gr=g.createRadialGradient(p.x-4,p.y-4,2,p.x,p.y,NR); gr.addColorStop(0,'#fff'); gr.addColorStop(1,G.done?'#22c55e':on?'#facc15':'#3b82f6'); g.fillStyle=gr; g.beginPath(); g.arc(p.x,p.y,on?NR+3:NR,0,7); g.fill(); }
   if(G.done){ g.globalAlpha=Math.min(1,G.doneT*3); rr(W/2-150,H-110,300,70,18); g.fillStyle='#16a34a'; g.fill(); T(G.level>=G.lvN?'Finish  (+'+G.lastPts+')':'Next  (+'+G.lastPts+') →',W/2,H-75,26,'#fff','center',700); g.globalAlpha=1; }
-  else T('Drag the dots so no lines cross',W/2,H-70,20,'#78716c','center',600); }
-AK.init({ id:'untangle', title:'Untangle', icon:'🕸️', W, H, accent:'#3b82f6', sub:'Drag the dots until no lines cross',
+  else T('Drag the dots so no lines cross',W/2,H-40,20,'#78716c','center',600); }
+AK.init({ id:'untangle', title:'Untangle 3D', icon:'🕸️', W, H, accent:'#3b82f6', sub:'Drag the dots until no lines cross',
   modes:[{k:'classic',n:'Classic',d:'7 puzzles, beat the clock'},{k:'relax',n:'Relax',d:'8 puzzles, no timer'}],
   goals:[[3000,'Score 3,000',50],[5000,'Score 5,000',200],[6500,'Score 6,500',600]],
   how:'<b>Drag</b> the dots around. Lines that cross another line glow <b>red</b>. Move things until there are no crossings left. Every puzzle can be solved. Each one adds more dots, and in Classic a quick solve earns a time bonus.',
@@ -56,11 +66,12 @@ AK.init({ id:'untangle', title:'Untangle', icon:'🕸️', W, H, accent:'#3b82f6
   onStart:m=>{ newGame(m); drag=null; }, onQuit:()=>{ G=null; drag=null; },
   onKey:(c,down)=>{ if(down&&G&&G.done&&(c==='Enter'||c==='Space')) next(); },
   onPointer:(type,pt)=>{ if(!G||G.over) return;
-    if(type==='down'){ if(G.done){ if(G.doneT>.3&&pt.y>H-120) next(); return; } let best=-1, bd=34; G.pos.forEach((p,i)=>{ const d=Math.hypot(p.x-pt.x,p.y-pt.y); if(d<bd){ bd=d; best=i; } }); if(best>=0){ drag={i:best,ox:G.pos[best].x-pt.x,oy:G.pos[best].y-pt.y}; AK.sfx('click'); } return; }
-    if(type==='move'&&drag){ G.pos[drag.i]={x:clamp(pt.x+drag.ox,30,W-30),y:clamp(pt.y+drag.oy,FY,FY+FH)}; G.cr=crossings(); return; }
+    if(type==='down'){ if(G.done){ if(G.doneT>.3&&pt.y>H-120) next(); return; } if(V) pt=V.toGame(pt,NR/40); let best=-1, bd=34; G.pos.forEach((p,i)=>{ const d=Math.hypot(p.x-pt.x,p.y-pt.y); if(d<bd){ bd=d; best=i; } }); if(best>=0){ drag={i:best,ox:G.pos[best].x-pt.x,oy:G.pos[best].y-pt.y}; AK.sfx('click'); } return; }
+    if(type==='move'&&drag){ if(V) pt=V.toGame(pt,NR/40); G.pos[drag.i]={x:clamp(pt.x+drag.ox,30,W-30),y:clamp(pt.y+drag.oy,FY,FY+FH)}; G.cr=crossings(); return; }
     if(type==='up'&&drag){ drag=null; G.moves++; G.cr=crossings(); if(G.cr.n===0) solved(); else AK.tone(300+Math.max(0,20-G.cr.n)*20,.04,'sine',.03); } } });
+build3d();
 AK.loop(update,draw);
-if(/[?&]test\b/.test(location.search)) window.__UT={ get G(){ return G; }, crossings, build, solved, next };
+if(/[?&]test\b/.test(location.search)) window.__UT={ get G(){ return G; }, get V(){ return V; }, crossings, build, solved, next };
 })();
 </script>
 <script src="online.js"></script>

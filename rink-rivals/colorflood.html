@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,pool,label,particles} from './ak3d.js';
 /* Color Flood: your paint starts in the top-left corner. Pick a colour to soak up every matching neighbour.
    Fill the whole board before you run out of moves. The move limit comes from a lookahead solver, so it can always be done. */
 (function(){
@@ -41,20 +43,31 @@ function next(){ if(G.lost||G.level>=G.lv){ G.over=true; const sc=G.score, won=!
   G.level++; makeLevel(); }
 function swatches(){ const L=[]; const k=G.k, w=Math.min(84,(W-60)/k-10); const tot=k*w+(k-1)*10; for(let i=0;i<k;i++) L.push({c:i,x:(W-tot)/2+i*(w+10),y:708,w,h:84}); return L; }
 function update(dt){ if(!G) return; G.t+=dt; G.endT+=dt; if(G.wave){ G.wave.t+=dt; if(G.wave.t>.6) G.wave=null; } }
-function draw(g){ g.fillStyle='#0f172a'; g.fillRect(0,0,W,H); if(!G) return;
+const U=1/40, PH=PAL.map(c=>new THREE.Color(c).getHex()); let V, IM=null, imN=0, tray=null, cur, dummy=new THREE.Object3D(), col=new THREE.Color();
+function build3d(){ V=view3d({unit:U,bg:0x0f172a,cam:[0,24,11.5],look:[0,0,.6],fov:42,ground:null,groundTint:0x1e293b});
+  V.sun.position.set(-6,16,8);
+  const tbl=box(26,.4,30,0x0b1120,{roughness:.9}); V.put(tbl,W/2,H/2,-.5); V.board.add(tbl);
+  cur=torus(1,.06,0xffffff,{emissive:0xffffff,emissiveIntensity:.6}); cur.rotation.x=Math.PI/2; V.board.add(cur); }
+function buildBoard(){ if(IM){ V.board.remove(IM); V.board.remove(tray); } const {x,y,cs,S}=geo(), n=G.n;
+  tray=box(S*U+.4,.3,S*U+.4,0x1e293b,{roughness:.6}); V.put(tray,x+S/2,y+S/2,-.15); V.board.add(tray);
+  IM=new THREE.InstancedMesh(new THREE.BoxGeometry(cs*U*.94,.3,cs*U*.94),new THREE.MeshStandardMaterial({roughness:.45}),n*n); IM.castShadow=true; IM.receiveShadow=true; V.board.add(IM); imN=G.b; }
+function draw(g){ g.clearRect(0,0,W,H); if(!G){ if(V) V.render(1/60); return; }
+  if(!IM||IM.count!==G.n*G.n||imN.length!==G.b.length) buildBoard();
+  const {x,y,cs,S}=geo(), n=G.n, wave=G.wave, mine=region(G.b,n).seen;
+  for(let i=0;i<n*n;i++){ const r=Math.floor(i/n), c=i%n; let lift=mine[i]?.12:0; if(wave&&wave.seen[i]){ const d=(r+c)/(2*n); const k=wave.t/.6; lift+=Math.max(0,1-Math.abs(k*1.6-d)*5)*.45; }
+    dummy.position.copy(V.P(x+(c+.5)*cs,y+(r+.5)*cs,.15+lift)); dummy.updateMatrix(); IM.setMatrixAt(i,dummy.matrix); col.setHex(PH[G.b[i]]); IM.setColorAt(i,col); }
+  IM.instanceMatrix.needsUpdate=true; if(IM.instanceColor) IM.instanceColor.needsUpdate=true;
+  V.put(cur,x+cs/2,y+cs/2,.45); cur.scale.setScalar(cs*U*.42*(1+.08*Math.sin(G.t*5)));
+  V.render(1/60);
   T('Board '+G.level+' / '+G.lv,30,36,24,'#e2e8f0','left',700); T(G.score.toLocaleString()+' pts',W-30,36,24,'#fde047','right',700);
   const left=G.limit-G.moves; T('Moves '+G.moves+' / '+G.limit,30,80,22,left<=2?'#fca5a5':'#cbd5e1','left',700);
   const pct=Math.round(region(G.b,G.n).cnt/(G.n*G.n)*100); T(pct+'% flooded',W-30,80,22,'#a5f3fc','right',700);
-  const {x,y,cs,S}=geo(); rr(x-8,y-8,S+16,S+16,14); g.fillStyle='#1e293b'; g.fill();
-  const wave=G.wave; for(let i=0;i<G.n*G.n;i++){ const r=Math.floor(i/G.n), c=i%G.n; let sc=1; if(wave&&wave.seen[i]){ const d=(r+c)/(2*G.n); const k=wave.t/.6; const e=Math.max(0,1-Math.abs(k*1.6-d)*5); sc=1-e*.25; }
-    g.fillStyle=PAL[G.b[i]]; const pad=(1-sc)*cs/2; g.fillRect(x+c*cs+pad,y+r*cs+pad,cs-2*pad+.5,cs-2*pad+.5); }
-  g.strokeStyle='#fff'; g.lineWidth=3; rr(x-2,y-2,cs+4,cs+4,4); g.stroke();
-  for(const s of swatches()){ const cur=s.c===G.b[0]; rr(s.x,s.y,s.w,s.h,18); g.fillStyle=PAL[s.c]; g.globalAlpha=cur?.35:1; g.fill(); g.globalAlpha=1; if(!cur){ g.fillStyle='rgba(255,255,255,.25)'; rr(s.x+6,s.y+6,s.w-12,s.h*.35,12); g.fill(); } T(String(s.c+1),s.x+s.w/2,s.y+s.h-16,16,'rgba(255,255,255,.8)','center',700); }
-  if(G.won||G.lost){ g.globalAlpha=Math.min(1,G.endT*3); g.fillStyle='rgba(15,23,42,.8)'; g.fillRect(0,y+S/2-90,W,190); T(G.won?'Flooded! +'+G.lastPts:'Out of moves!',W/2,y+S/2-40,40,G.won?'#fde047':'#fca5a5','center',700);
-    rr(W/2-130,y+S/2+10,260,60,16); g.fillStyle='#facc15'; g.fill(); T(G.won?(G.level>=G.lv?'Finish':'Next board →'):'See score',W/2,y+S/2+40,24,'#0f172a','center',700); g.globalAlpha=1; }
+  for(const s of swatches()){ const cur=s.c===G.b[0]; g.fillStyle='rgba(0,0,0,.35)'; rr(s.x,s.y+6,s.w,s.h,18); g.fill(); rr(s.x,s.y+(cur?6:0),s.w,s.h,18); g.fillStyle=PAL[s.c]; g.globalAlpha=cur?.35:1; g.fill(); g.globalAlpha=1; if(!cur){ g.fillStyle='rgba(255,255,255,.25)'; rr(s.x+6,s.y+6,s.w-12,s.h*.35,12); g.fill(); } T(String(s.c+1),s.x+s.w/2,s.y+s.h-16+(cur?6:0),16,'rgba(255,255,255,.8)','center',700); }
+  if(G.won||G.lost){ const yy=y; g.globalAlpha=Math.min(1,G.endT*3); g.fillStyle='rgba(15,23,42,.8)'; g.fillRect(0,yy+S/2-90,W,190); T(G.won?'Flooded! +'+G.lastPts:'Out of moves!',W/2,yy+S/2-40,40,G.won?'#fde047':'#fca5a5','center',700);
+    rr(W/2-130,yy+S/2+10,260,60,16); g.fillStyle='#facc15'; g.fill(); T(G.won?(G.level>=G.lv?'Finish':'Next board →'):'See score',W/2,yy+S/2+40,24,'#0f172a','center',700); g.globalAlpha=1; }
 }
 AK.init({ id:'colorflood', daily:'classic', goals:[[2000,'Score 2,000',50],[4500,'Score 4,500',200],[6500,'Score 6,500',600]],
-  title:'Color Flood', icon:'🎨', W, H, accent:'#ec4899', sub:'Flood the board from the corner. Every move counts!',
+  title:'Color Flood 3D', icon:'🎨', W, H, accent:'#ec4899', sub:'Flood the board from the corner. Every move counts!',
   modes:[{k:'classic',n:'Classic',d:'12×12, 6 colours'},{k:'easy',n:'Easy',d:'9×9, 5 colours, spare moves'},{k:'hard',n:'Hard',d:'15×15, hardly any spare moves'}],
   how:'Your paint starts in the <b>top-left corner</b> (white box). Tap a colour at the bottom (or press <b>1-7</b>): your whole area turns that colour and soaks up every touching square of it. Fill the <b>entire board</b> within the move limit. Leftover moves are bonus points. Run out of moves and the game ends.',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
@@ -63,9 +76,10 @@ AK.init({ id:'colorflood', daily:'classic', goals:[[2000,'Score 2,000',50],[4500
   onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over) return;
     if(G.won||G.lost){ if(G.endT<.3) return; const {y,S}=geo(); if(Math.abs(pt.x-W/2)<=130&&pt.y>=y+S/2+10&&pt.y<=y+S/2+70) next(); return; }
     for(const s of swatches()) if(pt.x>=s.x&&pt.x<=s.x+s.w&&pt.y>=s.y&&pt.y<=s.y+s.h){ pick(s.c); return; }
-    const {x,y,cs,S}=geo(); if(pt.x>=x&&pt.y>=y&&pt.x<x+S&&pt.y<y+S){ const i=Math.floor((pt.y-y)/cs)*G.n+Math.floor((pt.x-x)/cs); pick(G.b[i]); } } });
+    if(V) pt=V.toGame(pt,.3); const {x,y,cs,S}=geo(); if(pt.x>=x&&pt.y>=y&&pt.x<x+S&&pt.y<y+S){ const i=Math.floor((pt.y-y)/cs)*G.n+Math.floor((pt.x-x)/cs); pick(G.b[i]); } } });
+build3d();
 AK.loop(dt=>update(Math.min(dt,1/30)), draw);
-if(/[?&]test\b/.test(location.search)) window.__CF={ get G(){ return G; }, region, apply, solveLen, pick, next };
+if(/[?&]test\b/.test(location.search)) window.__CF={ get G(){ return G; }, get V(){ return V; }, region, apply, solveLen, pick, next };
 })();
 </script>
 <script src="online.js"></script>
