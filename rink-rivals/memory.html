@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,pool,label,particles} from './ak3d.js';
 /* Memory Match: flip two cards at a time to find matching pairs. Each level adds more cards and less time.
    Match pairs back-to-back for a streak bonus. Golden cards are worth extra, and finding a ⏱️ pair adds time. */
 (function(){
@@ -32,23 +34,37 @@ function update(dt){ G.t+=dt; G.lock=Math.max(0,G.lock-dt); if(G.peek>0){ G.peek
   for(const C of G.cards) C.flip=lerp(C.flip,C.up||C.done?1:0,Math.min(1,dt*14)); for(const f of G.fx){ f.t-=dt; f.y-=40*dt; } G.fx=G.fx.filter(f=>f.t>0);
   if(!G.over&&G.mode!=='zen'&&G.peek<=0&&!G.cards.every(c=>c.done)){ G.time-=dt; if(G.time<=0){ G.time=0; G.over=true; AK.sfx('lose'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Out of time!',stats:[['Level',G.lvl],['Best streak',G.best],['Moves',G.moves]]}),600); } }
   if(G.mode==='zen'&&G.lvl>6&&!G.over){ G.over=true; AK.over({score:G.score,win:true,title:'All levels cleared!',stats:[['Moves',G.moves]]}); } }
-function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0f766e'); bg.addColorStop(1,'#134e4a'); g.fillStyle=bg; g.fillRect(0,0,W,H);
-  if(!G){ text('🃏',W/2,H/2,100,'#fff','center'); return; }
-  rr(16,16,W-32,70,16); g.fillStyle='rgba(0,0,0,.25)'; g.fill(); text(`Level ${G.lvl}`,36,51,24,'#fff'); text(`⭐ ${G.score.toLocaleString()}`,W/2,51,24,'#fde047','center'); if(G.mode!=='zen') text(`⏱ ${Math.ceil(G.time)}`,W-36,51,24,G.time<8?'#fca5a5':'#fff','right');
+const U=1/40; let V, CM, texC={}, backT;
+function faceTex(C){ const k=C.e+(C.gold?'g':'')+(C.clock?'c':''); if(texC[k]) return texC[k]; const cv=document.createElement('canvas'); cv.width=cv.height=256; const c=cv.getContext('2d');
+  c.fillStyle=C.gold?'#fde68a':'#f8fafc'; c.fillRect(0,0,256,256); c.strokeStyle=C.gold?'#f59e0b':'#cbd5e1'; c.lineWidth=14; c.strokeRect(7,7,242,242);
+  c.font='150px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; c.textAlign='center'; c.textBaseline='middle'; c.fillText(C.e,128,140); if(C.clock){ c.font='54px sans-serif'; c.fillText('⏱️',200,52); }
+  const t=new THREE.CanvasTexture(cv); t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=4; t.center.set(.5,.5); t.rotation=Math.PI; return texC[k]=t; }
+function build3d(){ V=view3d({unit:U,bg:0x134e4a,cam:[0,27,11],look:[0,0,.9],fov:44,ground:null,groundTint:0x0f766e});
+  V.sun.position.set(-5,15,7);
+  const felt=box(22,.4,26,0x115e59,{roughness:.95}); V.put(felt,W/2,H/2+20,-.2); V.board.add(felt);
+  const cv=document.createElement('canvas'); cv.width=cv.height=256; const c=cv.getContext('2d'); c.fillStyle='#14b8a6'; c.fillRect(0,0,256,256); c.strokeStyle='#5eead4'; c.lineWidth=14; c.strokeRect(7,7,242,242);
+  c.strokeStyle='rgba(255,255,255,.25)'; c.lineWidth=6; for(let i=-256;i<256;i+=32){ c.beginPath(); c.moveTo(i,0); c.lineTo(i+256,256); c.stroke(); } c.fillStyle='rgba(255,255,255,.8)'; c.font='bold 120px sans-serif'; c.textAlign='center'; c.textBaseline='middle'; c.fillText('?',128,136);
+  backT=new THREE.CanvasTexture(cv); backT.colorSpace=THREE.SRGBColorSpace;
+  CM=pool(V.board,C=>{ const side=mat(0x0f766e); const m=new THREE.Mesh(new THREE.BoxGeometry(1,.06,1),[side,side,new THREE.MeshStandardMaterial({map:backT,roughness:.5}),new THREE.MeshStandardMaterial({map:faceTex(C),roughness:.5}),side,side]); m.castShadow=true; const g=group(m); g.userData.m=m; return g; });
+}
+function draw(g){ g.clearRect(0,0,W,H);
+  if(!G){ if(V){ CM([]); V.render(1/60); } text('🃏',W/2,H/2,100,'#fff','center'); return; }
+  const cs=G.cs; CM(G.cards,(gm,C)=>{ const x=G.ox+C.x*cs+cs/2, y=G.oy+C.y*cs+cs/2, s=(cs-10)*U; V.put(gm,x,y,.05+Math.sin(C.flip*Math.PI)*.7+(C.done?-.02:0)); gm.scale.set(s,1,s); gm.userData.m.rotation.z=C.flip*Math.PI;
+    gm.userData.m.material[3].color.setScalar(C.done?.6:1); });
+  V.render(1/60);
+  rr(16,16,W-32,70,16); g.fillStyle='rgba(0,0,0,.3)'; g.fill(); text(`Level ${G.lvl}`,36,51,24,'#fff'); text(`⭐ ${G.score.toLocaleString()}`,W/2,51,24,'#fde047','center'); if(G.mode!=='zen') text(`⏱ ${Math.ceil(G.time)}`,W-36,51,24,G.time<8?'#fca5a5':'#fff','right');
   if(G.streak>1) text(`🔥 ${G.streak} in a row`,W/2,108,18,'#fde68a','center'); if(G.peek>0) text('Memorize!',W/2,108,20,'#fff','center');
-  const cs=G.cs; for(const C of G.cards){ const x=G.ox+C.x*cs+cs/2, y=G.oy+C.y*cs+cs/2, sx=Math.abs(Math.cos(C.flip*Math.PI)), face=C.flip>.5, w=(cs-10)*sx, h=cs-10;
-    g.save(); g.translate(x,y); if(C.done){ g.globalAlpha=.55; } rr(-w/2,-h/2,w,h,12); g.fillStyle=face?(C.gold?'#fde68a':'#f8fafc'):'#14b8a6'; g.fill(); g.strokeStyle=face?(C.gold?'#f59e0b':'#cbd5e1'):'#5eead4'; g.lineWidth=3; g.stroke();
-    if(face){ g.scale(sx||.01,1); text(C.e,0,2,cs*.5,'#fff','center',700,false); if(C.clock) text('⏱️',cs*.28,-cs*.28,cs*.2,'#fff','center',700,false); } else { g.scale(sx||.01,1); text('?',0,2,cs*.4,'rgba(255,255,255,.7)','center'); } g.restore(); }
-  for(const f of G.fx) text(f.txt,f.x,f.y,24,'#fde047','center'); }
+  for(const f of G.fx){ const q=V.toScreen(f.x,f.y,.8); text(f.txt,q.x,q.y,24,'#fde047','center'); } }
 AK.init({ id:'memory', daily:'classic', goals:[[1500,'Score 1,500',50],[5000,'Score 5,000',150],[15000,'Score 15,000',400],[35000,'Score 35,000',1000]],
-  title:'Memory Match', icon:'🃏', W, H, accent:'#14b8a6', sub:'Flip cards, find the pairs, beat the clock!',
+  title:'Memory Match 3D', icon:'🃏', W, H, accent:'#14b8a6', sub:'Flip cards, find the pairs, beat the clock!',
   modes:[{k:'classic',n:'Classic',d:'Levels get bigger and faster'},{k:'zen',n:'Zen',d:'No timer · 6 levels'}],
   how:'Tap two cards to flip them. If they match, they stay up! Find every pair before the timer runs out. Matching pairs <b>back-to-back</b> gives a streak bonus. <b>Golden</b> pairs are worth 3×, and a <b>⏱️</b> pair adds 10 seconds. You get a quick peek at the start of each level, so memorize fast!',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
-  onPointer:(type,pt)=>{ if(type!=='down'||!G) return; const x=Math.floor((pt.x-G.ox)/G.cs), y=Math.floor((pt.y-G.oy)/G.cs); if(x<0||y<0||x>=G.c||y>=G.r) return; tap(G.cards[y*G.c+x]); } });
+  onPointer:(type,pt)=>{ if(V) pt=V.toGame(pt,.05); if(type!=='down'||!G) return; const x=Math.floor((pt.x-G.ox)/G.cs), y=Math.floor((pt.y-G.oy)/G.cs); if(x<0||y<0||x>=G.c||y>=G.r) return; tap(G.cards[y*G.c+x]); } });
+build3d();
 AK.loop(dt=>{ if(G) update(dt); }, draw);
-if(/[?&]test\b/.test(location.search)) window.__MM={ get G(){ return G; }, tap };
+if(/[?&]test\b/.test(location.search)) window.__MM={ get G(){ return G; }, get V(){ return V; }, tap };
 })();
 </script>
 <script src="online.js"></script>

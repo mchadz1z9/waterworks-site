@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,pool,label,particles} from './ak3d.js';
 /* Echo Pads: watch the pads light up, then play the pattern back. One more note every round. */
 (function(){
 const W=640, H=820;
@@ -33,27 +35,40 @@ function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=
   if(G.phase==='show'){ G.showT+=dt; const sp=speed(); if(G.showT>=0){ if(G.showI<G.seq.length){ light(G.seq[G.showI],sp*.75); G.showI++; G.showT=-sp; } else { G.phase='input'; G.pos=0; G.inputT=0; } } }
   else if(G.phase==='good'){ G.goodT+=dt; if(G.goodT>.7) addNote(); }
   else if(G.phase==='input'){ G.inputT+=dt; if(G.inputT>6){ G.phase='fail'; G.over=true; AK.sfx('lose'); const sc=G.score, r=G.round-1; setTimeout(()=>AK.over({score:sc,txt:'Remembered '+r+' notes',title:'Too slow!',win:false,stats:[['Longest pattern',r]]}),900); } } }
-function draw(g){ const bg=g.createRadialGradient(W/2,H/2,50,W/2,H/2,600); bg.addColorStop(0,'#1e293b'); bg.addColorStop(1,'#020617'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+const U=1/40; let V, padM=[], padN=-1, FX, lastLit=-1;
+const CH=COLS.map(c=>[new THREE.Color(c[0]).getHex(),new THREE.Color(c[1]).getHex()]);
+function build3d(){ V=view3d({unit:U,bg:0x020617,cam:[0,25.5,12.5],look:[0,0,1],fov:44,ground:null,groundTint:0x1e293b});
+  V.sun.position.set(-5,15,8);
+  const tbl=cyl(13,13.5,.6,0x0f172a,{roughness:.4,metalness:.3},64); V.put(tbl,W/2,H/2+30,-.35); V.board.add(tbl);
+  const rim=torus(13,.15,0x334155,{metalness:.6,roughness:.3}); rim.rotation.x=Math.PI/2; V.put(rim,W/2,H/2+30,-.05); V.board.add(rim);
+  FX=particles(V,200); }
+function buildPads(){ padM.forEach(m=>V.board.remove(m)); padM=pads().map(p=>{ const g=group(); const base=box(p.w*U,.25,p.h*U,0x1e293b,{roughness:.5}); base.position.y=.12;
+  const top=box(p.w*U-.25,.35,p.h*U-.25,CH[p.i][0],{roughness:.3,metalness:.1}); top.position.y=.42; const sh=box(p.w*U-.9,.02,p.h*U*.25,0xffffff,{transparent:true,opacity:.18}); sh.position.set(0,.61,-p.h*U*.28);
+  g.add(base,top,sh); g.userData={top,p}; V.put(g,p.x+p.w/2,p.y+p.h/2,0); V.board.add(g); return g; }); padN=G.n; }
+function draw(g){ g.clearRect(0,0,W,H); if(!G){ if(V) V.render(1/60); return; }
+  if(padN!==G.n) buildPads();
+  if(G.lit>=0&&G.lit!==lastLit){ const p=pads()[G.lit]; FX.burst(p.x+p.w/2,p.y+p.h/2,COLS[G.lit][0],14,.7,4,.16); } lastLit=G.lit; FX.update(1/60);
+  for(const m of padM){ const {top,p}=m.userData, on=G.lit===p.i, wrong=G.phase==='fail'&&G.wrong===p.i;
+    top.material=mat(on?(wrong?0xef4444:CH[p.i][1]):CH[p.i][0],{roughness:.3,emissive:on?(wrong?0xef4444:CH[p.i][0]):0,emissiveIntensity:on?.9:0});
+    top.position.y=on?.32:.42; }
+  V.render(1/60);
   T('Round '+G.round,30,40,26,'#e2e8f0','left',700); T(G.score.toLocaleString()+' pts',W-30,40,26,'#fde047','right',700);
   const msg=G.phase==='show'?'Watch…':G.phase==='input'?(G.mode==='reverse'?'Your turn: play it BACKWARDS':'Your turn!'):G.phase==='good'?'Nice!':'';
   T(msg,W/2,90,26,G.phase==='input'?'#86efac':'#94a3b8','center',700);
-  for(const p of pads()){ const on=G.lit===p.i, [c,lc]=COLS[p.i]; const wrong=G.phase==='fail'&&G.wrong===p.i;
-    g.save(); if(on){ g.shadowColor=wrong?'#ef4444':c; g.shadowBlur=50; } rr(p.x,p.y,p.w,p.h,36); g.fillStyle=on?(wrong?'#ef4444':lc):c; g.globalAlpha=on?1:.55; g.fill(); g.restore(); g.globalAlpha=1;
-    rr(p.x+14,p.y+12,p.w-28,p.h*.25,24); g.fillStyle='rgba(255,255,255,'+(on?.4:.12)+')'; g.fill(); }
-  // progress dots
-  if(G.phase==='input'||G.phase==='good'){ const n=G.seq.length, w=Math.min(18,520/n); for(let i=0;i<n;i++){ g.fillStyle=i<G.pos?'#86efac':'#334155'; g.beginPath(); g.arc(W/2-(n-1)*w/2+i*w,H-60,Math.min(6,w/2-1),0,7); g.fill(); } }
+  if(G.phase==='input'||G.phase==='good'){ const n=G.seq.length, w=Math.min(18,520/n); for(let i=0;i<n;i++){ g.fillStyle=i<G.pos?'#86efac':'#334155'; g.beginPath(); g.arc(W/2-(n-1)*w/2+i*w,H-40,Math.min(6,w/2-1),0,7); g.fill(); } }
   for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.2); T(f.txt,f.x,f.y-f.t*24,28,f.col,'center',700); g.globalAlpha=1; }
 }
 AK.init({ id:'echopads', goals:[[300,'Score 300',50],[1000,'Score 1,000',200],[2500,'Score 2,500',600]],
-  title:'Echo Pads', icon:'🔵', W, H, accent:'#3b82f6', sub:'Watch the lights, play them back. How long can you go?',
+  title:'Echo Pads 3D', icon:'🔵', W, H, accent:'#3b82f6', sub:'Watch the lights, play them back. How long can you go?',
   modes:[{k:'classic',n:'Classic',d:'4 pads'},{k:'six',n:'Six pads',d:'6 pads, faster, double points'},{k:'reverse',n:'Backwards',d:'Play the pattern in reverse, double points'}],
   how:'The pads light up in a pattern. When it says <b>Your turn</b>, tap them back in the same order (or press <b>1-6</b>). Every round adds one more note and gets a little faster. One wrong pad and it\'s over!',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
   onKey:(c,down)=>{ if(!down||!G) return; const d=/^(?:Digit|Numpad)([1-6])$/.exec(c); if(d&&+d[1]<=G.n) press(+d[1]-1); },
-  onPointer:(type,pt)=>{ if(!G||type!=='down') return; for(const p of pads()) if(pt.x>=p.x&&pt.x<=p.x+p.w&&pt.y>=p.y&&pt.y<=p.y+p.h){ press(p.i); return; } } });
+  onPointer:(type,pt)=>{ if(V) pt=V.toGame(pt,.6); if(!G||type!=='down') return; for(const p of pads()) if(pt.x>=p.x&&pt.x<=p.x+p.w&&pt.y>=p.y&&pt.y<=p.y+p.h){ press(p.i); return; } } });
+build3d();
 AK.loop(dt=>update(Math.min(dt,1/30)), draw);
-if(/[?&]test\b/.test(location.search)) window.__EP={ get G(){ return G; }, press, pads };
+if(/[?&]test\b/.test(location.search)) window.__EP={ get G(){ return G; }, get V(){ return V; }, press, pads };
 })();
 </script>
 <script src="online.js"></script>
