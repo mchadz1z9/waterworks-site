@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,label,pool,particles} from './ak3d.js';
 /* Castle Guard: an original tower-defense game.
    Enemies walk a path toward your castle; build and upgrade towers beside the path to stop them.
    Logical screen 960x540: a 24x12 grid of 40px cells (the field) and a 60px build bar at the bottom. */
@@ -76,7 +78,7 @@ function renderBg(){ const c=document.createElement('canvas'); c.width=W*2; c.he
   g.lineCap='round'; g.lineJoin='round'; const pts=G.map.pts;
   for(const [w,col] of [[CS*.98,M.dirtEdge],[CS*.82,M.dirt]]){ g.strokeStyle=col; g.lineWidth=w; g.beginPath(); pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])); g.stroke(); }
   for(let i=0;i<260;i++){ const d=rnd()*G.map.len, p=(function(){ const S=G.map.segs; for(const s of S){ if(d<=s.s+s.L){ const t=(d-s.s)/s.L; return [lerp(s.a[0],s.b[0],t),lerp(s.a[1],s.b[1],t)]; } } return pts[0]; })(); g.fillStyle='rgba(0,0,0,'+(.05+rnd()*.07)+')'; g.beginPath(); g.arc(p[0]+(rnd()-.5)*CS*.6,p[1]+(rnd()-.5)*CS*.6,1+rnd()*2.2,0,7); g.fill(); }
-  for(const [k,o] of deco){ const [x,y]=k.split(',').map(Number), cx=x*CS+CS/2, cy=y*CS+CS/2;
+  for(const [k,o] of deco){ const [x,y]=k.split(',').map(Number), cx=x*CS+CS/2, cy=y*CS+CS/2; if(o.k!=='water'){ g.fillStyle='rgba(0,0,0,.18)'; g.beginPath(); g.ellipse(cx+5,cy+6,14,8,0,0,7); g.fill(); continue; }
     if(o.k==='water'){ g.fillStyle='#3b82f6'; g.fillRect(x*CS,y*CS,CS,CS); g.fillStyle='rgba(255,255,255,.18)'; g.fillRect(x*CS+6,y*CS+12+o.v*10,14,2); g.fillRect(x*CS+20,y*CS+26,12,2); }
     else if(o.k==='tree'){ g.fillStyle='rgba(0,0,0,.2)'; g.beginPath(); g.ellipse(cx+4,cy+12,14,6,0,0,7); g.fill(); g.fillStyle='#6b4423'; g.fillRect(cx-3,cy+2,6,10); for(const [dx,dy,r,ci] of [[0,-4,14,0],[-7,1,10,1],[7,1,10,2],[0,-11,9,1]]){ g.fillStyle=M.deco[ci%M.deco.length]; g.beginPath(); g.arc(cx+dx,cy+dy,r,0,7); g.fill(); } g.fillStyle='rgba(255,255,255,.14)'; g.beginPath(); g.arc(cx-4,cy-9,5,0,7); g.fill(); }
     else { g.fillStyle='rgba(0,0,0,.18)'; g.beginPath(); g.ellipse(cx+3,cy+9,13,5,0,0,7); g.fill(); g.fillStyle='#94a3b8'; g.beginPath(); g.ellipse(cx,cy+2,13,10,0,0,7); g.fill(); g.fillStyle='#cbd5e1'; g.beginPath(); g.ellipse(cx-3,cy-2,7,5,0,0,7); g.fill(); } }
@@ -147,7 +149,7 @@ const inR=(p,b)=>p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h;
 function choose(k){ if(!G) return; const c=TW[k].lv[0].cost; if(G.gold<c){ AK.toast(`Need ${c} gold for ${TW[k].n}`); AK.sfx('hit'); return; } G.place=G.place===k?null:k; G.sel=null; AK.sfx('click'); }
 function upgrade(){ const t=G.sel; if(!t||t.lv>=2) return; const c=TW[t.k].lv[t.lv+1].cost; if(G.gold<c){ AK.toast(`Need ${c} gold`); return; } G.gold-=c; t.lv++; AK.sfx('power'); for(let i=0;i<14;i++) G.fx.push({x:t.x,y:t.y,vx:rand(-70,70),vy:rand(-130,-30),t:.6,c:'#fde047',s:3}); }
 function sell(){ const t=G.sel; if(!t) return; const v=Math.floor(totalSpent(t)*.7); G.gold+=v; G.towers=G.towers.filter(o=>o!==t); G.sel=null; floatText(t.x,t.y,'+'+v+'g','#fde047'); AK.sfx('coin'); }
-function onPointer(type,p,e){ if(!G) return; if(type==='move'){ hover=p; return; } if(type!=='down') return; hover=p;
+function onPointer(type,p,e){ if(!G) return; if(V&&p.y<BAR_Y){ const q=V.toGame(p,.2); p={x:q.x,y:(q.y>=0&&q.y<FIELD_H)?q.y:-999}; } if(type==='move'){ hover=p; return; } if(type!=='down') return; hover=p;
   if(e&&e.button===2){ G.place=null; G.sel=null; return; }
   if(p.y>=BAR_Y){ for(const b of BTN) if(inR(p,b)){ choose(b.k); return; } for(const b of selBtns()) if(inR(p,b)){ b.k==='up'?upgrade():sell(); return; } if(inR(p,UI.next)){ startWave(); return; } if(inR(p,UI.speed)){ G.speed=G.speed===1?2:1; AK.sfx('click'); return; } return; }
   const cx=Math.floor(p.x/CS), cy=Math.floor(p.y/CS);
@@ -190,23 +192,71 @@ function drawCastle(g){ const p=G.map.pts[G.map.pts.length-1], x=Math.min(W-30,M
   g.fillStyle='#d6d3d1'; g.fillRect(-26,-10,52,36); g.fillStyle='#a8a29e'; for(let i=0;i<5;i++) g.fillRect(-26+i*11,-16,7,8);
   g.fillStyle='#e7e5e4'; g.fillRect(-34,-24,14,50); g.fillRect(20,-24,14,50); g.fillStyle='#dc2626'; for(const s of [-27,27]){ g.beginPath(); g.moveTo(s-9,-24); g.lineTo(s,-40); g.lineTo(s+9,-24); g.fill(); }
   g.fillStyle='#57534e'; rr(-8,6,16,20,7); g.fill(); g.fillStyle='#fbbf24'; g.fillRect(-1,-44,2,22); g.fillStyle='#f59e0b'; g.beginPath(); g.moveTo(1,-44); g.lineTo(14,-39); g.lineTo(1,-34); g.fill(); g.restore(); }
-function draw(g){ g.fillStyle='#0b1022'; g.fillRect(0,0,W,H); if(!G){ drawTitleBg(g); return; }
-  g.save(); if(G.shake>0) g.translate(rand(-4,4)*G.shake*2,rand(-4,4)*G.shake*2);
-  g.drawImage(bgCanvas,0,0,W,FIELD_H); drawCastle(g);
-  /* placement preview */
-  if(G.place&&hover&&hover.y<FIELD_H){ const cx=Math.floor(hover.x/CS), cy=Math.floor(hover.y/CS), ok=canBuild(cx,cy), [x,y]=cellC(cx,cy), r=TW[G.place].lv[0].r;
-    g.fillStyle=ok?'rgba(74,222,128,.14)':'rgba(248,113,113,.18)'; g.strokeStyle=ok?'rgba(74,222,128,.7)':'rgba(248,113,113,.7)'; g.lineWidth=2; g.beginPath(); g.arc(x,y,r,0,7); g.fill(); g.stroke();
-    g.fillStyle=ok?'rgba(74,222,128,.35)':'rgba(248,113,113,.35)'; g.fillRect(cx*CS,cy*CS,CS,CS); if(ok) drawTower(g,{k:G.place,lv:0,x,y},true); }
-  if(G.sel){ const t=G.sel, r=stat(t).r; g.fillStyle='rgba(255,255,255,.08)'; g.strokeStyle='rgba(255,255,255,.6)'; g.setLineDash([6,5]); g.lineWidth=2; g.beginPath(); g.arc(t.x,t.y,r,0,7); g.fill(); g.stroke(); g.setLineDash([]); }
-  /* everything sorted by y so things overlap nicely */
-  const objs=[...G.towers.map(t=>({y:t.y,f:()=>drawTower(g,t)})),...G.enemies.map(e=>({y:e.y+(e.E.fly?40:0),f:()=>drawEnemy(g,e)}))].sort((a,b)=>a.y-b.y); for(const o of objs) o.f();
-  for(const s of G.shots){ if(s.k==='arrow'){ g.save(); g.translate(s.x,s.y); g.rotate(s.ang||0); g.strokeStyle='#78350f'; g.lineWidth=2; g.beginPath(); g.moveTo(-10,0); g.lineTo(6,0); g.stroke(); g.fillStyle='#e5e7eb'; g.beginPath(); g.moveTo(9,0); g.lineTo(4,-3); g.lineTo(4,3); g.fill(); g.restore(); }
-    else if(s.k==='ball'){ g.fillStyle='rgba(0,0,0,.2)'; g.beginPath(); g.ellipse(lerp(s.sx,s.tx,Math.min(1,s.t/s.dur)),lerp(s.sy,s.ty,Math.min(1,s.t/s.dur))+8,5,2,0,0,7); g.fill(); g.fillStyle='#111827'; g.beginPath(); g.arc(s.x,s.y,6,0,7); g.fill(); g.fillStyle='rgba(255,255,255,.3)'; g.beginPath(); g.arc(s.x-2,s.y-2,2,0,7); g.fill(); }
-    else { g.fillStyle='#bae6fd'; g.save(); g.translate(s.x,s.y); g.rotate(s.ang||0); g.beginPath(); g.moveTo(8,0); g.lineTo(-4,-4); g.lineTo(-4,4); g.fill(); g.restore(); } }
-  for(const b of G.bolts){ g.strokeStyle='rgba(196,181,253,'+(b.t/.16)+')'; g.lineWidth=3; g.shadowColor='#a78bfa'; g.shadowBlur=12; g.beginPath(); for(let i=0;i<b.pts.length-1;i++){ const [x0,y0]=b.pts[i],[x1,y1]=b.pts[i+1]; g.moveTo(x0,y0); for(let k=1;k<6;k++){ const t=k/6; g.lineTo(lerp(x0,x1,t)+rand(-6,6),lerp(y0,y1,t)+rand(-6,6)); } g.lineTo(x1,y1); } g.stroke(); g.shadowBlur=0; }
-  for(const f of G.fx){ if(f.ring){ const k=1-f.t/.35; g.strokeStyle=f.c; g.globalAlpha=Math.max(0,f.t/.35); g.lineWidth=3; g.beginPath(); g.arc(f.x,f.y,lerp(f.r,f.R,k),0,7); g.stroke(); g.globalAlpha=1; } else { g.globalAlpha=Math.min(1,f.t*2); g.fillStyle=f.c; g.fillRect(f.x-f.s/2,f.y-f.s/2,f.s,f.s); g.globalAlpha=1; } }
-  for(const t of G.texts){ g.globalAlpha=Math.min(1,t.life*1.5); text(t.t,t.x,t.y,18,t.c,'center',700); g.globalAlpha=1; }
-  g.restore();
+let V=null, M={}, mapFor=null;
+const T3=THREE, U=1/40, hx=c=>new T3.Color(c).getHex();
+function towerMesh(t){ const g=new T3.Group(), T=TW[t.k], col=hx(T.col);
+  const base=cyl(.42,.48,.4,0x6b7280,{roughness:.9},8); base.position.y=.2; g.add(base);
+  const mid=cyl(.36,.4,.5,0x9ca3af,{roughness:.8},8); g.add(mid); g.userData.mid=mid;
+  const crown=new T3.Group(); for(let i=0;i<6;i++){ const m=box(.14,.14,.14,0x9ca3af); const a=i/6*Math.PI*2; m.position.set(Math.cos(a)*.33,0,Math.sin(a)*.33); crown.add(m); } g.add(crown); g.userData.crown=crown;
+  const head=new T3.Group(); g.add(head); g.userData.head=head;
+  if(t.k==='archer'){ const hut=box(.34,.3,.34,0x92400e); head.add(hut); const bw=torus(.28,.035,0xfde68a,{},Math.PI*.8); bw.rotation.set(Math.PI/2,0,-Math.PI*.4); bw.position.x=.12; head.add(bw); }
+  else if(t.k==='cannon'){ const ball=sph(.24,0x1f2937,{metalness:.4,roughness:.4},14); head.add(ball); const bar=cyl(.11,.14,.55,0x374151,{metalness:.5,roughness:.3},12); bar.rotation.z=-Math.PI/2; bar.position.x=.3; head.add(bar); }
+  else if(t.k==='frost'){ const c=new T3.Mesh(new T3.OctahedronGeometry(.26),mat(0xe0f2fe,{emissive:0x38bdf8,emissiveIntensity:.9,roughness:.1})); c.position.y=.2; head.add(c); g.userData.spin=c; for(let i=0;i<3;i++){ const sp=box(.05,.05,.6,0xe0f2fe,{emissive:0x7dd3fc,emissiveIntensity:.6}); sp.rotation.y=i*Math.PI/3; sp.position.y=.2; c.add(sp); } }
+  else { const py=cone(.24,.5,0x4c1d95,{},4); py.position.y=.2; head.add(py); const orb=sph(.12,0xc4b5fd,{emissive:0xa78bfa,emissiveIntensity:1.5},12); orb.position.y=.55; head.add(orb); g.userData.orb=orb; }
+  const pips=new T3.Group(); for(let i=0;i<2;i++){ const p=sph(.06,0xfbbf24,{emissive:0xfbbf24,emissiveIntensity:.8},8); p.position.set(-.12+i*.24,.42,.45); pips.add(p); } g.add(pips); g.userData.pips=pips;
+  return g; }
+function setTowerLv(g,lv){ const h=.4+lv*.3; g.userData.mid.scale.y=h/.5; g.userData.mid.position.y=.4+h/2; g.userData.crown.position.y=.4+h+.05; g.userData.head.position.y=.4+h+.22; g.userData.pips.children.forEach((p,i)=>p.visible=i<lv); }
+function enemyMesh(e){ const E=e.E, R=E.r*U*1.35, g=new T3.Group(), col=hx(E.col), dark=hx(E.dark);
+  const body=sph(R,col,{roughness:.55},16); body.scale.set(1,.95,.95); body.position.y=R; g.add(body); g.userData.body=body; g.userData.col=col;
+  if(!E.fly){ const legs=[]; for(const z of [-1,1]){ const l=box(R*.35,R*.6,R*.35,dark); l.position.set(0,R*.3,z*R*.4); g.add(l); legs.push(l); } g.userData.legs=legs; }
+  else { const wings=[]; for(const z of [-1,1]){ const w=box(R*1.6,.04,R*1.2,dark); w.position.set(-R*.1,R*1.1,z*R*1.2); g.add(w); wings.push(w); } g.userData.wings=wings; }
+  if(E.armor){ const h=box(R*1.3,R*.7,R*1.4,0x94a3b8,{metalness:.6,roughness:.3}); h.position.y=R*1.45; g.add(h); const v=box(.04,R*.14,R*.9,0x1e293b); v.position.set(R*.66,R*1.4,0); g.add(v); }
+  else for(const z of [-1,1]){ const w=sph(R*.22,0xffffff,{},8); w.position.set(R*.8,R*1.2,z*R*.32); g.add(w); const p=sph(R*.11,0x111111,{},6); p.position.set(R*1.0,R*1.2,z*R*.32); g.add(p); }
+  if(e.type==='troll'||E.boss){ for(const z of [-1,1]){ const h=cone(R*.16,R*.55,0xf5f5f4,{},6); h.position.set(0,R*1.95,z*R*.4); g.add(h); } }
+  if(e.type==='wolf'){ for(const z of [-1,1]){ const h=cone(R*.2,R*.5,dark,{},4); h.position.set(R*.2,R*1.85,z*R*.4); g.add(h); } const sn=box(R*.6,R*.4,R*.5,col); sn.position.set(R*.95,R*.9,0); g.add(sn); }
+  if(E.boss){ const tail=cone(R*.3,R*1.4,dark,{},6); tail.rotation.z=Math.PI/2; tail.position.set(-R*1.4,R,0); g.add(tail); }
+  return g; }
+function castleMesh(){ const c=new T3.Group(); const keep=box(1.3,.9,.9,0xd6d3d1); keep.position.y=.45; c.add(keep);
+  for(let i=0;i<5;i++){ const m=box(.18,.2,.9,0xa8a29e); m.position.set(-.55+i*.275,1,0); c.add(m); }
+  for(const x of [-.8,.8]){ const tw=cyl(.22,.24,1.3,0xe7e5e4,{},10); tw.position.set(x,.65,0); c.add(tw); const rf=cone(.3,.5,0xdc2626,{},10); rf.position.set(x,1.55,0); c.add(rf); }
+  const door=box(.4,.5,.05,0x57534e); door.position.set(0,.25,.46); c.add(door); const pole=cyl(.02,.02,.7,0xfbbf24,{},6); pole.position.set(0,1.45,0); c.add(pole); const fl=box(.32,.2,.02,0xf59e0b); fl.position.set(.17,1.7,0); c.add(fl); return c; }
+function build3d(){ V=view3d({unit:U,bg:0x7dd3fc,cam:[0,15.5,10.5],look:[0,0,.2],fov:46,ground:null,groundTint:0x3f6212}); V.sun.position.set(-6,16,8);
+  M.land=new T3.Mesh(new T3.PlaneGeometry(90,70),mat(0x4d8f3a,{roughness:1})); M.land.rotation.x=-Math.PI/2; M.land.position.y=-.06; M.land.receiveShadow=true; V.scene.add(M.land);
+  M.field=new T3.Mesh(new T3.BoxGeometry(W*U,.2,FIELD_H*U),[mat(0x6b4f2a),mat(0x6b4f2a),new T3.MeshStandardMaterial({color:0xffffff,roughness:.95}),mat(0x6b4f2a),mat(0x6b4f2a),mat(0x6b4f2a)]); M.field.receiveShadow=true; V.put(M.field,W/2,FIELD_H/2,.1); V.board.add(M.field);
+  M.deco=new T3.Group(); V.board.add(M.deco);
+  M.tw=pool(V.board,towerMesh); M.en=pool(V.board,enemyMesh);
+  const arG=new T3.CylinderGeometry(.025,.025,.42,6), ballG=new T3.SphereGeometry(.13,12,8), shG=new T3.OctahedronGeometry(.1);
+  M.sh=pool(V.board,s=>{ const m=new T3.Mesh(s.k==='arrow'?arG:s.k==='ball'?ballG:shG,mat(s.k==='arrow'?0x78350f:s.k==='ball'?0x111827:0xbae6fd,{emissive:s.k==='frost'||s.k==='shard'?0x38bdf8:0x000000,emissiveIntensity:.8})); if(s.k==='arrow') m.rotation.z=Math.PI/2; m.castShadow=true; return group(m); });
+  M.bo=pool(V.board,b=>{ const pts=[]; for(let i=0;i<b.pts.length-1;i++){ const [x0,y0]=b.pts[i],[x1,y1]=b.pts[i+1]; for(let k=0;k<6;k++){ const t=k/6; pts.push(V.P(lerp(x0,x1,t)+(k?rand(-6,6):0),lerp(y0,y1,t)+(k?rand(-6,6):0),.9+(k?rand(-.2,.2):0))); } pts.push(V.P(x1,y1,.9)); } return new T3.Line(new T3.BufferGeometry().setFromPoints(pts),new T3.LineBasicMaterial({color:0xe9d5ff,transparent:true})); });
+  const pG=new T3.BoxGeometry(1,1,1);
+  M.fx=pool(V.board,f=>{ if(f.ring){ const t=torus(1,.05,hx(f.c),{emissive:hx(f.c),emissiveIntensity:1,transparent:true,opacity:.8}); t.rotation.x=Math.PI/2; t.castShadow=false; return t; } return new T3.Mesh(pG,mat(hx(f.c),{emissive:hx(f.c),emissiveIntensity:.5})); });
+  M.rng=new T3.Mesh(new T3.CircleGeometry(1,48),new T3.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.16,depthWrite:false})); M.rng.rotation.x=-Math.PI/2; V.board.add(M.rng);
+  M.cell=box(CS*U,.05,CS*U,0x4ade80,{transparent:true,opacity:.5,emissive:0x4ade80,emissiveIntensity:.4}); M.cell.castShadow=false; V.board.add(M.cell);
+  M.ghost=null; M.title=castleMesh(); M.title.scale.setScalar(3); V.scene.add(M.title); }
+function buildField(){ mapFor=G.map; const tex=new T3.CanvasTexture(bgCanvas); tex.colorSpace=T3.SRGBColorSpace; tex.anisotropy=4; const top=M.field.material[2]; if(top.map) top.map.dispose(); top.map=tex; top.needsUpdate=true;
+  M.deco.clear(); const {M:MP,deco,pts}=G.map;
+  for(const [k,o] of deco){ const [x,y]=k.split(',').map(Number), [cx,cy]=cellC(x,y);
+    if(o.k==='tree'){ const t=group(cyl(.07,.1,.45,0x6b4423,{},6),cone(.42+o.v*.12,1+o.v*.4,hx(MP.deco[Math.floor(o.v*3)%MP.deco.length]),{flatShading:true},7)); t.children[0].position.y=.22; t.children[1].position.y=.8+o.v*.2; V.put(t,cx,cy,.2); M.deco.add(t); }
+    else if(o.k==='rock'){ const r=new T3.Mesh(new T3.DodecahedronGeometry(.3+o.v*.12,0),mat(0x9ca3af,{flatShading:true,roughness:1})); r.scale.y=.6; r.castShadow=true; V.put(r,cx,cy,.32); M.deco.add(r); }
+    else if(o.k==='water'){ const w=box(CS*U,.08,CS*U,0x38bdf8,{roughness:.15,metalness:.1,transparent:true,opacity:.9}); w.castShadow=false; V.put(w,cx,cy,.22); M.deco.add(w); } }
+  const p=pts[pts.length-1], c=castleMesh(); V.put(c,Math.min(W-30,Math.max(30,p[0])),Math.min(FIELD_H-30,Math.max(30,p[1])),.2); c.scale.setScalar(1.15); M.deco.add(c); }
+function draw(g){ g.clearRect(0,0,W,H); if(!V) return; const dt=1/60;
+  M.title.visible=!G; if(!G){ M.field.visible=false; M.deco.clear(); mapFor=null; M.tw([]); M.en([]); M.sh([]); M.bo([]); M.fx([]); M.rng.visible=M.cell.visible=false; M.title.rotation.y+=dt*.5; V.render(dt); text('🏰 Castle Guard 3D',W/2,H-60,30,'#0f172a','center'); return; }
+  M.field.visible=true; if(mapFor!==G.map&&bgCanvas) buildField(); if(G.shake>0) V.shake(G.shake*.5);
+  let showR=null; M.cell.visible=false; if(M.ghost){ M.ghost.visible=false; }
+  if(G.place&&hover&&hover.y>=0&&hover.y<FIELD_H){ const cx=Math.floor(hover.x/CS), cy=Math.floor(hover.y/CS), ok=canBuild(cx,cy), [x,y]=cellC(cx,cy); M.cell.visible=true; M.cell.material=ok?mat(0x4ade80,{transparent:true,opacity:.5,emissive:0x4ade80,emissiveIntensity:.4}):mat(0xf87171,{transparent:true,opacity:.5,emissive:0xf87171,emissiveIntensity:.4}); V.put(M.cell,x,y,.23); showR=[x,y,TW[G.place].lv[0].r,ok?0x4ade80:0xf87171]; }
+  if(G.sel){ const t=G.sel; showR=[t.x,t.y,stat(t).r,0xffffff]; }
+  M.rng.visible=!!showR; if(showR){ V.put(M.rng,showR[0],showR[1],.24); M.rng.scale.setScalar(showR[2]*U); M.rng.material.color.set(showR[3]); }
+  M.tw(G.towers,(m,t)=>{ V.put(m,t.x,t.y,.2); setTowerLv(m,t.lv||0); m.userData.head.rotation.y=-(t.ang==null?-Math.PI/2:t.ang); m.userData.head.position.x=-(t.recoil||0)*.1*Math.cos(t.ang||0); if(m.userData.spin) m.userData.spin.rotation.y=G.time*1.5; if(m.userData.orb) m.userData.orb.scale.setScalar(1+Math.sin(G.time*8)*.25); });
+  M.en(G.enemies,(m,e)=>{ const E=e.E; V.put(m,e.x,e.y,.2+(E.fly?.9+Math.sin(e.bob)*.08:Math.abs(Math.sin(e.bob))*.05)); m.rotation.y=-(e.a||0);
+    m.userData.body.material=mat(e.hit>0?0xffffff:e.slow>0?0x93c5fd:m.userData.col,{roughness:.55});
+    if(m.userData.legs) m.userData.legs.forEach((l,i)=>l.rotation.z=Math.sin(e.bob*1.5+i*Math.PI)*.5); if(m.userData.wings) m.userData.wings.forEach((w,i)=>w.rotation.x=(i?1:-1)*Math.sin(e.bob*1.6)*.6); });
+  M.sh(G.shots,(m,s)=>{ let h=.9; if(s.k==='ball'&&s.dur) h=.9+Math.sin(Math.PI*Math.min(1,s.t/s.dur))*1.6; V.put(m,s.x,s.y,h); m.rotation.y=-(s.ang||0); });
+  M.bo(G.bolts,(m,b)=>{ m.material.opacity=b.t/.16; });
+  M.fx(G.fx,(m,f)=>{ if(f.ring){ const k=1-f.t/.35, R=lerp(f.r,f.R,k)*U; V.put(m,f.x,f.y,.35); m.scale.set(R,R,1); m.material.opacity=Math.max(0,f.t/.35); } else { V.put(m,f.x,f.y,.4+Math.max(0,.4-f.t)); m.scale.setScalar(f.s*U*1.4*Math.min(1,f.t*2)); } });
+  V.render(dt);
+  for(const e of G.enemies){ if(e.hp>=e.max) continue; const E=e.E, w=E.boss?60:28, k=e.hp/e.max, q=V.toScreen(e.x,e.y,.2+E.r*U*3+(E.fly?.9:0)); g.fillStyle='rgba(0,0,0,.6)'; g.fillRect(q.x-w/2-1,q.y-1,w+2,6); g.fillStyle=k>.5?'#4ade80':k>.25?'#facc15':'#f87171'; g.fillRect(q.x-w/2,q.y,w*k,4); }
+  for(const t of G.texts){ const q=V.toScreen(t.x,t.y,1); g.globalAlpha=Math.min(1,t.life*1.5); text(t.t,q.x,q.y,18,t.c,'center',700); g.globalAlpha=1; }
   /* HUD */
   g.fillStyle='rgba(8,12,28,.72)'; rr(8,8,330,40,12); g.fill(); text('💰 '+G.gold,20,28,20,'#fde047'); text('❤ '+Math.max(0,G.lives),118,28,20,'#fca5a5'); text(`Wave ${G.wave}/30`,198,28,20,'#e2e8f0');
   if(G.between&&G.wave>0&&G.wave<30){ g.fillStyle='rgba(8,12,28,.72)'; rr(W-250,8,242,40,12); g.fill(); text(`Next wave in ${Math.ceil(G.countdown)}s · Space`,W-129,28,16,'#cbd5e1','center',600); }
@@ -223,12 +273,13 @@ function drawBar(g){ const y=BAR_Y; const gr=g.createLinearGradient(0,y,0,H); gr
   g.fillStyle=G.speed>1?'#ca8a04':'#374151'; rr(sb.x,sb.y,sb.w,sb.h,10); g.fill(); text(G.speed>1?'2×':'1×',sb.x+sb.w/2,sb.y+23,20,'#fff','center',700,false); }
 function drawTitleBg(g){ const gr=g.createLinearGradient(0,0,0,H); gr.addColorStop(0,'#38bdf8'); gr.addColorStop(1,'#86efac'); g.fillStyle=gr; g.fillRect(0,0,W,H); g.fillStyle='#4ade80'; g.beginPath(); g.moveTo(0,H*.7); for(let x=0;x<=W;x+=40) g.lineTo(x,H*.68+Math.sin(x*.01)*20); g.lineTo(W,H); g.lineTo(0,H); g.fill(); }
 
-AK.init({ id:'castle', title:'Castle Guard', icon:'🏰', sub:'Build towers along the road and stop 30 waves of goblins, knights, bats, trolls and dragons before they reach your castle.', accent:'#fbbf24', grad:'linear-gradient(90deg,#fde047,#fb923c)',
+AK.init({ id:'castle', title:'Castle Guard 3D', icon:'🏰', sub:'Build towers along the road and stop 30 waves of goblins, knights, bats, trolls and dragons before they reach your castle.', accent:'#fbbf24', grad:'linear-gradient(90deg,#fde047,#fb923c)',
   modes:MAPS.map((m,i)=>({k:String(i),n:m.n,d:m.d})),
   how:'<b>Build:</b> pick a tower (1–4 or the bar), click a green square. <b>Hold Shift</b> to place several.<br><b>Start a wave:</b> Space or ▶ — calling early pays bonus gold. <b>F</b> toggles 2× speed.<br><b>Click a tower</b> to upgrade (U) or sell (S). Archers and lightning hit flyers; cannons don\'t. Knights wear armour — lightning ignores it.',
   boards:[{id:'best',name:'Highest score (any map)',mode:'max'}],
   onStart:m=>newGame(m), onPointer, onKey, onQuit:()=>{ G=null; } });
-AK.loop(dt=>{ if(G&&!G.lost) update(dt); }, draw);
+build3d(); AK.loop(dt=>{ if(G&&!G.lost) update(dt); }, draw);
+if(/[?&]test\b/.test(location.search)) window.__CG={ get G(){ return G; }, onPointer, onKey, cellC, canBuild, scr:(x,y)=>V.toScreen(x,y,.2) };
 })();
 </script>
 <script src="online.js"></script>
