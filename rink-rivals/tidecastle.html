@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Arcade Rivals - Tide Castle</title>
+<title>Arcade Rivals - Tide Castle 3D</title>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,label,pool,particles} from './ak3d.js';
 /* Tide Castle: the tide is coming in! Build sand walls to keep the waves away from your sand castle.
    Waves wear walls down, so patch them up between waves. Collect shells for extra sand. */
 (function(){
@@ -29,31 +31,47 @@ function startWave(early){ if(G.state!=='build') return; G.wave++; const P=power
       if(G.wall[ny][nx]>0){ hitWalls.add(nx+','+ny); continue; } dist[ny][nx]=d+1; if(isCastle(nx,ny)) reached=true; q.push([nx,ny]); } }
   G.flood={dist,P,t:0,hit:[...hitWalls],reached,big,dmg:big?2:1,applied:false}; G.state='wave'; AK.sfx('swish'); G.shells=G.shells.filter(s=>dist[s.y][s.x]<0); }
 function applyWave(){ const F=G.flood; F.applied=true; for(const k of F.hit){ const [x,y]=k.split(',').map(Number); G.wall[y][x]=Math.max(0,G.wall[y][x]-F.dmg); }
-  if(F.reached){ G.towers--; AK.sfx('hit'); for(let i=0;i<20;i++){ const a=rand(0,6.28), s=rand(40,200); G.fx.push({x:OX+6*TS,y:OY+13*TS,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:0,c:'#fcd34d'}); } }
+  if(F.reached){ G.towers--; AK.sfx('hit'); if(FX) FX.burst(OX+6*TS,OY+13*TS,'#fcd34d',24,1.5,5,.22); if(V) V.shake(.8); }
   else { G.score+=100+G.wave*10; AK.tone(660,.1,'triangle',.06); } }
 function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx){ f.t+=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; } G.fx=G.fx.filter(f=>f.t<.8); if(G.over) return;
   if(G.state==='build'){ G.timer-=dt; if(G.timer<=0) startWave(false); }
   else if(G.state==='wave'){ const F=G.flood; F.t+=dt; if(F.t>1.3&&!F.applied) applyWave(); if(F.t>2.4){ G.flood=null; if(G.towers<=0) return end(); G.state='build'; G.timer=G.M.build; G.sand+=G.M.per; addShells(G.wave%2?2:1); } } }
 function end(){ G.over=true; const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Washed away! 🌊',stats:[['Waves',G.wave-1],['Walls built',G.built]]}),400); }
 function tile(pt){ const x=Math.floor((pt.x-OX)/TS), y=Math.floor((pt.y-OY)/TS); return x>=0&&y>=0&&x<C&&y<R?{x,y}:null; }
-function tap(pt){ if(!G||G.over) return; if(pt.y>H-90&&pt.x>W/2-150&&pt.x<W/2+150){ startWave(true); return; } if(G.state!=='build') return; const t=tile(pt); if(!t||t.y<SEA||isCastle(t.x,t.y)) return;
+function tap(pt){ if(!G||G.over) return; if(pt.y>H-90&&pt.x>W/2-150&&pt.x<W/2+150){ startWave(true); return; } if(G.state!=='build') return; if(V) pt=V.toGame(pt,0); const t=tile(pt); if(!t||t.y<SEA||isCastle(t.x,t.y)) return;
   const si=G.shells.findIndex(s=>s.x===t.x&&s.y===t.y); if(si>=0){ G.shells.splice(si,1); G.sand+=3; AK.sfx('coin'); return; }
   const w=G.wall[t.y][t.x]; if(w>=3) return; if(G.sand<=0){ AK.toast&&AK.toast('Out of sand! Grab shells 🐚 or wait for the next wave',1200); return; }
   G.sand--; G.wall[t.y][t.x]=w?w+1:3; if(!w) G.built++; AK.tone(w?520:340,.05,'square',.04); }
-function draw(g){ g.fillStyle='#0c4a6e'; g.fillRect(0,0,W,H); if(!G) return; const F=G.flood, show=F?Math.min(F.P,F.t<1.3?F.t/1.1*F.P:Math.max(0,F.P*(1-(F.t-1.3)/1.1))):0;
-  for(let y=0;y<R;y++) for(let x=0;x<C;x++){ const X=OX+x*TS, Y=OY+y*TS;
-    if(y<SEA){ g.fillStyle=y===0?'#0369a1':'#0284c7'; g.fillRect(X,Y,TS,TS); g.fillStyle='rgba(255,255,255,.35)'; g.fillRect(X+((G.t*30+x*17)%TS),Y+TS*.5+Math.sin(G.t*3+x)*4,10,3); continue; }
-    g.fillStyle=(x+y)%2?'#fde68a':'#fcd34d'; g.fillRect(X,Y,TS,TS);
-    if(F&&F.dist[y][x]>0&&F.dist[y][x]<=show){ g.fillStyle='rgba(14,165,233,.75)'; g.fillRect(X,Y,TS,TS); }
-    const w=G.wall[y][x]; if(w>0){ g.fillStyle=['','#a16207','#b45309','#d97706'][w]; rr(X+3,Y+3,TS-6,TS-6,8); g.fill(); g.fillStyle='rgba(255,255,255,.25)'; g.fillRect(X+8,Y+8,TS-16,6); for(let i=0;i<w;i++){ g.fillStyle='#fff7ed'; g.beginPath(); g.arc(X+14+i*14,Y+TS-14,4,0,6.28); g.fill(); } } }
-  g.font='34px serif'; g.textAlign='center'; g.textBaseline='middle'; for(const s of G.shells) g.fillText(s.e,OX+s.x*TS+TS/2,OY+s.y*TS+TS/2+Math.sin(G.t*3+s.x)*2);
-  const cx=OX+6*TS, cy=OY+13*TS; g.fillStyle='#f59e0b'; g.fillRect(cx-TS+6,cy-TS+10,TS*2-12,TS*2-16); for(let i=0;i<3;i++){ const tx=cx-TS+16+i*(TS-10); g.fillStyle=i<G.towers?'#fbbf24':'#78716c'; g.fillRect(tx-12,cy-TS-14,24,40); g.fillStyle=i<G.towers?'#ef4444':'#57534e'; g.beginPath(); g.moveTo(tx,cy-TS-34); g.lineTo(tx+16,cy-TS-24); g.lineTo(tx,cy-TS-16); g.fill(); }
-  for(const f of G.fx){ g.globalAlpha=1-f.t/.8; g.fillStyle=f.c; g.fillRect(f.x-4,f.y-4,8,8); } g.globalAlpha=1;
+let V=null, FX=null, M3=null;
+const TX=x=>OX+x*TS+TS/2, TY=y=>OY+y*TS+TS/2;
+function build3d(){ V=view3d({unit:1/40,bg:0x7dd3fc,cam:[0,17,17],look:[0,0,1.4],ground:null,groundTint:0xa16207}); FX=particles(V);
+  const T=V.THREE, u=TS/40;
+  const sand=box(C*u+6,.6,(R-SEA)*u+3,0xfcd34d); V.put(sand,W/2,OY+SEA*TS+(R-SEA)*TS/2+30,-.3); V.board.add(sand);
+  const seaM=new T.Mesh(new T.BoxGeometry(C*u+60,.5,SEA*u+40),new T.MeshStandardMaterial({color:0x0284c7,roughness:.15,metalness:.1,transparent:true,opacity:.9})); V.put(seaM,W/2,OY+SEA*TS-(SEA*TS+800)/2+SEA*TS/2,-.15); seaM.position.z=V.P(0,OY+SEA*TS).z-(SEA*u+40)/2; V.board.add(seaM);
+  for(let i=0;i<C;i++) for(let j=SEA;j<R;j++){ if((i+j)%2) continue; const d=box(u,.02,u,0xfbbf24); d.castShadow=false; V.put(d,TX(i),TY(j),.01); V.board.add(d); }
+  const castle=new T.Group(); const keep=box(u*1.7,1.2,u*1.7,0xf59e0b); keep.position.y=.6; castle.add(keep); const towers=[];
+  for(let i=0;i<3;i++){ const t=new T.Group(); const c1=cyl(.38,.45,1.9,0xfbbf24); c1.position.y=.95; const r=cone(.5,.7,0xef4444); r.position.y=2.25; const f=box(.04,.5,.02,0x7c2d12); f.position.y=2.8; const fl=box(.3,.18,.02,0xef4444); fl.position.set(.15,2.95,0); t.add(c1,r,f,fl); t.position.set((i-1)*u*.85,0,-u*.6); castle.add(t); towers.push(t); }
+  V.put(castle,OX+6*TS,OY+13*TS); V.board.add(castle);
+  for(let i=0;i<5;i++){ const um=new T.Group(); const pole=cyl(.04,.04,2.4,0xe5e7eb); pole.position.y=1.2; const top=new T.Mesh(new T.ConeGeometry(1.1,.5,10,1,true),mat(i%2?0xec4899:0x22d3ee,{side:T.DoubleSide})); top.position.y=2.4; top.castShadow=true; um.add(pole,top); V.put(um,i%2?OX-40:OX+C*TS+40,OY+(4+i*2)*TS); if(i<4) V.board.add(um); }
+  const foam=box(C*u+6,.12,.35,0xffffff,{roughness:.3}); foam.castShadow=false; V.put(foam,W/2,OY+SEA*TS,.05); V.board.add(foam);
+  const waterG=new T.Group(); V.board.add(waterG); const wtiles=[];
+  for(let y=0;y<R;y++) for(let x=0;x<C;x++){ const m=new T.Mesh(new T.BoxGeometry(u,.3,u),new T.MeshStandardMaterial({color:0x0ea5e9,transparent:true,opacity:.8,roughness:.1})); V.put(m,TX(x),TY(y),.1); m.visible=false; waterG.add(m); wtiles.push(m); }
+  const walls=[]; for(let y=0;y<R;y++) for(let x=0;x<C;x++){ const m=box(u*.92,1,u*.92,0xd97706,{roughness:.9}); V.put(m,TX(x),TY(y),0); m.visible=false; V.board.add(m); walls.push(m); }
+  M3={castle,towers,wtiles,walls,seaM,foam,foamZ:foam.position.z,shells:pool(V.board,sh=>{ const g=new T.Group(); if(sh.e==='🐚'){ const s=sph(.3,0xfbcfe8,{},12); s.scale.set(1,.45,1.2); s.position.y=.12; g.add(s); } else if(sh.e==='⭐'){ const st=new T.Mesh(new T.OctahedronGeometry(.32),mat(0xfb923c)); st.scale.y=.4; st.position.y=.12; st.castShadow=true; g.add(st); } else { const b=sph(.26,0xdc2626,{},12); b.scale.y=.6; b.position.y=.2; g.add(b); for(const z of [-1,1]){ const c=sph(.11,0xb91c1c,{},8); c.position.set(.3,.2,z*.2); g.add(c); const e=sph(.05,0x111827,{},6); e.position.set(.15,.38,z*.08); g.add(e); } } return g; })}; }
+function draw(g){ g.clearRect(0,0,W,H); if(!V) return; const dt=1/60; FX.update(dt); const t=AK.t;
+  M3.seaM.position.y=-.15+Math.sin(t*1.5)*.06; M3.foam.position.z=M3.foamZ+Math.sin(t*1.5)*.25;
+  const F=G&&G.flood, show=F?Math.min(F.P,F.t<1.3?F.t/1.1*F.P:Math.max(0,F.P*(1-(F.t-1.3)/1.1))):0;
+  for(let y=0;y<R;y++) for(let x=0;x<C;x++){ const i=y*C+x, w=G?G.wall[y][x]:0, wm=M3.walls[i];
+    wm.visible=w>0; if(w>0){ const h=.35+w*.35; wm.scale.y=h; wm.position.y=h/2; wm.material=mat(['','#b45309','#d97706','#f59e0b'][w],{roughness:.9}); }
+    const wt=M3.wtiles[i], on=y<SEA?true:!!(F&&F.dist[y][x]>0&&F.dist[y][x]<=show); wt.visible=on&&y>=SEA; if(on&&y>=SEA) wt.position.y=.1+Math.sin(t*6+x+y)*.05; }
+  M3.towers.forEach((tw,i)=>{ tw.visible=!G||i<G.towers; });
+  M3.shells(G?G.shells:[],(m,sh)=>{ V.put(m,TX(sh.x),TY(sh.y),Math.abs(Math.sin(t*3+sh.x))*.08); m.rotation.y=sh.e==='🦀'?Math.sin(t*2+sh.y)*.6:t; });
+  V.render(dt); if(!G) return;
   text('🌊 Wave '+(G.wave+(G.state==='build'?1:0))+(G.state==='build'&&(G.wave+1)%4===3?' (BIG!)':''),24,36,24,'#fff','left',700); text(G.score.toLocaleString(),W/2,36,30,'#fff','center',700); text('🏰 '+G.towers,W-24,36,24,'#fff','right',700);
-  text('🪣 Sand: '+G.sand,24,80,22,'#fde68a','left',700); text(G.state==='build'?'Next wave in '+Math.ceil(G.timer)+'s':'Here it comes!',W-24,80,20,'#bae6fd','right',700);
+  text('🪣 Sand: '+G.sand,24,80,22,'#fde68a','left',700); text(G.state==='build'?'Next wave in '+Math.ceil(G.timer)+'s':'Here it comes!',W-24,80,20,'#e0f2fe','right',700);
   if(G.state==='build'){ rr(W/2-150,H-80,300,56,18); g.fillStyle='#0ea5e9'; g.fill(); text('🌊 Send wave now (+'+Math.floor(G.timer)*5+')',W/2,H-52,20,'#fff','center',700); }
-  if(G.wave===0&&G.state==='build') text('Tap the sand to build walls between the sea and your castle',W/2,OY+SEA*TS+30,17,'#78350f','center',700,false); }
-AK.init({ id:'tidecastle', title:'Tide Castle', icon:'🏰', W, H, accent:'#0ea5e9', sub:'Build sand walls, beat the tide',
+  if(G.wave===0&&G.state==='build') text('Tap the sand to build walls between the sea and your castle',W/2,128,17,'#0c4a6e','center',700,false); }
+AK.init({ id:'tidecastle', title:'Tide Castle 3D', icon:'🏰', W, H, accent:'#0ea5e9', sub:'Build sand walls, beat the tide',
   modes:[{k:'classic',n:'Classic',d:'A normal beach day'},{k:'calm',n:'Calm sea',d:'More sand, more time'},{k:'storm',n:'Storm',d:'Bigger waves, less time'}],
   goals:[[1200,'Score 1,200',50],[3000,'Score 3,000',200],[6000,'Score 6,000',600]],
   how:'The tide is coming! <b>Tap</b> the sand to build a wall (1 🪣 sand). Tap a wall to <b>patch</b> it. Each wave pushes water up the beach, and every wall it hits loses a dot of strength. Every 4th wave is a <b>BIG</b> one that hits twice as hard. If the water reaches your castle, you lose a tower, and after 3 the game is over. Tap 🐚 shells for +3 sand, and send waves early for bonus points.',
@@ -61,7 +79,7 @@ AK.init({ id:'tidecastle', title:'Tide Castle', icon:'🏰', W, H, accent:'#0ea5
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
   onKey:(c,dn)=>{ if(dn&&G&&(c==='Space'||c==='Enter')) startWave(true); },
   onPointer:(type,pt)=>{ if(type==='down') tap(pt); } });
-AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+build3d(); AK.loop(dt=>update(Math.min(dt,1/30)),draw);
 if(/[?&]test\b/.test(location.search)) window.__TC={ get G(){ return G; }, update, tap, startWave, power };
 })();
 </script>

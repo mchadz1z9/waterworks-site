@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Arcade Rivals - Paint Catch</title>
+<title>Arcade Rivals - Paint Catch 3D</title>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,label,pool,particles} from './ak3d.js';
 /* Paint Catch: paint is dripping from the sky! Slide your bucket under the drops, but only catch the ones
    that match your bucket's color. Tap to switch colors. Fill buckets to finish paintings. */
 (function(){
@@ -20,6 +22,7 @@ let G=null;
 function newGame(mode){ const M=MODES[mode]||MODES.classic; G={mode,M,x:W/2,tx:null,col:0,drops:[],fx:[],pops:[],t:0,spawn:.8,score:0,lives:M.lives,combo:0,best:0,fill:0,paintings:0,over:false,caught:0,splash:0}; }
 function spawn(){ const r=Math.random(), k=G.t>15&&r<.08?'ink':r<.13?'rainbow':'paint'; const c=Math.floor(rand(0,G.M.cols));
   G.drops.push({x:rand(40,W-40),y:120,k,c,vy:(G.M.sp+G.t*G.M.acc)*rand(.85,1.15),wob:rand(0,6)}); }
+function scr(x){ if(!V) return {x,y:BY-40}; const q=V.toScreen(x,H/2+ZB*40,1.8); return {x:q.x,y:q.y}; }
 function cycle(){ if(!G||G.over) return; G.col=(G.col+1)%G.M.cols; AK.tone(400+G.col*120,.05,'triangle',.05); }
 function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx){ f.t+=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; f.vy+=600*dt; } G.fx=G.fx.filter(f=>f.t<.7); for(const p of G.pops){ p.t+=dt; p.y-=50*dt; } G.pops=G.pops.filter(p=>p.t<.9); G.splash=Math.max(0,G.splash-dt*2); if(G.over) return;
   const mv=520*dt; if(AK.keys.has('ArrowLeft')||AK.keys.has('KeyA')){ G.x-=mv; G.tx=null; } if(AK.keys.has('ArrowRight')||AK.keys.has('KeyD')){ G.x+=mv; G.tx=null; }
@@ -27,30 +30,41 @@ function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx){ f.t+=dt; f.x+
   G.spawn-=dt; if(G.spawn<=0){ spawn(); G.spawn=Math.max(.32,G.M.gap-G.t*.005)*rand(.75,1.25); }
   for(const d of G.drops){ d.y+=d.vy*dt; d.wob+=dt*6;
     if(d.y>BY-14&&d.y<BY+20&&Math.abs(d.x-G.x)<BW/2){ d.dead=true; const col=d.k==='ink'?'#111827':d.k==='rainbow'?'#fff':PAL[d.c][0];
-      for(let i=0;i<8;i++) G.fx.push({x:d.x,y:BY-10,vx:rand(-120,120),vy:rand(-260,-80),t:0,c:col});
-      if(d.k==='ink'||(d.k==='paint'&&d.c!==G.col)){ G.lives--; G.combo=0; G.splash=1; AK.sfx('hit'); G.pops.push({x:d.x,y:BY-40,t:0,s:d.k==='ink'?'Ink! 🖤':'Wrong color!',c:'#fca5a5'}); if(G.lives<=0) return end(); continue; }
+      if(FX) FX.burst(d.x,BY,col,10,1.1,3,.16);
+      if(d.k==='ink'||(d.k==='paint'&&d.c!==G.col)){ G.lives--; G.combo=0; G.splash=1; AK.sfx('hit'); G.pops.push({...scr(d.x),t:0,s:d.k==='ink'?'Ink! 🖤':'Wrong color!',c:'#fca5a5'}); if(G.lives<=0) return end(); continue; }
       G.caught++; G.combo++; G.best=Math.max(G.best,G.combo); const pts=(d.k==='rainbow'?30:10)*(1+Math.floor(G.combo/10)); G.score+=pts; G.fill+=d.k==='rainbow'?3:1; AK.tone(600+Math.min(15,G.combo)*25,.05,'triangle',.05);
-      G.pops.push({x:d.x,y:BY-40,t:0,s:'+'+pts,c:'#fde047'});
+      G.pops.push({...scr(d.x),t:0,s:'+'+pts,c:'#fde047'});
       if(G.fill>=20){ G.fill=0; G.paintings++; G.score+=200; AK.sfx('win'); G.pops.push({x:W/2,y:H/2,t:0,s:'🖼️ Painting done! +200',c:'#86efac'}); if(G.paintings%3===0&&G.lives<G.M.lives){ G.lives++; } } }
     else if(d.y>H+20) d.dead=true; }
   G.drops=G.drops.filter(d=>!d.dead); }
 function end(){ G.over=true; const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Splat!',stats:[['Caught',G.caught],['Paintings',G.paintings],['Best combo',G.best],['Time',Math.floor(G.t)+'s']]}),600); }
-function draw(g){ const sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#1e1b4b'); sky.addColorStop(1,'#831843'); g.fillStyle=sky; g.fillRect(0,0,W,H); if(!G) return;
-  g.fillStyle='#e2e8f0'; for(let i=0;i<7;i++){ const x=(i*130+G.t*12)%(W+120)-60; g.beginPath(); g.ellipse(x,118,70,18,0,0,6.28); g.fill(); }
-  g.fillStyle='#0f172a'; g.fillRect(0,BY+30,W,H-BY-30);
-  for(const d of G.drops){ const c=d.k==='ink'?'#111827':d.k==='rainbow'?`hsl(${(G.t*300)%360},90%,60%)`:PAL[d.c][0]; g.fillStyle=c; g.beginPath(); g.moveTo(d.x,d.y-22); g.quadraticCurveTo(d.x+14,d.y,d.x,d.y+12); g.quadraticCurveTo(d.x-14,d.y,d.x,d.y-22); g.fill();
-    if(d.k==='ink'){ g.strokeStyle='#64748b'; g.lineWidth=2; g.stroke(); } g.fillStyle='rgba(255,255,255,.5)'; g.beginPath(); g.arc(d.x-4,d.y-2,3,0,6.28); g.fill(); }
-  const c=PAL[G.col][0]; g.fillStyle='#cbd5e1'; g.beginPath(); g.moveTo(G.x-BW/2,BY-14); g.lineTo(G.x+BW/2,BY-14); g.lineTo(G.x+BW/2-12,BY+30); g.lineTo(G.x-BW/2+12,BY+30); g.closePath(); g.fill();
-  g.fillStyle=c; g.fillRect(G.x-BW/2+6,BY-14,BW-12,14); g.strokeStyle='#64748b'; g.lineWidth=3; g.beginPath(); g.arc(G.x,BY-14,BW/2-4,Math.PI,0); g.stroke();
-  for(const f of G.fx){ g.globalAlpha=1-f.t/.7; g.fillStyle=f.c; g.beginPath(); g.arc(f.x,f.y,5,0,6.28); g.fill(); } g.globalAlpha=1;
-  for(const p of G.pops){ g.globalAlpha=1-p.t/.9; text(p.s,p.x,p.y,22,p.c,'center',700); } g.globalAlpha=1;
+let V=null, FX=null, M3=null; const ZB=(BY-H/2)/40;
+const HT=y=>Math.max(0,(BY-y)/40);
+function build3d(){ V=view3d({unit:1/40,bg:0x3b0764,cam:[0,8.2,ZB+25],look:[0,7.6,ZB],ground:null,groundTint:0x831843}); FX=particles(V);
+  const T=V.THREE; V.scene.fog=new T.Fog(0x3b0764,30,70);
+  const floor=box(40,.4,24,0x1e1b4b); floor.position.set(0,-.2,ZB-4); V.board.add(floor);
+  const wall=box(40,26,.4,0x4c1d95); wall.position.set(0,12,ZB-9); V.board.add(wall);
+  for(let i=0;i<9;i++){ const c=new T.Group(); for(let k=0;k<4;k++){ const p=sph(1+Math.random()*.6,0xf1f5f9,{},12); p.position.set(k*1.1-1.6,Math.random()*.4,Math.random()*.6); c.add(p); } c.position.set(-16+i*4.2,17.4,ZB-1.5-Math.random()); c.userData.sp=.3+Math.random()*.3; V.board.add(c); (M3||(M3={clouds:[]})).clouds.push(c); }
+  const bucket=new T.Group(); const side=new T.Mesh(new T.CylinderGeometry(BW/80,BW/80-.3,1.1,28,1,true),mat(0xcbd5e1,{metalness:.5,roughness:.3,side:T.DoubleSide})); side.castShadow=true; side.position.y=.55; const bot=cyl(BW/80-.3,BW/80-.3,.1,0x94a3b8,{metalness:.5}); bot.position.y=.05;
+  const paint=cyl(BW/80-.08,BW/80-.08,.08,0xef4444,{roughness:.2}); paint.position.y=.95; const handle=torus(BW/80,.05,0x64748b,{metalness:.6},Math.PI); handle.position.y=1.1; bucket.add(side,bot,paint,handle);
+  V.board.add(bucket); M3.bucket=bucket; M3.paint=paint;
+  M3.drops=pool(V.board,d=>{ const c=d.k==='ink'?0x111827:d.k==='rainbow'?0xffffff:new T.Color(PAL[d.c][0]).getHex(); const g=new T.Group(); const s1=sph(.32,c,{roughness:.15,emissive:d.k==='rainbow'?0xffffff:0,emissiveIntensity:.2},16); const c1=cone(.29,.55,c,{roughness:.15}); c1.position.y=.4; g.add(s1,c1); g.userData.ball=s1; return g; }); }
+function draw(g){ g.clearRect(0,0,W,H); if(!V) return; const dt=1/60; FX.update(dt);
+  for(const c of M3.clouds){ c.position.x+=c.userData.sp*dt; if(c.position.x>20) c.position.x=-20; }
+  const bx=G?G.x:W/2; V.put(M3.bucket,bx,BY,0); M3.paint.material=mat(PAL[G?G.col:0][0],{roughness:.2,emissive:PAL[G?G.col:0][0],emissiveIntensity:.15});
+  M3.drops(G?G.drops:[],(m,d)=>{ m.position.set((d.x-W/2)/40,HT(d.y)+.3,ZB); if(d.k==='rainbow') m.userData.ball.material=mat('hsl('+Math.floor((AK.t*300)%360)+',90%,60%)'); });
+  if(G&&G.splash>.9) V.shake(.5);
+  V.render(dt); if(!G) return;
+  for(const p of G.pops){ g.globalAlpha=Math.max(0,1-p.t/.9); text(p.s,p.x,p.y,22,p.c,'center',700); } g.globalAlpha=1;
   if(G.splash>0){ g.fillStyle='rgba(239,68,68,'+G.splash*.25+')'; g.fillRect(0,0,W,H); }
   text(G.score.toLocaleString(),W/2,40,34,'#fff','center',700); text('❤'.repeat(Math.max(0,G.lives)),24,40,26,'#f87171','left',700); text('🖼️ '+G.paintings,W-24,40,24,'#fff','right',700);
   rr(W/2-150,70,300,16,8); g.fillStyle='rgba(255,255,255,.15)'; g.fill(); rr(W/2-150,70,300*G.fill/20,16,8); g.fillStyle='#86efac'; g.fill();
   for(let i=0;i<G.M.cols;i++){ const x=W/2-(G.M.cols-1)*30+i*60; g.fillStyle=PAL[i][0]; g.beginPath(); g.arc(x,H-40,i===G.col?20:13,0,6.28); g.fill(); if(i===G.col){ g.strokeStyle='#fff'; g.lineWidth=3; g.stroke(); } }
-  if(G.t<4) text('Catch your color · tap to switch · dodge black ink',W/2,H/2,22,'#fff','center',700); }
+  if(G.t<4) text('Catch your color · tap to switch · dodge black ink',W/2,H/2-120,22,'#fff','center',700); }
+// screen x -> board x, by casting onto the upright plane where the drops fall
+function screenX(pt){ const T=V.THREE, r=new T.Raycaster(), n=new T.Vector2(pt.x/W*2-1,-(pt.y/H*2-1)), hit=new T.Vector3(); r.setFromCamera(n,V.cam); if(!r.ray.intersectPlane(new T.Plane(new T.Vector3(0,0,1),-ZB),hit)) return pt.x; return hit.x*40+W/2; }
 let dn=null;
-AK.init({ id:'paintcatch', title:'Paint Catch', icon:'🎨', W, H, accent:'#f472b6', sub:'Catch the drops that match your bucket',
+AK.init({ id:'paintcatch', title:'Paint Catch 3D', icon:'🎨', W, H, accent:'#f472b6', sub:'Catch the drops that match your bucket',
   modes:[{k:'classic',n:'Classic',d:'3 colors'},{k:'four',n:'Four colors',d:'Harder switching'},{k:'chill',n:'Chill',d:'2 colors, slower, 5 lives'}],
   goals:[[800,'Score 800',50],[2500,'Score 2,500',200],[6000,'Score 6,000',600]],
   how:'<b>Drag</b> (or use ← →) to slide your bucket. <b>Tap</b> (or press Space) to switch your bucket\'s color. Only catch drops that <b>match your color</b>. A wrong color or a 🖤 black ink drop costs a life. 🌈 Rainbow drops match everything and are worth extra. Fill the green bar to finish a painting for +200!',
@@ -58,9 +72,9 @@ AK.init({ id:'paintcatch', title:'Paint Catch', icon:'🎨', W, H, accent:'#f472
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
   onKey:(c,d)=>{ if(d&&(c==='Space'||c==='ArrowUp'||c==='KeyW')) cycle(); },
   onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='down'){ dn={x:pt.x,t:G.t,moved:false}; return; }
-    if(type==='move'&&dn){ if(Math.abs(pt.x-dn.x)>14) dn.moved=true; if(dn.moved) G.tx=pt.x; return; }
+    if(type==='move'&&dn){ if(Math.abs(pt.x-dn.x)>14) dn.moved=true; if(dn.moved) G.tx=V?screenX(pt):pt.x; return; }
     if(type==='up'&&dn){ if(!dn.moved&&G.t-dn.t<.35) cycle(); dn=null; } } });
-AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+build3d(); AK.loop(dt=>update(Math.min(dt,1/30)),draw);
 if(/[?&]test\b/.test(location.search)) window.__PC={ get G(){ return G; }, update, cycle, spawn };
 })();
 </script>

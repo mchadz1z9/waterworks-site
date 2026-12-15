@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Arcade Rivals - Shield Spin</title>
+<title>Arcade Rivals - Shield Spin 3D</title>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,label,pool,particles} from './ak3d.js';
 /* Shield Spin: guard the glowing core. Spin your shield to block the red sparks, but let the gold stars in to power up. */
 (function(){
 const W=720, H=720, CX=360, CY=380, CORE=38, SR=96;
@@ -20,7 +22,7 @@ function newGame(mode){ const M=MODES[mode]||MODES.classic; G={mode,M,ang:-Math.
 function spawn(){ const sp=G.M.sp+G.t*G.M.acc, a=rand(0,Math.PI*2), R=470, kind=Math.random()<Math.min(.25,.12+G.t/600)?'star':(G.t>40&&Math.random()<.12?'fast':(G.t>70&&Math.random()<.1?'split':'spark'));
   G.orbs.push({a,r:R,sp:kind==='fast'?sp*1.6:kind==='star'?sp*.85:sp,kind,wob:kind==='spark'&&G.t>25&&Math.random()<.3?rand(-.6,.6):0}); }
 function shieldHit(a){ for(let k=0;k<G.M.arcs;k++){ const sa=G.ang+k*Math.PI; if(Math.abs(wrapA(a-sa))<G.M.half+(G.power>0?.35:0)) return true; } return false; }
-function burst(x,y,c,n){ for(let i=0;i<n;i++){ const a=rand(0,6.28), s=rand(60,260); G.fx.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:0,c}); } }
+function burst(x,y,c,n){ if(FX) FX.burst(x,y,c,n); }
 function update(dt){ if(!G) return; for(const f of G.fx){ f.t+=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; f.vx*=.96; f.vy*=.96; } G.fx=G.fx.filter(f=>f.t<.8);
   for(const r of G.rings) r.t+=dt; G.rings=G.rings.filter(r=>r.t<.6); G.shake=Math.max(0,G.shake-dt*20); if(G.over) return;
   G.t+=dt; G.power=Math.max(0,G.power-dt);
@@ -40,33 +42,41 @@ function update(dt){ if(!G) return; for(const f of G.fx){ f.t+=dt; f.x+=f.vx*dt;
   G.orbs=G.orbs.filter(o=>!o.dead); }
 function end(){ G.over=true; AK.sfx('boom'); burst(CX,CY,'#a78bfa',40); const sc=G.score;
   setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Core down!',stats:[['Time',Math.floor(G.t)+'s'],['Blocked',G.blocked],['Stars',G.stars],['Best combo',G.best]]}),900); }
-function draw(g){ g.fillStyle='#070b1c'; g.fillRect(0,0,W,H); if(!G){ return; }
-  g.save(); if(G.shake>0) g.translate(rand(-6,6)*G.shake,rand(-6,6)*G.shake);
-  for(let i=0;i<60;i++){ const a=i*2.4+G.t*.02, r=(i*53)%420+60; g.fillStyle='rgba(148,163,184,'+(.15+((i*7)%10)/40)+')'; g.fillRect(CX+Math.cos(a)*r,CY+Math.sin(a)*r,2,2); }
-  g.strokeStyle='rgba(99,102,241,.15)'; g.lineWidth=1; for(const r of [SR,SR+80,SR+170,SR+260]){ g.beginPath(); g.arc(CX,CY,r,0,Math.PI*2); g.stroke(); }
-  for(const r of G.rings){ g.strokeStyle=r.c; g.globalAlpha=1-r.t/.6; g.lineWidth=6; g.beginPath(); g.arc(CX,CY,CORE+r.t*300,0,Math.PI*2); g.stroke(); } g.globalAlpha=1;
-  const pulse=1+Math.sin(G.t*4)*.05, cg=g.createRadialGradient(CX,CY,4,CX,CY,CORE*1.6); cg.addColorStop(0,'#fff'); cg.addColorStop(.35,G.power>0?'#fde047':'#a78bfa'); cg.addColorStop(1,'rgba(124,58,237,0)');
-  if(!G.over){ g.fillStyle=cg; g.beginPath(); g.arc(CX,CY,CORE*1.6*pulse,0,Math.PI*2); g.fill(); }
-  for(let k=0;k<G.M.arcs&&!G.over;k++){ const sa=G.ang+k*Math.PI, hw=G.M.half+(G.power>0?.35:0); g.lineCap='round'; g.strokeStyle=G.power>0?'rgba(253,224,71,.35)':'rgba(56,189,248,.3)'; g.lineWidth=26; g.beginPath(); g.arc(CX,CY,SR,sa-hw,sa+hw); g.stroke();
-    g.strokeStyle=G.power>0?'#fde047':'#38bdf8'; g.lineWidth=10; g.beginPath(); g.arc(CX,CY,SR,sa-hw,sa+hw); g.stroke(); }
-  for(const o of G.orbs){ const x=CX+Math.cos(o.a)*o.r, y=CY+Math.sin(o.a)*o.r;
-    if(o.kind==='star'){ g.save(); g.translate(x,y); g.rotate(G.t*3); g.fillStyle='#fde047'; g.beginPath(); for(let i=0;i<10;i++){ const rr2=i%2?6:14, a=i*Math.PI/5; g.lineTo(Math.cos(a)*rr2,Math.sin(a)*rr2); } g.closePath(); g.fill(); g.restore(); continue; }
-    const c=o.kind==='fast'?'#fb923c':o.kind==='split'?'#f472b6':'#ef4444'; g.fillStyle=c; g.globalAlpha=.25; g.beginPath(); g.arc(x,y,16,0,Math.PI*2); g.fill(); g.globalAlpha=1; g.beginPath(); g.arc(x,y,o.kind==='split'?11:8,0,Math.PI*2); g.fill();
-    if(o.kind==='split'){ g.fillStyle='#fff'; g.fillRect(x-1,y-7,2,14); } }
-  for(const f of G.fx){ g.globalAlpha=1-f.t/.8; g.fillStyle=f.c; g.fillRect(f.x-3,f.y-3,6,6); } g.globalAlpha=1; g.restore();
-  text(G.score.toLocaleString(),CX,40,34,'#fff','center',700);
+let V=null, FX=null, M3=null;
+function build3d(){ V=view3d({unit:1/40,bg:0x050816,cam:[0,19,13.5],look:[0,0,1.2],ground:null}); FX=particles(V);
+  const T=V.THREE, plat=cyl(7.2,7.6,.6,0x111a3a); plat.position.y=-.3; V.put(plat,CX,CY,-.3); V.board.add(plat);
+  for(const r of [SR,SR+80,SR+170]){ const ring=new T.Mesh(new T.TorusGeometry(r/40,.03,6,90),mat(0x4f46e5,{emissive:0x4f46e5,emissiveIntensity:.6})); ring.rotation.x=Math.PI/2; V.put(ring,CX,CY,.02); V.board.add(ring); }
+  for(let i=0;i<220;i++){ const st=sph(.05+Math.random()*.06,0xffffff,{emissive:0xffffff,emissiveIntensity:1},6); const a=Math.random()*6.28, r=10+Math.random()*16; st.position.set(Math.cos(a)*r,-3-Math.random()*8,Math.sin(a)*r); st.castShadow=false; V.scene.add(st); }
+  const core=sph(CORE/40,0xc4b5fd,{emissive:0x7c3aed,emissiveIntensity:1.2},28); V.put(core,CX,CY,.9); V.board.add(core);
+  const glow=new T.PointLight(0xa78bfa,30,12); V.put(glow,CX,CY,1.6); V.board.add(glow);
+  const ringG=new T.Group(); V.board.add(ringG);
+  const shields=[0,1].map(()=>{ const g=new T.Group(); V.put(g,CX,CY,.7); V.board.add(g); return g; });
+  M3={core,glow,shields,lastHalf:-1,orbs:pool(V.board,o=>{ if(o.kind==='star'){ const m=new T.Mesh(new T.OctahedronGeometry(.36),mat(0xfde047,{emissive:0xfacc15,emissiveIntensity:.9})); m.castShadow=true; return m; }
+      const c=o.kind==='fast'?0xfb923c:o.kind==='split'?0xf472b6:0xef4444; return sph(o.kind==='split'?.32:.24,c,{emissive:c,emissiveIntensity:.8},14); }),
+    rings:pool(ringG,r=>{ const m=new T.Mesh(new T.TorusGeometry(1,.08,8,60),new T.MeshBasicMaterial({color:r.c,transparent:true})); m.rotation.x=Math.PI/2; V.put(m,CX,CY,.8); return m; })}; }
+function shieldMesh(hw){ const T=V.THREE; return [new T.Mesh(new T.TorusGeometry(SR/40,.2,10,40,hw*2),mat(G&&G.power>0?0xfde047:0x38bdf8,{emissive:G&&G.power>0?0xfacc15:0x0ea5e9,emissiveIntensity:.8,transparent:true,opacity:.95}))]; }
+function draw(g){ g.clearRect(0,0,W,H); if(!V) return; const dt=1/60; FX.update(dt);
+  const on=!!G&&!G.over, hw=G?G.M.half+(G.power>0?.35:0):.6, key=hw+'|'+(G&&G.power>0);
+  M3.core.visible=!G||!G.over; const pul=1+Math.sin((G?G.t:AK.t)*4)*.06; M3.core.scale.setScalar(pul); M3.core.material.emissive.set(G&&G.power>0?0xfacc15:0x7c3aed);
+  if(M3.lastHalf!==key){ M3.lastHalf=key; for(const s of M3.shields){ s.clear(); const m=shieldMesh(hw)[0]; m.rotation.x=Math.PI/2; m.rotation.z=-hw; s.add(m); } }
+  M3.shields.forEach((s,k)=>{ s.visible=on&&k<G.M.arcs; if(G) s.rotation.y=-(G.ang+k*Math.PI); });
+  M3.orbs(G?G.orbs:[],(m,o)=>{ V.put(m,CX+Math.cos(o.a)*o.r,CY+Math.sin(o.a)*o.r,.7); if(o.kind==='star'){ m.rotation.y+=.08; m.rotation.x+=.05; } });
+  M3.rings(G?G.rings:[],(m,r)=>{ const s=(CORE+r.t*300)/40; m.scale.set(s,s,s); m.material.opacity=1-r.t/.6; });
+  if(G&&G.shake>.5) V.shake(G.shake*.6);
+  V.render(dt); if(!G) return;
+  text(G.score.toLocaleString(),W/2,40,34,'#fff','center',700);
   text('❤'.repeat(Math.max(0,G.lives)),24,40,26,'#f87171','left',700); text('Wave '+G.lvl,W-24,40,20,'#a5b4fc','right',700);
-  if(G.combo>=5) text('Combo x'+Math.min(8,1+Math.floor(G.combo/5)),CX,78,20,'#fde047','center',700);
-  if(G.power>0) text('⭐ Big shield '+Math.ceil(G.power)+'s',CX,H-30,18,'#fde047','center',700);
-  if(G.t<4&&!G.over) text('Block 🔴 sparks · let ⭐ stars in!',CX,H-60,22,'#e2e8f0','center',700); }
-AK.init({ id:'shieldspin', title:'Shield Spin', icon:'🛡️', W, H, accent:'#38bdf8', sub:'Spin the shield, guard the core',
+  if(G.combo>=5) text('Combo x'+Math.min(8,1+Math.floor(G.combo/5)),W/2,78,20,'#fde047','center',700);
+  if(G.power>0) text('⭐ Big shield '+Math.ceil(G.power)+'s',W/2,H-30,18,'#fde047','center',700);
+  if(G.t<4&&!G.over) text('Block 🔴 sparks · let ⭐ stars in!',W/2,H-60,22,'#e2e8f0','center',700); }
+AK.init({ id:'shieldspin', title:'Shield Spin 3D', icon:'🛡️', W, H, accent:'#38bdf8', sub:'Spin the shield, guard the core',
   modes:[{k:'classic',n:'Classic',d:'One shield, 3 lives'},{k:'twin',n:'Twin shields',d:'Two smaller shields, faster sparks'},{k:'zen',n:'Chill',d:'Bigger shield, slower, 5 lives'}],
   goals:[[800,'Score 800',50],[2500,'Score 2,500',200],[6000,'Score 6,000',600]],
   how:'Your glowing core is under attack! <b>Drag</b> or point anywhere to aim your shield (or use <b>← →</b>). <b>Block</b> the red sparks before they hit the core. <b>Let the gold ⭐ stars through</b>: they give points and make your shield bigger for a few seconds. Every 5 stars gives an extra life. Orange sparks are fast and pink ones split in two!',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
-  onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='down'||(type==='move'&&(pt.buttons||1))) G.target=Math.atan2(pt.y-CY,pt.x-CX); } });
-AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+  onPointer:(type,pt)=>{ if(!G||G.over||!V) return; pt=V.toGame(pt,.7); if(type==='down'||(type==='move'&&(pt.buttons||1))) G.target=Math.atan2(pt.y-CY,pt.x-CX); } });
+build3d(); AK.loop(dt=>update(Math.min(dt,1/30)),draw);
 if(/[?&]test\b/.test(location.search)) window.__SS={ get G(){ return G; }, update, shieldHit };
 })();
 </script>
