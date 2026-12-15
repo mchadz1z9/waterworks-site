@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,pool,label,particles} from './ak3d.js';
 /* Rope Swing: hold to shoot a rope at the next ring above you, let go to fling yourself forward. Don't drop into the goo! */
 (function(){
 const W=900, H=560, PX=300, GRAV=1500, REACH=360, FLOOR=H-36;
@@ -45,30 +47,46 @@ function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx){ f.t+=dt; if(f
   G.cam=Math.max(G.cam,G.x-PX);
   if(!G.rope&&G.air>1.2&&G.combo) G.combo=0;
   G.score=Math.floor(G.x/10)+G.stars_n*25+(G.bonus||0); }
-function draw(g){ const sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#312e81'); sky.addColorStop(1,'#be185d'); g.fillStyle=sky; g.fillRect(0,0,W,H);
-  const cam=G?G.cam:0;
-  g.fillStyle='rgba(255,255,255,.7)'; for(let i=0;i<40;i++){ const x=((i*197-cam*.1)%W+W)%W, y=(i*83)%300; g.fillRect(x,y,2,2); }
-  g.fillStyle='#4c1d95'; g.beginPath(); g.moveTo(0,H); for(let x=0;x<=W;x+=20){ const wx=x+cam*.3; g.lineTo(x,H-140-40*Math.sin(wx/260)-25*Math.sin(wx/97)); } g.lineTo(W,H); g.fill();
-  if(!G) return;
-  g.fillStyle='#65a30d'; g.fillRect(0,FLOOR,W,H-FLOOR); g.fillStyle='#a3e635'; g.beginPath(); g.moveTo(0,FLOOR); for(let x=0;x<=W;x+=10) g.lineTo(x,FLOOR+Math.sin((x+cam)/30+G.t*3)*4); g.lineTo(W,FLOOR+20); g.lineTo(0,FLOOR+20); g.fill();
+const U=1/40, X=x=>x*U, Y=y=>(H/2-y)*U; let V, AN, ST, rope, ball, eye, goo, hills=[], PT, gooT=0;
+function proj(x,y,z=0){ const v=new THREE.Vector3(X(x),Y(y),z).project(V.cam); return {x:(v.x+1)/2*W,y:(1-v.y)/2*H}; }
+function build3d(){ V=view3d({unit:U,bg:0x4c1d95,cam:[W/2*U,0,15.5],look:[W/2*U,0,0],fov:50,ground:null,groundTint:0x831843,fog:[22,70]});
+  V.sun.position.set(-6,12,10); Object.assign(V.sun.shadow.camera,{left:-16,right:16,top:10,bottom:-10});
+  const sky=new THREE.Mesh(new THREE.PlaneGeometry(400,80),new THREE.ShaderMaterial({depthWrite:false,vertexShader:'varying float vy; void main(){ vy=position.y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',fragmentShader:'varying float vy; void main(){ float k=clamp((vy+20.)/45.,0.,1.); gl_FragColor=vec4(mix(vec3(.75,.1,.36),vec3(.19,.18,.5),k),1.); }'}));
+  sky.position.set(0,0,-40); V.scene.add(sky); V.sky=sky;
+  goo=new THREE.Mesh(new THREE.PlaneGeometry(80,10,80,4),new THREE.MeshStandardMaterial({color:0xa3e635,emissive:0x4d7c0f,emissiveIntensity:.5,roughness:.3})); goo.rotation.x=-Math.PI/2; goo.position.y=Y(FLOOR); V.scene.add(goo);
+  for(let i=0;i<30;i++){ const h=cone(3+Math.random()*3,6+Math.random()*6,i%2?0x4c1d95:0x5b21b6,{roughness:.9,flatShading:true},6); h.position.set(i*9,Y(FLOOR)+2,-14-Math.random()*10); h.userData.bx=i*9; V.scene.add(h); hills.push(h); }
+  AN=pool(V.scene,a=>{ const g=group(torus(11*U*1.6,.07,0xe2e8f0,{metalness:.7,roughness:.25})); return g; });
+  ST=pool(V.scene,()=>label('⭐',.7));
+  const rg=new THREE.CylinderGeometry(.04,.04,1,6); rg.translate(0,.5,0); rope=new THREE.Mesh(rg,mat(0xfef3c7)); V.scene.add(rope);
+  ball=sph(15*U*1.3,0xf97316,{roughness:.4},20); eye=group(sph(.12,0xffffff,{},10),sph(.06,0x111111,{},8)); eye.children[1].position.z=.08; eye.position.set(.13,.1,.4); ball.add(eye); V.scene.add(ball);
+  PT=pool(V.scene,()=>box(.15,.15,.15,0xa3e635,{emissive:0x65a30d,emissiveIntensity:.6})); }
+function draw(g){ g.clearRect(0,0,W,H);
+  if(!G){ if(V){ AN([]); ST([]); ball.visible=false; rope.visible=false; V.render(1/60); } return; }
+  const cam=G.cam, cx=X(cam+W/2); V.camPos.x=cx; V.look.x=cx; V.sky.position.x=cx; goo.position.x=cx;
+  for(const h of hills){ const wx=h.userData.bx; const rel=((wx-cx*.7)%270+270)%270-60; h.position.x=cx+rel-75; }
+  const pa=goo.geometry.attributes.position; gooT+=1/60; for(let i=0;i<pa.count;i++) pa.setZ(i,Math.sin(pa.getX(i)*1.3+gooT*3+cx*1.3)*.08); pa.needsUpdate=true;
   const tg=!G.rope&&!G.over?target():null;
-  for(const a of G.anchors){ const x=a.x-cam; if(x<-30||x>W+30) continue; g.strokeStyle=a===tg?'#fde047':'#e2e8f0'; g.lineWidth=a===tg?5:4; g.beginPath(); g.arc(x,a.y,11,0,7); g.stroke(); if(a.move){ g.strokeStyle='rgba(255,255,255,.25)'; g.lineWidth=2; g.beginPath(); g.moveTo(x,a.y0-a.move); g.lineTo(x,a.y0+a.move); g.stroke(); } }
-  if(tg){ g.strokeStyle='rgba(253,224,71,.5)'; g.setLineDash([6,8]); g.lineWidth=2; g.beginPath(); g.moveTo(G.x-cam,G.y); g.lineTo(tg.x-cam,tg.y); g.stroke(); g.setLineDash([]); }
-  for(const s of G.stars){ const x=s.x-cam; if(x<-30||x>W+30) continue; text('⭐',x,s.y+Math.sin(G.t*4+s.x)*3,22,'#fff','center',700,false); }
-  if(G.rope){ const a=G.rope.a; g.strokeStyle='#fef3c7'; g.lineWidth=3; g.beginPath(); g.moveTo(a.x-cam,a.y); g.lineTo(G.x-cam,G.y); g.stroke(); }
-  if(!G.over){ const x=G.x-cam, y=G.y; g.fillStyle='#f97316'; g.beginPath(); g.arc(x,y,15,0,7); g.fill(); g.fillStyle='#fff'; g.beginPath(); g.arc(x+5,y-4,5,0,7); g.fill(); g.fillStyle='#111'; g.beginPath(); g.arc(x+6+clamp(G.vx/400,-1,1)*1.5,y-4+clamp(G.vy/400,-1,1)*1.5,2.4,0,7); g.fill();
-    if(y<0){ text('▲',x,14,18,'#fde047','center',700); } }
-  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.2); if(f.p){ g.fillStyle=f.col; g.fillRect(f.x-cam-3,f.y-3,6,6); } else text(f.txt,f.x-cam,f.y-f.t*40,20,f.col,'center',700); g.globalAlpha=1; }
+  AN(G.anchors.filter(a=>a.x>cam-60&&a.x<cam+W+60),(m,a)=>{ m.position.set(X(a.x),Y(a.y),0); m.children[0].material=mat(a===tg?0xfde047:0xe2e8f0,{metalness:.6,roughness:.25,emissive:a===tg?0xfacc15:0,emissiveIntensity:a===tg?.7:0}); m.rotation.y=Math.sin(G.t*2+a.x)*.35; });
+  ST(G.stars.filter(s=>s.x>cam-40&&s.x<cam+W+40),(m,s)=>{ m.position.set(X(s.x),Y(s.y+Math.sin(G.t*4+s.x)*3),0); });
+  ball.visible=!G.over; ball.position.set(X(G.x),Y(G.y),0);
+  eye.position.set(.13+clamp(G.vx/400,-1,1)*.05,.1,.4);
+  rope.visible=!!G.rope; if(G.rope){ const a=G.rope.a, A=new THREE.Vector3(X(G.x),Y(G.y),0), B=new THREE.Vector3(X(a.x),Y(a.y),0); rope.position.copy(A); rope.scale.set(1,A.distanceTo(B),1); rope.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),B.clone().sub(A).normalize()); }
+  PT(G.fx.filter(f=>f.p),(m,f)=>{ m.position.set(X(f.x),Y(f.y),0); });
+  V.render(1/60);
+  if(tg){ const p0=proj(G.x,G.y), p1=proj(tg.x,tg.y); g.strokeStyle='rgba(253,224,71,.6)'; g.setLineDash([6,8]); g.lineWidth=2; g.beginPath(); g.moveTo(p0.x,p0.y); g.lineTo(p1.x,p1.y); g.stroke(); g.setLineDash([]); }
+  if(!G.over&&G.y<0){ const q=proj(G.x,0); text('▲',q.x,14,18,'#fde047','center',700); }
+  for(const f of G.fx){ if(f.p) continue; const q=proj(f.x,f.y); g.globalAlpha=Math.max(0,1-f.t/1.2); text(f.txt,q.x,q.y-f.t*40,20,f.col,'center',700); g.globalAlpha=1; }
   text(G.score.toLocaleString(),W/2,34,32,'#fff','center',700); text(Math.floor(G.x/10)+' m · ⭐ '+G.stars_n+(G.combo>1?' · combo x'+G.combo:''),W/2,66,18,'#fbcfe8','center',700);
   if(G.t<5&&!G.over) text(!G.started?'Hold, then let go to fly!':G.rope?'Let go to fly!':'Hold to grab the next ring',W/2,H-70,24,'#fff','center',700);
 }
 AK.init({ id:'ropeswing', daily:'classic', goals:[[500,'Score 500',50],[1500,'Score 1,500',200],[4000,'Score 4,000',600]],
-  title:'Rope Swing', icon:'🪢', W, H, accent:'#f97316', sub:'Hold to grab, let go to fly. Swing as far as you can!',
+  title:'Rope Swing 3D', icon:'🪢', W, H, accent:'#f97316', sub:'Hold to grab, let go to fly. Swing as far as you can!',
   modes:[{k:'classic',n:'Classic',d:'Rings close together'},{k:'hard',n:'Hard',d:'Rings far apart'}],
   how:'<b>Hold</b> (mouse, touch or Space) to shoot your rope at the glowing ring above you and swing. <b>Let go</b> at the right moment to fling yourself forward, then hold again to catch the next ring. Grab ⭐ stars along the way, chain catches without touching down for combo points, and never fall into the green goo! Some rings bob up and down later on.',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
   onPointer:(type)=>{ if(!G) return; if(type==='down') G.hold=true; else if(type==='up') G.hold=false; } });
+build3d();
 AK.loop(dt=>update(Math.min(dt,1/30)), draw);
 if(/[?&]test\b/.test(location.search)) window.__RS={ get G(){ return G; }, target, update };
 })();
