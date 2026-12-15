@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,torus,group,pool,label} from './ak3d.js';
 /* Dots and Boxes: take turns drawing a line between two dots. Close the 4th side of a box to claim it and go again. */
 (function(){
 const W=640, H=820, N=5;
@@ -17,7 +19,7 @@ const T=(t,x,y,s,c,a,w)=>text(t,x,y,s,c,a,w,false);
 const PC=['#38bdf8','#f472b6'];
 let G=null;
 const SZ=520/N, OX=(W-N*SZ)/2, OY=200;
-function newGame(mode){ G={mode,turn:0,score:[0,0],H:[],V:[],box:[],last:null,over:false,t:0,fx:[],wait:0,moves:0};
+function newGame(mode){ G={t0:Math.random(),mode,turn:0,score:[0,0],H:[],V:[],box:[],last:null,over:false,t:0,fx:[],wait:0,moves:0};
   for(let r=0;r<=N;r++){ G.H.push(new Array(N).fill(-1)); } for(let r=0;r<N;r++){ G.V.push(new Array(N+1).fill(-1)); G.box.push(new Array(N).fill(-1)); }
   if(mode!=='2p'&&Math.random()<.5){ G.turn=1; G.wait=.8; } }
 const cpu=()=>G.mode!=='2p';
@@ -50,32 +52,43 @@ function lineAt(pt){ let best=null, bd=SZ*.36; const x=pt.x-OX, y=pt.y-OY;
   for(let r=0;r<=N;r++) for(let c=0;c<N;c++){ if(G.H[r][c]>=0) continue; const d=Math.hypot(x-(c+.5)*SZ,(y-r*SZ)*1.2); if(d<bd&&Math.abs(x-(c+.5)*SZ)<SZ*.55){ bd=d; best=['h',r,c]; } }
   for(let r=0;r<N;r++) for(let c=0;c<=N;c++){ if(G.V[r][c]>=0) continue; const d=Math.hypot((x-c*SZ)*1.2,y-(r+.5)*SZ); if(d<bd&&Math.abs(y-(r+.5)*SZ)<SZ*.55){ bd=d; best=['v',r,c]; } }
   return best; }
-function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0f172a'); bg.addColorStop(1,'#1e1b4b'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+const U=1/40, PCH=[0x38bdf8,0xf472b6]; let V, LN, BX3, hovM; const K={}; const key=(k,o)=>K[k]||(K[k]=o);
+function build3d(){ V=view3d({unit:U,bg:0x0f172a,cam:[0,26,14.5],look:[0,0,1.5],fov:42,ground:null,groundTint:0x1e1b4b});
+  V.sun.position.set(-6,16,9);
+  const slab=box(N*SZ*U+1.4,.4,N*SZ*U+1.4,0x1e293b,{roughness:.7}); V.put(slab,W/2,OY+N*SZ/2,-.2); V.board.add(slab);
+  const pad=box(N*SZ*U+1,.04,N*SZ*U+1,0x312e81,{roughness:.8}); V.put(pad,W/2,OY+N*SZ/2,.02); pad.castShadow=false; V.board.add(pad);
+  for(let r=0;r<=N;r++) for(let c=0;c<=N;c++){ const d=cyl(.16,.2,.45,0xf8fafc,{roughness:.3},16); V.put(d,OX+c*SZ,OY+r*SZ,.22); V.board.add(d); const t=sph(.17,0xf8fafc,{roughness:.3},12); V.put(t,OX+c*SZ,OY+r*SZ,.45); V.board.add(t); }
+  const lg=new THREE.BoxGeometry(SZ*U-.25,.16,.16); LN=pool(V.board,o=>{ const m=new THREE.Mesh(lg,mat(PCH[o.p],{emissive:PCH[o.p],emissiveIntensity:.25,roughness:.35})); m.castShadow=true; if(o.k==='v') m.rotation.y=Math.PI/2; return m; });
+  BX3=pool(V.board,o=>{ const g=group(box(SZ*U*.78,.5,SZ*U*.78,PCH[o.p],{roughness:.4})); g.children[0].position.y=.25; const l=label(G.mode==='2p'?(o.p?'P':'B'):(o.p?'C':'Y'),1.1,'#0f172a'); l.position.y=.9; g.add(l); return g; });
+  hovM=new THREE.Mesh(lg,mat(0xffffff,{transparent:true,opacity:.45})); V.board.add(hovM);
+}
+function lineXY(k,r,c){ return k==='h'?[OX+(c+.5)*SZ,OY+r*SZ]:[OX+c*SZ,OY+(r+.5)*SZ]; }
+function draw(g){ g.clearRect(0,0,W,H); if(!G){ if(V){ LN([]); BX3([]); hovM.visible=false; V.render(1/60); } return; }
   const names=G.mode==='2p'?['Blue','Pink']:['You','CPU'];
+  const ls=[]; for(let r=0;r<=N;r++) for(let c=0;c<N;c++) if(G.H[r][c]>=0) ls.push(key(G.t0+'h'+r+c,{k:'h',r,c,p:G.H[r][c]}));
+  for(let r=0;r<N;r++) for(let c=0;c<=N;c++) if(G.V[r][c]>=0) ls.push(key(G.t0+'v'+r+c,{k:'v',r,c,p:G.V[r][c]}));
+  LN(ls,(m,o)=>{ const [x,y]=lineXY(o.k,o.r,o.c), last=G.last&&G.last[0]===o.k&&G.last[1]===o.r&&G.last[2]===o.c; V.put(m,x,y,.3+(last?.05*Math.sin(G.t*8):0)); m.scale.set(1,last?1.3:1,last?1.3:1); });
+  const bs=[]; for(let r=0;r<N;r++) for(let c=0;c<N;c++){ const o=G.box[r][c]; if(o>=0) bs.push(key(G.t0+'b'+r+c+o,{r,c,p:o})); }
+  BX3(bs,(m,o)=>{ const f=G.fx.find(f=>f.r===o.r&&f.c===o.c); const k=f?Math.min(1,f.t*3):1; V.put(m,OX+(o.c+.5)*SZ,OY+(o.r+.5)*SZ,.04); m.scale.set(.3+.7*k,Math.max(.01,k*(1+.25*Math.sin(Math.min(1,k)*Math.PI))),.3+.7*k); });
+  const showHov=G.hov&&!G.over&&!(cpu()&&G.turn===1); hovM.visible=!!showHov; if(showHov){ const [k,r,c]=G.hov, [x,y]=lineXY(k,r,c); V.put(hovM,x,y,.3); hovM.rotation.y=k==='v'?Math.PI/2:0; hovM.material=mat(PCH[G.turn],{transparent:true,opacity:.45}); }
+  V.render(1/60);
   for(let p=0;p<2;p++){ const x=p?W-170:20, on=G.turn===p&&!G.over; g.fillStyle=on?PC[p]:'#1e293b'; g.globalAlpha=on?1:.9; rr(x,30,150,110,20); g.fill(); g.globalAlpha=1;
     T(names[p],x+75,62,22,on?'#0f172a':PC[p],'center',700); T(String(G.score[p]),x+75,106,44,on?'#0f172a':'#fff','center',700); }
   T(G.over?'Game over':(cpu()&&G.turn===1?'CPU is thinking…':(G.mode==='2p'?names[G.turn]+"'s turn":'Your turn')),W/2,86,22,'#e2e8f0','center',700);
   T(G.mode==='hard'?'Hard CPU':G.mode==='easy'?'Easy CPU':'2 players',W/2,116,15,'#94a3b8','center',600);
-  for(let r=0;r<N;r++) for(let c=0;c<N;c++){ const o=G.box[r][c]; if(o<0) continue; const f=G.fx.find(f=>f.r===r&&f.c===c); const k=f?Math.min(1,f.t*4):1; const s=SZ*k*.86;
-    g.fillStyle=PC[o]; g.globalAlpha=.85; rr(OX+c*SZ+SZ/2-s/2,OY+r*SZ+SZ/2-s/2,s,s,10); g.fill(); g.globalAlpha=1; T(names[o][0],OX+c*SZ+SZ/2,OY+r*SZ+SZ/2,SZ*.38*k,'#0f172a','center',700); }
-  if(G.hov&&!G.over&&!(cpu()&&G.turn===1)){ const [k,r,c]=G.hov; g.strokeStyle=PC[G.turn]; g.globalAlpha=.4; g.lineWidth=10; g.lineCap='round'; g.beginPath(); if(k==='h'){ g.moveTo(OX+c*SZ,OY+r*SZ); g.lineTo(OX+(c+1)*SZ,OY+r*SZ); } else { g.moveTo(OX+c*SZ,OY+r*SZ); g.lineTo(OX+c*SZ,OY+(r+1)*SZ); } g.stroke(); g.globalAlpha=1; }
-  g.lineCap='round';
-  const seg=(k,r,c,p)=>{ const last=G.last&&G.last[0]===k&&G.last[1]===r&&G.last[2]===c; g.strokeStyle=PC[p]; g.lineWidth=last?11:9; g.beginPath(); if(k==='h'){ g.moveTo(OX+c*SZ,OY+r*SZ); g.lineTo(OX+(c+1)*SZ,OY+r*SZ); } else { g.moveTo(OX+c*SZ,OY+r*SZ); g.lineTo(OX+c*SZ,OY+(r+1)*SZ); } g.stroke(); if(last){ g.strokeStyle='rgba(255,255,255,.6)'; g.lineWidth=3; g.stroke(); } };
-  for(let r=0;r<=N;r++) for(let c=0;c<N;c++) if(G.H[r][c]>=0) seg('h',r,c,G.H[r][c]);
-  for(let r=0;r<N;r++) for(let c=0;c<=N;c++) if(G.V[r][c]>=0) seg('v',r,c,G.V[r][c]);
-  for(let r=0;r<=N;r++) for(let c=0;c<=N;c++){ g.fillStyle='#f8fafc'; g.beginPath(); g.arc(OX+c*SZ,OY+r*SZ,8,0,7); g.fill(); }
-  if(G.moves<2&&!G.over) T('Tap between two dots to draw a line',W/2,OY+N*SZ+50,20,'#cbd5e1','center',600);
-  if(G.moves>=2&&!G.over) T('Close a box to claim it and go again!',W/2,OY+N*SZ+50,18,'#64748b','center',600);
+  if(G.moves<2&&!G.over) T('Tap between two dots to draw a line',W/2,H-40,20,'#cbd5e1','center',600);
+  if(G.moves>=2&&!G.over) T('Close a box to claim it and go again!',W/2,H-40,18,'#64748b','center',600);
 }
 AK.init({ id:'dotsboxes', goals:[[1000,'Beat the Easy CPU',100],[3000,'Beat the Hard CPU',400],[4500,'Beat Hard CPU by a lot',800]],
-  title:'Dots & Boxes', icon:'🔲', W, H, accent:'#38bdf8', sub:'Draw lines, close boxes, out-think your rival.',
+  title:'Dots & Boxes 3D', icon:'🔲', W, H, accent:'#38bdf8', sub:'Draw lines, close boxes, out-think your rival.',
   modes:[{k:'easy',n:'vs Easy CPU',d:'A relaxed opponent'},{k:'hard',n:'vs Hard CPU',d:'Never gives away a box for free'},{k:'2p',n:'2 players',d:'Pass and play on one device'}],
   how:'Players take turns drawing one line between two dots that sit next to each other. If your line closes the <b>4th side</b> of a box, the box is yours and you <b>go again</b>. Most boxes when the grid is full wins! Tip: try not to draw the 3rd side of a box. That hands it to your rival.',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
-  onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='move'){ G.hov=lineAt(pt); return; } if(type!=='down') return; if(cpu()&&G.turn===1) return; const m=lineAt(pt); if(m) play(m); } });
+  onPointer:(type,pt)=>{ if(V) pt=V.toGame(pt,.3); if(!G||G.over) return; if(type==='move'){ G.hov=lineAt(pt); return; } if(type!=='down') return; if(cpu()&&G.turn===1) return; const m=lineAt(pt); if(m) play(m); } });
+build3d();
 AK.loop(dt=>update(Math.min(dt,1/30)), draw);
-if(/[?&]test\b/.test(location.search)) window.__DB={ get G(){ return G; }, play, allMoves, cpuMove, giveaway, OX, OY, SZ, N };
+if(/[?&]test\b/.test(location.search)) window.__DB={ get G(){ return G; }, get V(){ return V; }, play, allMoves, cpuMove, giveaway, OX, OY, SZ, N };
 })();
 </script>
 <script src="online.js"></script>
