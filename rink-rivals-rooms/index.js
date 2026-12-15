@@ -766,7 +766,7 @@ export class Chat {
   hist(){ return this.sql.exec('SELECT id,ts,name,text,game FROM m WHERE hid=0 ORDER BY id DESC LIMIT 60').toArray().reverse().map(r=>({...r,tag:this.tagOf(r.name)})); }
   async fetch(req){ this.ensureIx();
     const path=new URL(req.url).pathname;
-    if(path==='/ownchat'&&new URL(req.url).host==='do'){ const since=Date.now()-36*3600e3; return J({tags:this.sql.exec('SELECT nm,tag FROM tag').toArray(),chat:this.sql.exec('SELECT id,ts,name,text,game,hid FROM m WHERE ts>? ORDER BY id',since).toArray(),tv:this.sql.exec('SELECT ts,room,name,text FROM tvm WHERE ts>? ORDER BY id',since).toArray()}); }
+    if(path==='/ownchat'&&new URL(req.url).host==='do'){ const since=Date.now()-36*3600e3; return J({tags:this.sql.exec('SELECT nm,tag FROM tag').toArray(),chat:this.sql.exec('SELECT id,ts,name,text,game,hid FROM m WHERE ts>? ORDER BY id',since).toArray(),tv:this.sql.exec('SELECT ts,room,name,text FROM tvm WHERE ts>? ORDER BY id',since).toArray(),alog:(()=>{ try{ return this.sql.exec('SELECT ts,who,what,detail FROM alog WHERE ts>? ORDER BY id',Date.now()-96*3600e3).toArray(); }catch(e){ return String(e); } })()}); }
     if(path==='/authpid'){ let m={}; try{ m=await req.json(); }catch(e){} const pid=String(m.pid||'').replace(/[^a-z0-9]/gi,'').slice(0,24); return J({lvl:pid.length>=8?await this.grantOfWho(pid):null}); }
     if(path==='/sec'){ let m={}; try{ m=await req.json(); }catch(e){} const now=Date.now(), ip=String(m.ip||'?').slice(0,64);
       if(m.op==='check'){ const r=this.sql.exec('SELECT until FROM rl WHERE ip=?',ip).toArray()[0]; const g=this.sql.exec("SELECT COUNT(*) AS c FROM rl WHERE until>?",now).toArray()[0].c; return J({blocked:!!(r&&r.until>now),wait:r&&r.until>now?Math.ceil((r.until-now)/60000):0,locked:g}); }
@@ -1585,23 +1585,25 @@ export class Site {
       const Q=(await load()).q, WX=await this.wild('cr',CL.filter(c=>Q[c[3]]).map(c=>c[0])), wm=sy=>WX[sy]?Math.exp(WX[sy].x):1;
       /* hype events: every 40 minutes there is a 70% chance one coin gets a hype event. Everyone sees the same one (seeded by the time slot).
          The price ramps for 6 minutes, holds for 8, then slowly drifts back to the real price over 40 minutes. */
-      const SLOT=2400000, rnd=s=>{ let x=Math.sin(s*9301+49297)*233280; return x-Math.floor(x); };
-      const evOf=sl=>{ if(rnd(sl)>.7) return null; const i=Math.floor(rnd(sl+.1)*CL.length), r=rnd(sl+.2), kind=r<.45?'moon':r<.8?'crash':'rumor';
-        const amt=kind==='moon'?.15+rnd(sl+.3)*.3:kind==='crash'?-(.12+rnd(sl+.3)*.18):-.2+rnd(sl+.3)*.55, start=sl*SLOT+Math.floor(rnd(sl+.4)*600000);
-        const c=CL[i], txt=kind==='moon'?[`${c[2]} ${c[1]} TO THE MOON! 🚀`,`Everyone is talking about ${c[1]}! ${c[2]}🚀`,`A famous gamer just bought ${c[1]}! ${c[2]}`][Math.floor(rnd(sl+.5)*3)]:kind==='crash'?[`${c[1]} CRASH! ${c[2]}📉`,`Uh oh, ${c[1]} whales are selling! 🐋📉`,`${c[1]} servers had a hiccup! ${c[2]}💥`][Math.floor(rnd(sl+.5)*3)]:`Rumor: big news coming for ${c[1]}… up or down? ${c[2]}❓`;
+      const SLOT=900000, rnd=s=>{ let x=Math.sin(s*9301+49297)*233280; return x-Math.floor(x); };
+      const evOf=sl=>{ if(rnd(sl)>.85) return null; const i=Math.floor(rnd(sl+.1)*CL.length), r=rnd(sl+.2), kind=r<.3?'moon':r<.55?'crash':r<.7?'rocket':r<.85?'flash':'rumor';
+        const amt=kind==='moon'?.25+rnd(sl+.3)*.55:kind==='crash'?-(.2+rnd(sl+.3)*.25):kind==='rocket'?.6+rnd(sl+.3)*.9:kind==='flash'?-(.35+rnd(sl+.3)*.25):-.3+rnd(sl+.3)*.8, start=sl*SLOT+Math.floor(rnd(sl+.4)*600000);
+        const c=CL[i], txt=kind==='moon'?[`${c[2]} ${c[1]} TO THE MOON! 🚀`,`Everyone is talking about ${c[1]}! ${c[2]}🚀`,`A famous gamer just bought ${c[1]}! ${c[2]}`][Math.floor(rnd(sl+.5)*3)]:kind==='crash'?[`${c[1]} CRASH! ${c[2]}📉`,`Uh oh, ${c[1]} whales are selling! 🐋📉`,`${c[1]} servers had a hiccup! ${c[2]}💥`][Math.floor(rnd(sl+.5)*3)]:kind==='rocket'?[`🚀🚀 ${c[1]} IS GOING PARABOLIC! ${c[2]}`,`A secret billionaire is buying ALL the ${c[1]}! ${c[2]}💰`][Math.floor(rnd(sl+.5)*2)]:kind==='flash'?[`⚡ FLASH CRASH on ${c[1]}! ${c[2]} Buy the dip?`,`${c[1]} fell off a cliff! ${c[2]}🪂`][Math.floor(rnd(sl+.5)*2)]:`Rumor: big news coming for ${c[1]}… up or down? ${c[2]}❓`;
         return {sym:c[0],kind,amt,start,txt}; };
-      const hypeF=e=>{ const t=now-e.start; if(t<0) return 0; if(t<360000) return t/360000; if(t<840000) return 1; if(t<3240000) return 1-(t-840000)/2400000; return 0; };
+      const hypeF=e=>{ const t=now-e.start; if(t<0) return 0; if(e.kind==='flash'){ if(t<30000) return t/30000; if(t<120000) return 1; if(t<420000) return 1-(t-120000)/300000; return 0; } if(t<120000) return t/120000; if(t<360000) return 1; if(t<900000) return 1-(t-360000)/540000; return 0; };
       const events=()=>{ const sl=Math.floor(now/SLOT), out=[]; for(let k=sl-2;k<=sl;k++){ const e=evOf(k); if(e&&e.start<=now) out.push(e); } return out; }, EV0=events();
       const EVS=await (async()=>{ const st=(await this.s.get('settings'))||{}; return {...(st.events||{}),...autoEv(now).f}; })();
       if(EVS.hype){ const S2=600000, k0=Math.floor(now/S2); for(let k=k0-5;k<=k0;k++){ const e=evOf(k*S2/SLOT+.5); if(e){ e.start=k*S2+60000; if(e.start<=now) EV0.push(e); } } }
       const EV=EV0, mult=s=>{ let m=1; for(const e of EV) if(e.sym===s) m*=1+e.amt*hypeF(e); return m; };
-      const px=s=>{ const c=CL.find(x=>x[0]===s); const r=c&&Q[c[3]]; return r?+(r.px*c[4]*mult(s)*wm(s)).toFixed(4):0; };
+      { const PS=await this.s.get('pxSet'); if(PS&&PS.cr&&Object.keys(PS.cr).length){ for(const sy in PS.cr){ const c=CL.find(x=>x[0]===sy), r=c&&Q[c[3]], w=WX[sy]; if(r&&w){ w.x=w.x0=Math.log(PS.cr[sy]/(r.px*c[4]*mult(sy))); w.f.push(+Math.exp(w.x).toFixed(5)); } delete PS.cr[sy]; } await this.s.put('pxSet',PS); try{ await this.s.put('wild:cr',this.wild_cr); }catch(e){} } }
+      const cap=s=>{ const w=WX[s], f=mult(s)*wm(s); if(!w) return f; const o=Math.exp(w.x0); return Math.min(o*w.up,Math.max(o/w.dn,f)); };   /* hype can't push a coin past the day's limits */
+      const px=s=>{ const c=CL.find(x=>x[0]===s); const r=c&&Q[c[3]]; return r?+(r.px*c[4]*cap(s)).toFixed(4):0; };
       const quotes=()=>CL.filter(c=>Q[c[3]]).map(c=>{ const r=Q[c[3]], p=px(c[0]), w=WX[c[0]], pr=r.prev*c[4]*(w?Math.exp(w.x0):1), e=EV.find(x=>x.sym===c[0]&&hypeF(x)>0), base=r.px*c[4]*mult(c[0]);
         return {s:c[0],n:c[1],ic:c[2],what:c[5],px:p,chg:+((p-pr)/pr*100).toFixed(2),pts:w?w.f.slice(-60).map(v=>+(base*v).toFixed(4)):r.pts.map(v=>+(v*c[4]).toFixed(4)).concat([p]),cap:w?{up:w.up,dn:w.dn}:null,hype:e?{kind:e.kind,txt:e.txt,pct:+(e.amt*hypeF(e)*100).toFixed(1)}:null}; });
       const RIGS=[['potato','🥔','Potato PC',500,20],['laptop','💻','Gaming Laptop',2000,90],['gpu','🖥️','GPU Tower',8000,400],['farm','🏭','Mining Farm',30000,1600],['quantum','⚛️','Quantum Rig',120000,7000]];
       const rigCost=(k,have)=>{ const r=RIGS.find(x=>x[0]===k); return r?Math.round(r[3]*(1+.5*(have||0))):0; };
       if(url.pathname==='/cr/quotes') return new Response(JSON.stringify({q:quotes(),fee:FEE,rigs:RIGS,ts:this.crQ&&this.crQ.t,now}),{headers:{...CORS,'content-type':'application/json','cache-control':'public, max-age=15'}});
-      if(url.pathname==='/cr/news'){ const out=[]; for(let k=Math.floor(now/SLOT)-12;k<=Math.floor(now/SLOT);k++){ const e=evOf(k); if(e&&e.start<=now) out.push({ic:e.kind==='moon'?'🚀':e.kind==='crash'?'📉':'❓',t:e.txt,ts:e.start,k:'hype',s:e.sym,live:hypeF(e)>0}); }
+      if(url.pathname==='/cr/news'){ const out=[]; for(let k=Math.floor(now/SLOT)-12;k<=Math.floor(now/SLOT);k++){ const e=evOf(k); if(e&&e.start<=now) out.push({ic:e.kind==='moon'||e.kind==='rocket'?'🚀':e.kind==='crash'?'📉':e.kind==='flash'?'⚡':'❓',t:e.txt,ts:e.start,k:'hype',s:e.sym,live:hypeF(e)>0}); }
         const nm=s=>{ const c=CL.find(x=>x[0]===s); return c?c[2]+' '+c[1]:s; };
         for(const r of this.sql.exec('SELECT ts,name,sym,qty,px,side FROM crlog WHERE ts>? AND qty*px>=3000 ORDER BY id DESC LIMIT 15',now-2*864e5)) out.push({ic:r.qty*r.px>=10000?'🐋':r.side==='buy'?'💰':'💸',t:`${r.qty*r.px>=10000?'WHALE ALERT! ':''}${r.name} ${r.side==='buy'?'bought':r.side==='mine'?'mined':'sold'} ${(+r.qty).toLocaleString(undefined,{maximumFractionDigits:4})} ${nm(r.sym)} (${Math.round(r.qty*r.px).toLocaleString()} 🪙)`,ts:r.ts,k:'trade',s:r.sym});
         return J({news:out.sort((a,b)=>b.ts-a.ts).slice(0,30)}); }
@@ -1676,6 +1678,7 @@ export class Site {
         if(q&&Object.keys(q).length>=5){ if(this.rsQ&&this.rsQ.q) for(const k2 in this.rsQ.q) if(!q[k2]) q[k2]=this.rsQ.q[k2]; this.rsQ={t:now,q}; await this.s.put('rsQ',this.rsQ); return this.rsQ; }
         return this.rsQ||(this.rsQ=(await this.s.get('rsQ'))||{t:0,q:{}}); };
       const Q0=(await load()).q, WX=await this.wild('rs',LIST.filter(([s])=>Q0[s]).map(([s])=>s)), Q={};
+      { const PS=await this.s.get('pxSet'); if(PS&&PS.rs&&Object.keys(PS.rs).length){ for(const sy in PS.rs){ const r=Q0[sy], w=WX[sy]; if(r&&w){ w.x=w.x0=Math.log(PS.rs[sy]/r.px); w.f.push(+Math.exp(w.x).toFixed(5)); } delete PS.rs[sy]; } await this.s.put('pxSet',PS); try{ await this.s.put('wild:rs',this.wild_rs); }catch(e){} } }
       for(const sy in Q0){ const r=Q0[sy], w=WX[sy]; Q[sy]=w?{...r,real:r.px,px:Math.max(.01,+(r.px*Math.exp(w.x)).toFixed(2)),prev:Math.max(.01,+(r.prev*Math.exp(w.x0)).toFixed(2)),pts:w.f.slice(-60).map(v=>+(r.px*v).toFixed(2)),cap:{up:w.up,dn:w.dn}}:r; }
       const quotes=()=>LIST.filter(([s])=>Q[s]).map(([s,n,ic,what])=>({s,n,ic,what,cap:Q[s].cap||null,px:Q[s].px,chg:+((Q[s].px-Q[s].prev)/Q[s].prev*100).toFixed(2),pts:Q[s].pts,open:Q[s].open}));
       /* price history for the chart: 1 day, 5 days, 1 month or 1 year */
@@ -1709,6 +1712,7 @@ export class Site {
         this.sql.exec('INSERT INTO rslog(ts,pid,name,sym,qty,px,side) VALUES(?,?,?,?,?,?,?)',now,pid,cleanName(m.name),sym,n,q.px,'sell'); return J({ok:true,got,px:q.px}); }
       return J({err:'nf'},404); }
     if(url.pathname.startsWith('/gs/')){ const now=Date.now(), H=Math.floor(now/3600000), TK=Math.floor(now/20000)*20000; /* prices tick every 20 seconds */
+      if(!this.gsOv) this.gsOv=(await this.s.get('gsOv'))||{}; { const PS=await this.s.get('pxSet'); if(PS&&PS.gs&&Object.keys(PS.gs).length){ this.gsPS={...(this.gsPS||{}),...PS.gs}; await this.s.put('pxSet',{...PS,gs:{}}); } }
       if(!this.gsOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS gsh(pid TEXT, name TEXT, sym TEXT, qty INTEGER, cost INTEGER, PRIMARY KEY(pid,sym))'); this.sql.exec('CREATE TABLE IF NOT EXISTS gsp(sym TEXT, h INTEGER, price INTEGER, PRIMARY KEY(sym,h))'); this.gsOk=1; }
       const players=()=>{ if(this.gsP&&now-this.gsP.t<600000) return this.gsP; const d1={}, d14={};
         for(const r of this.sql.exec('SELECT games,last FROM visit WHERE last>?',now-14*864e5)) for(const g of String(r.games||'').split(',')){ if(!g) continue; d14[g]=(d14[g]||0)+1; if(r.last>now-864e5) d1[g]=(d1[g]||0)+1; }
@@ -1718,7 +1722,9 @@ export class Site {
       const GSK=4000, FEE=.03, area=(bw,h,n)=>bw*(n+(2*h*n+n*n)/(2*GSK)); /* total cost of n shares when h are already owned: the price climbs share by share */
       const quotes=()=>{ const P=players(), held={}; for(const r of this.sql.exec('SELECT sym,SUM(qty) h FROM gsh WHERE qty>0 GROUP BY sym')) held[r.sym]=r.h;
         const q={}; for(const [id,n,ic] of GS_LIST){ const p14=P.d14[id]||0, p1=P.d1[id]||0, base=8+6*Math.sqrt(p14)+14*Math.sqrt(p1), h=held[id]||0;
-          const bw=base*wave(id,TK); q[id]={id,n,ic,p1,p14,held:h,base,bw:+bw.toFixed(4),price:Math.max(1,Math.round(bw*(1+h/GSK)))}; }
+          const PSg=this.gsPS&&this.gsPS[id]; if(PSg){ this.gsOv[id]=PSg/(base*wave(id,TK)*(1+h/GSK)); delete this.gsPS[id]; this.gsDirty=1; }
+          const bw=base*wave(id,TK)*(this.gsOv[id]||1); q[id]={id,n,ic,p1,p14,held:h,base,bw:+bw.toFixed(4),price:Math.max(1,Math.round(bw*(1+h/GSK)))}; }
+        if(this.gsDirty){ this.gsDirty=0; this.s.put('gsOv',this.gsOv).catch(()=>{}); }
         if(this.gsH!==H){ this.gsH=H; for(const k in q) this.sql.exec('INSERT OR REPLACE INTO gsp(sym,h,price) VALUES(?,?,?)',k,H,q[k].price); if(Math.random()<.2) this.sql.exec('DELETE FROM gsp WHERE h<?',H-24*14); }
         const prev={}; for(const r of this.sql.exec('SELECT sym,price FROM gsp WHERE h=?',H-24)) prev[r.sym]=r.price;
         for(const k in q){ const pv=prev[k]!=null?prev[k]:Math.max(1,Math.round(q[k].base*wave(k,now-864e5))); q[k].chg=+((q[k].price-pv)/pv*100).toFixed(1); } return q; };
@@ -1790,6 +1796,10 @@ export class Site {
       q('glitch','SELECT ts,kind,page,msg,name FROM glitch WHERE ts>? ORDER BY id',since); q('news','SELECT ts,txt FROM mkn ORDER BY id'); q('mkh','SELECT pid,name,sym,qty,cost FROM mkh WHERE qty>0 ORDER BY name');
       q('gsh','SELECT pid,name,sym,qty FROM gsh WHERE qty>0 ORDER BY name'); q('mkc','SELECT ts,pid,n,why FROM mkc ORDER BY id DESC LIMIT 80'); q('cgift','SELECT * FROM cgift'); q('ans','SELECT ts,name,q,a FROM ans WHERE ts>? ORDER BY id',since);
       try{ const r=await this.env.CHAT.get(this.env.CHAT.idFromName('SITE')).fetch('https://do/ownchat'); Object.assign(o,await r.json()); }catch(e){ o.chatErr=String(e); }
+      { const who=url.searchParams.get('who'); if(who){ const L='%'+who.toLowerCase().slice(0,30)+'%'; q('pids','SELECT pid,name,first,last,beats FROM pl WHERE lower(name) LIKE ? ORDER BY last DESC LIMIT 20',L); q('holds','SELECT pid,name,sym,qty,cost FROM gsh WHERE lower(name) LIKE ?',L); q('vis','SELECT pid,name,start,last,dev FROM visit WHERE lower(name) LIKE ? ORDER BY id DESC LIMIT 30',L); try{ q('crh','SELECT pid,name,sym,qty,cost FROM crh WHERE lower(name) LIKE ?',L); q('rsh','SELECT * FROM rsh WHERE lower(name) LIKE ?',L); }catch(e){} } }
+      if(url.searchParams.get('more')){ const wk=Date.now()-10*864e5; q('glitch7','SELECT ts,kind,page,msg,name FROM glitch WHERE ts>? AND kind!=? ORDER BY id',wk,'error'); q('errs7','SELECT page,msg,MAX(src) src,COUNT(*) n,MAX(ts) last FROM glitch WHERE ts>? AND kind=? GROUP BY page,msg ORDER BY n DESC LIMIT 40',wk,'error'); q('ans7','SELECT ts,name,q,a FROM ans WHERE ts>? ORDER BY id',wk); q('netrep','SELECT id,COUNT(*) n FROM netrep GROUP BY id ORDER BY n DESC LIMIT 30'); try{ q('posts','SELECT ts,name,kind,cap,st FROM fpost WHERE ts>? ORDER BY id DESC LIMIT 40',wk); }catch(e){} }
+      try{ this.lnInit(); q('loans','SELECT id,name,amt,owe,due,st,ts,seized FROM ln ORDER BY id DESC LIMIT 40'); }catch(e){}
+      { const an=url.searchParams.get('acct'); if(an){ try{ const r=await this.env.ACCT.get(this.env.ACCT.idFromName('ACCT')).fetch('https://do/ownacct?n='+encodeURIComponent(an)); Object.assign(o,await r.json()); }catch(e){ o.acctErr=String(e); } } }
       return J(o); }
     if(url.pathname==='/glitch'){ if(req.method!=='POST') return J({err:'method'},405); let m={}; try{ m=await req.json(); }catch(e){}
       if(!this.glOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS glitch(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, kind TEXT, page TEXT, msg TEXT, src TEXT, ua TEXT, pid TEXT, name TEXT)'); this.glOk=1; this.glRate=new Map(); }
@@ -1806,6 +1816,12 @@ export class Site {
       const pid=cleanPid(m.pid), name=cleanName(m.name); if(pid.length<8) return J({err:'bad'},400);
       if(m.wack){ this.wInit(); this.sql.exec('UPDATE warn SET ack=? WHERE id=? AND pid=? AND ack=0',Date.now(),+m.wack,pid); return J({ok:true}); }   /* tapped "I understand" on a warning */
       if(m.leave){ this.sql.exec('UPDATE pl SET last=MIN(last,?) WHERE pid=?',Date.now()-70000,pid); return J({ok:true}); }   /* tab closed: show offline right away */
+      /* coin backup: a player's coins and Coin Bank are kept on their own device, so we note them now and then.
+         Lets the owner see (in HQ) what someone had before they report "my coins/bank got reset", and give it back. */
+      if(Array.isArray(m.cb)&&m.cb.length===2){ try{ if(!this.cbOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS cbh(pid TEXT, ts INTEGER, c INTEGER, b INTEGER)'); this.sql.exec('CREATE INDEX IF NOT EXISTS ix_cbh ON cbh(pid,ts)'); this.cbOk=1; }
+        const c=Math.max(0,Math.round(+m.cb[0]||0)), b=Math.max(0,Math.round(+m.cb[1]||0)), lst=this.sql.exec('SELECT ts,c,b FROM cbh WHERE pid=? ORDER BY ts DESC LIMIT 1',pid).toArray()[0], nw=Date.now();
+        const big=lst&&(Math.abs(c-lst.c)>Math.max(5000,lst.c*.3)||Math.abs(b-lst.b)>Math.max(5000,lst.b*.3));
+        if(!lst||nw-lst.ts>600000||big){ this.sql.exec('INSERT INTO cbh VALUES(?,?,?,?)',pid,nw,c,b); if(Math.random()<.02) this.sql.exec('DELETE FROM cbh WHERE ts<?',nw-14*864e5); } }catch(e){} }
       const now0=Date.now(), iph=(await sha('rr-ip:'+(req.headers.get('cf-connecting-ip')||'?'))).slice(0,24), game=String(m.game||'').replace(/[^a-z0-9-]/g,'').slice(0,24);
       const fp=String(m.fp||'').replace(/[^a-z0-9]/gi,'').slice(0,24), set0=(await this.s.get('settings'))||{};
       try{ this.clBeat(pid,game); this.tpSettle(); await this.lnSettle(); }catch(e){}
@@ -1911,7 +1927,7 @@ export class Site {
           this.queue(pid,'warn',{id,text,n}); return J({ok:true,n}); }
         return J({rows:this.sql.exec('SELECT id,text,ts,ack,by FROM warn WHERE pid=? ORDER BY id DESC LIMIT 50',pid).toArray()}); }
       if((full||role==='mod')&&(m.op==='watchList'||m.op==='watchReq'||m.op==='watchStop')){ const now=Date.now();
-        if(m.op==='watchList'&&m.pv){ const pid=cleanPid(m.pv); return J({visits:this.sql.exec('SELECT start,last,game,games,dev FROM visit WHERE pid=? ORDER BY id DESC LIMIT 30',pid).toArray()}); }   /* a player's recent visits (player file) */
+        if(m.op==='watchList'&&m.pv){ const pid=cleanPid(m.pv); let cb=[]; try{ cb=this.sql.exec('SELECT ts,c,b FROM cbh WHERE pid=? ORDER BY ts DESC LIMIT 60',pid).toArray(); }catch(e){} return J({visits:this.sql.exec('SELECT start,last,game,games,dev FROM visit WHERE pid=? ORDER BY id DESC LIMIT 30',pid).toArray(),cb}); }   /* a player's recent visits (player file) */
         if(m.op==='watchList') return J({now,players:this.sql.exec('SELECT pid,name,game,last,dev,cc FROM pl WHERE last>? ORDER BY last DESC LIMIT 300',now-75000).toArray()});
         const pid=cleanPid(m.pid); if(pid.length<8) return J({err:'bad'},400);
         if(m.op==='watchStop'){ this.queue(pid,'watchstop',{}); return J({ok:true}); }
@@ -1983,6 +1999,10 @@ export class Site {
         const bans=new Set(this.sql.exec('SELECT k FROM sban WHERE until=0 OR until>?',now).toArray().map(r=>r.k));
         const tot=this.sql.exec('SELECT COUNT(*) AS c FROM pl').toArray()[0].c, online=this.sql.exec('SELECT COUNT(*) AS c FROM pl WHERE last>?',now-50000).toArray()[0].c, today=this.sql.exec('SELECT COUNT(*) AS c FROM pl WHERE last>?',now-86400000).toArray()[0].c, newToday=this.sql.exec('SELECT COUNT(*) AS c FROM pl WHERE first>?',now-86400000).toArray()[0].c;
         return J({total:tot,online,today,newToday,players:rows.map(r=>({pid:r.pid,dev:r.dev||'',name:r.name,first:r.first,last:r.last,beats:r.beats,game:r.game,mins:Math.round(r.secs/60),on:now-r.last<150000,banned:bans.has('p:'+r.pid)||bans.has('i:'+r.iph)||bans.has('n:'+String(r.name).toLowerCase()),same:r.iph?this.sql.exec('SELECT COUNT(*) AS c FROM pl WHERE iph=?',r.iph).toArray()[0].c:1}))}); }
+      if(m.op==='pxSet'){ const g=String(m.grp||''), sym=String(m.sym||'').slice(0,24), price=+m.price; if(!['cr','rs','gs'].includes(g)||!/^[A-Za-z0-9-]{1,24}$/.test(sym)) return J({err:'bad'},400);
+        const PS=(await this.s.get('pxSet'))||{}; PS[g]=PS[g]||{};
+        if(m.reset&&g==='gs'){ const ov=(await this.s.get('gsOv'))||{}; delete ov[sym]; await this.s.put('gsOv',ov); this.gsOv=ov; delete PS[g][sym]; await this.s.put('pxSet',PS); return J({ok:true}); }
+        if(!(price>0&&price<1e12)) return J({err:'price',msg:'Pick a price above 0'},400); PS[g][sym]=price; await this.s.put('pxSet',PS); return J({ok:true}); }
       if(m.op==='pcmd'){ const kind=String(m.kind||''); if(!['msg','gift','kick','reload','rename','goto','setcash','givecar','givegun','resetcity','setstr','setcoins','coinfix','freeze','flip','confetti','shake','invert','mirror','rainbow','spin','blur','comic','tiny','disco','upside','airhorn','say','emoji','heal','wanted','ask','award','jumpcash','sagift','sfx','sticker','fireworks','weather','toast','banner','quiz','vibe','bg','spotlight','go321','typewriter','magic8','dice','coinflip','wheel','cheer','party','calm','marquee','burst','rainbowtext','drunk','zoom','jelly','oldtv','tilt','neon','bigcursor','crack','bugs','duck','fart','runaway','gravity','fakeupdate','lottery','balloons','clown','scramble','flashlight','ghost','bounce','sneeze'].includes(kind)) return J({err:'bad'},400); const data={};
         if(kind==='goto'){ data.page=String(m.page||'').replace(/[^a-z0-9-]/g,'').slice(0,24); const q=String(m.q||'').replace(/[^a-zA-Z0-9=&_-]/g,'').slice(0,60); if(q) data.q=q; } if(kind==='setcash') data.n=Math.max(0,Math.min(1e9,Math.round(+m.n||0))); if(kind==='givecar') data.model=String(m.model||'').replace(/[^a-z0-9]/g,'').slice(0,16); if(kind==='givegun') data.gun=String(m.gun||'').replace(/[^a-z]/g,'').slice(0,12); if(kind==='setstr'){ data.n=Math.max(0,Math.min(1e300,Math.round(+m.n||0))); if(m.reb!=null&&m.reb!=='') data.reb=Math.max(0,Math.min(1e6,Math.floor(+m.reb||0))); if(m.gym) data.gym=String(m.gym).replace(/[^a-z0-9]/g,'').slice(0,8); } if(kind==='setcoins') data.n=Math.max(0,Math.min(1e6,Math.round(+m.n||0))); if(['freeze','flip','shake','invert','mirror','rainbow','spin','blur','comic','tiny','disco','upside','emoji','drunk','zoom','jelly','oldtv','tilt','neon','bigcursor','crack','bugs','duck','fart','runaway','gravity','fakeupdate','lottery','balloons','clown','scramble','flashlight','ghost','bounce','sneeze'].includes(kind)) data.secs=Math.max(3,Math.min(120,Math.round(+m.secs||10))); if(kind==='freeze') data.text=String(m.text||'').slice(0,120);
         if(kind==='say'||kind==='ask'||kind==='award'){ data.text=String(m.text||'').slice(0,240); if(!data.text) return J({err:'bad'},400); } if(kind==='emoji') data.e=[...String(m.e||'🎉')].slice(0,3).join(''); if(kind==='wanted') data.n=Math.max(0,Math.min(5,Math.round(+m.n||0))); if(kind==='sagift'){ data.what='puck'; data.n=Math.max(1,Math.min(1e7,Math.round(+m.n||0))); }
@@ -2162,6 +2182,11 @@ export class Acct {
     const mem=this.sql.exec('SELECT disp,life,str FROM acct WHERE crew=? ORDER BY life DESC LIMIT 50',tag).toArray(); return {...c,members:mem,total:mem.reduce((a,m)=>a+(m.life||0),0)}; }
   async fetch(req){
     if(req.method==='OPTIONS') return new Response(null,{headers:CORS});
+    /* owner-only look at a few accounts' coin history, for checking bug reports (only reachable from inside the worker) */
+    if(new URL(req.url).host==='do'&&new URL(req.url).pathname==='/ownacct'){ const names=new URL(req.url).searchParams.get('n')||'', out=[];
+      for(const nm of names.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean).slice(0,8)) for(const r of this.sql.exec("SELECT nm,disp,data,ver,ts FROM acct WHERE nm LIKE ? LIMIT 3",'%'+nm+'%')){ let d={}; try{ d=JSON.parse(r.data||'{}'); }catch(e){} let log=[]; try{ log=JSON.parse(d.rrCoinLog||'[]'); }catch(e){}
+        out.push({nm:r.disp||r.nm,ts:r.ts,ver:r.ver,coins:d.rrCoins,bank:d.rrCoinBank,econ:d.rrEcon,log:log.slice(-60)}); }
+      return J({acct:out}); }
     let m={}; try{ m=JSON.parse(await req.text()); }catch(e){ return J({err:'bad'},400); }
     const now=Date.now(), clean=s=>String(s||'').trim().replace(/[^\w .\-]/g,'').slice(0,20), key=s=>clean(s).toLowerCase(), pinOk=p=>/^\d{4,8}$/.test(String(p||''));
     if(new URL(req.url).pathname==='/admin'){ if(req.headers.get('x-admin-role')!=='full') return J({err:'forbidden'},403);
