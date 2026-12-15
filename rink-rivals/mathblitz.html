@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,pool,label,particles} from './ak3d.js';
 /* Math Blitz: answer as many sums as you can before the clock runs out. Streaks multiply your points and add time. */
 (function(){
 const W=640, H=820;
@@ -36,26 +38,43 @@ function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=
   G.time-=dt; G.q.t+=dt; if(G.pick>=0){ G.pickT+=dt; if(G.pickT>(G.ok?.18:.6)){ G.pick=-1; makeQ(); } } if(G.time<=0){ G.time=0; end(); } }
 function slots(){ const L=[]; for(let i=0;i<4;i++) L.push({x:40+(i%2)*290,y:430+Math.floor(i/2)*170,w:270,h:150}); return L; }
 const KC=['#3b82f6','#f97316','#22c55e','#a855f7'];
-function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#1e3a8a'); bg.addColorStop(1,'#0f172a'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
-  if(G.flash){ g.fillStyle='rgba(239,68,68,'+G.flash+')'; g.fillRect(0,0,W,H); }
+const U=1/40; let V, btn=[], qTex, qCv, qKey='', board, FX, lastPick=-1;
+function build3d(){ V=view3d({unit:U,bg:0x0f172a,cam:[0,17,21],look:[0,1.2,1.8],fov:46,ground:null,groundTint:0x1e3a8a});
+  V.sun.position.set(-5,14,10);
+  const desk=box(18,.5,14,0x1e293b,{roughness:.6}); V.put(desk,W/2,560,-.3); V.board.add(desk);
+  qCv=document.createElement('canvas'); qCv.width=1024; qCv.height=360; qTex=new THREE.CanvasTexture(qCv); qTex.colorSpace=THREE.SRGBColorSpace;
+  board=group(box(14.4,5.4,.4,0x1e293b,{roughness:.5}),new THREE.Mesh(new THREE.PlaneGeometry(13.6,4.8),new THREE.MeshStandardMaterial({map:qTex,roughness:.6,emissive:0xffffff,emissiveMap:qTex,emissiveIntensity:.35})));
+  board.children[1].position.z=.21; V.put(board,W/2,262,2.9); board.rotation.x=-.42; V.board.add(board);
+  for(const sx of [-1,1]){ const leg=cyl(.15,.15,3.6,0x475569,{metalness:.5},10); V.put(leg,W/2+sx*240,265,.9); V.board.add(leg); }
+  btn=slots().map((sl,i)=>{ const base=box(sl.w*U,.3,sl.h*U,0x0f172a,{roughness:.6}); base.position.y=.15; const top=box(sl.w*U-.3,.4,sl.h*U-.3,new THREE.Color(KC[i]).getHex(),{roughness:.35}); top.position.y=.5;
+    const g=group(base,top); g.userData.top=top; V.put(g,sl.x+sl.w/2,sl.y+sl.h/2,0); V.board.add(g); return g; });
+  FX=particles(V,160); }
+function drawQ(){ const k=G.q.a+G.q.op+G.q.b; if(k===qKey) return; qKey=k; const c=qCv.getContext('2d'); c.fillStyle='#0b1220'; c.fillRect(0,0,1024,360); c.strokeStyle='rgba(255,255,255,.08)'; c.lineWidth=4; c.strokeRect(10,10,1004,340);
+  c.fillStyle='#fff'; c.font='bold 150px system-ui,sans-serif'; c.textAlign='center'; c.textBaseline='middle'; c.fillText(G.q.a+' '+G.q.op+' '+G.q.b+' = ?',512,190); qTex.needsUpdate=true; }
+function draw(g){ g.clearRect(0,0,W,H); if(!G){ if(V) V.render(1/60); return; }
+  drawQ();
+  if(G.pick>=0&&lastPick<0){ const sl=slots()[G.pick]; FX.burst(sl.x+sl.w/2,sl.y+sl.h/2,G.ok?'#86efac':'#f87171',G.ok?18:8,.8,5,.18); if(!G.ok) V.shake(.5); } lastPick=G.pick; FX.update(1/60);
+  slots().forEach((s,i)=>{ const v=G.q.opts[i]; let col=KC[i]; if(G.pick>=0){ if(v===G.q.ans) col='#16a34a'; else if(i===G.pick) col='#b91c1c'; else col='#334155'; }
+    const top=btn[i].userData.top; top.material=mat(new THREE.Color(col).getHex(),{roughness:.35,emissive:G.pick>=0&&v===G.q.ans?0x16a34a:0,emissiveIntensity:.4}); top.position.y=i===G.pick?.38:.5; });
+  V.render(1/60);
+  if(G.flash){ g.fillStyle='rgba(239,68,68,'+G.flash*.6+')'; g.fillRect(0,0,W,H); }
   T('⭐ '+G.score.toLocaleString(),24,40,26,'#fde047','left',700); T('🔥 '+G.streak,W-24,40,26,G.streak>=5?'#fb923c':'#e2e8f0','right',700);
   const tf=clamp(G.time/60,0,1); g.fillStyle='rgba(255,255,255,.15)'; rr(24,74,W-48,16,8); g.fill(); g.fillStyle=G.time<10?'#ef4444':'#22d3ee'; rr(24,74,(W-48)*Math.min(1,tf),16,8); g.fill(); T(Math.ceil(G.time)+'s',W/2,110,18,'#cbd5e1','center',700);
   const mult=1+Math.floor(G.streak/5); if(mult>1) T('×'+mult+' points',W/2,140,20,'#fb923c','center',700);
-  g.fillStyle='rgba(255,255,255,.08)'; rr(40,170,W-80,200,30); g.fill(); T(G.q.a+' '+G.q.op+' '+G.q.b+' = ?',W/2,270,74,'#fff','center',700);
-  slots().forEach((s,i)=>{ const v=G.q.opts[i]; let col=KC[i]; if(G.pick>=0){ if(v===G.q.ans) col='#16a34a'; else if(i===G.pick) col='#b91c1c'; else col='#334155'; }
-    g.fillStyle='rgba(0,0,0,.25)'; rr(s.x,s.y+6,s.w,s.h,24); g.fill(); g.fillStyle=col; rr(s.x,s.y,s.w,s.h,24); g.fill(); T(String(v),s.x+s.w/2,s.y+s.h/2,58,'#fff','center',700); T(String(i+1),s.x+20,s.y+22,16,'rgba(255,255,255,.6)','left',700); });
+  slots().forEach((s,i)=>{ const q=V.toScreen(s.x+s.w/2,s.y+s.h/2,i===G.pick?.6:.72); T(String(G.q.opts[i]),q.x,q.y,52,'#fff','center',800); const q2=V.toScreen(s.x+22,s.y+20,.72); T(String(i+1),q2.x,q2.y,15,'rgba(255,255,255,.7)','left',700); });
   for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.1); T(f.txt,f.x,f.y-f.t*14,26,f.col,'center',700); g.globalAlpha=1; }
 }
 AK.init({ id:'mathblitz', daily:'mixed', goals:[[800,'Score 800',50],[2000,'Score 2,000',200],[4000,'Score 4,000',600]],
-  title:'Math Blitz', icon:'➗', W, H, accent:'#22d3ee', sub:'Quick sums, big streaks. Beat the clock!',
+  title:'Math Blitz 3D', icon:'➗', W, H, accent:'#22d3ee', sub:'Quick sums, big streaks. Beat the clock!',
   modes:[{k:'mixed',n:'Mixed',d:'+ − × ÷, gets harder as you go'},{k:'plus',n:'Plus & minus',d:'Adding and taking away'},{k:'times',n:'Times tables',d:'× and ÷ up to 12'}],
   how:'Tap the right answer (or press <b>1-4</b>). Faster answers score more. Every <b>5 in a row</b> raises your multiplier, and every <b>10 in a row</b> adds <b>2 seconds</b> to the clock. A wrong answer costs 3 seconds and resets your streak. You have 60 seconds. Go!',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
   onKey:(c,down)=>{ if(!down||!G) return; const d=/^(?:Digit|Numpad)([1-4])$/.exec(c); if(d) answer(+d[1]-1); },
-  onPointer:(type,pt)=>{ if(!G||type!=='down') return; slots().forEach((s,i)=>{ if(pt.x>=s.x&&pt.x<=s.x+s.w&&pt.y>=s.y&&pt.y<=s.y+s.h) answer(i); }); } });
+  onPointer:(type,pt)=>{ if(V) pt=V.toGame(pt,.7); if(!G||type!=='down') return; slots().forEach((s,i)=>{ if(pt.x>=s.x&&pt.x<=s.x+s.w&&pt.y>=s.y&&pt.y<=s.y+s.h) answer(i); }); } });
+build3d();
 AK.loop(dt=>update(Math.min(dt,1/30)), draw);
-if(/[?&]test\b/.test(location.search)) window.__MB={ get G(){ return G; }, answer, makeQ, slots };
+if(/[?&]test\b/.test(location.search)) window.__MB={ get G(){ return G; }, get V(){ return V; }, answer, makeQ, slots };
 })();
 </script>
 <script src="online.js"></script>
