@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,pool,label,particles} from './ak3d.js';
 /* Pipe Flow: every tile is a piece of pipe. Tap tiles to turn them so water from the pump reaches every pipe on the board.
    Each board is one connected network with no loops, built from a solved layout and then scrambled. */
 (function(){
@@ -38,29 +40,40 @@ function tap(x,y){ if(!G||G.over||G.done) return; const t=tile(x,y); if(!t) retu
 function end(win){ if(G.over) return; G.over=true; AK.sfx(win?'win':'lose'); const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',win,title:win?'Every board flowing!':'The water ran out!',stats:[['Boards',G.total],['Taps',G.taps]]}),500); }
 function update(dt){ G.t+=dt; for(const t of G.tiles) t.ang=lerp(t.ang,0,Math.min(1,dt*16)); for(const f of G.fx){ f.t-=dt; } G.fx=G.fx.filter(f=>f.t>0);
   if(!G.over&&!G.done&&G.mode!=='relax'){ G.time-=dt; if(G.time<=0){ G.time=0; end(false); } } }
-function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0c4a6e'); bg.addColorStop(1,'#082f49'); g.fillStyle=bg; g.fillRect(0,0,W,H);
-  if(!G){ text('🚰',W/2,H/2,100,'#fff','center'); return; }
-  rr(16,16,W-32,100,18); g.fillStyle='rgba(0,0,0,.28)'; g.fill(); text(`Board ${G.lvl}`,36,50,26,'#fff'); text(`${G.n}×${G.n}`,36,86,16,'#bae6fd');
+const U=1/40; let V, TP, tray=null, trayK=null;
+const pg=new THREE.CylinderGeometry(.5,.5,1,12); pg.translate(0,.5,0); pg.rotateX(Math.PI/2);
+function pipeGroup(t){ const g=group(); const inner=group(); g.add(inner); g.userData={inner,m:-1}; return g; }
+function fillPipe(gm,t){ const inner=gm.userData.inner; while(inner.children.length) inner.remove(inner.children[0]); const cs=G.cs*U, wet=t.wet, c=wet?0x38bdf8:0x64748b, M=mat(c,{roughness:.3,metalness:.4,emissive:wet?0x0369a1:0,emissiveIntensity:wet?.5:0});
+  for(const [dx,dy,a] of DIR) if(t.m&a){ const p=new THREE.Mesh(pg,M); p.scale.set(cs*.2,cs*.2,cs*.5); p.rotation.y=Math.atan2(dx,dy); p.castShadow=true; inner.add(p); }
+  const j=sph(cs*.13,c,{roughness:.3,metalness:.4,emissive:wet?0x0369a1:0,emissiveIntensity:wet?.5:0},12); inner.add(j);
+  const deg=[1,2,4,8].filter(b=>t.m&b).length; if(deg===1&&!t.src){ const v=cyl(cs*.17,cs*.17,cs*.25,t.wet?0x22c55e:0x94a3b8,{roughness:.4},16); v.position.y=cs*.08; inner.add(v); }
+  if(t.src){ const tank=cyl(cs*.28,cs*.3,cs*.5,0x0ea5e9,{roughness:.3,metalness:.3},20); tank.position.y=cs*.15; const cap=sph(cs*.28,0xe0f2fe,{},16); cap.scale.y=.4; cap.position.y=cs*.4; inner.add(tank,cap); }
+  gm.userData.m=t.m; gm.userData.w=t.wet; }
+function build3d(){ V=view3d({unit:U,bg:0x082f49,cam:[0,26.5,11.5],look:[0,0,.9],fov:42,ground:null,groundTint:0x0c4a6e});
+  V.sun.position.set(-6,16,8);
+  const tbl=box(26,.4,30,0x0c4a6e,{roughness:.9}); V.put(tbl,W/2,H/2,-.6); V.board.add(tbl);
+  TP=pool(V.board,pipeGroup); }
+function buildTray(){ if(tray) V.board.remove(tray); const cs=G.cs, n=G.n; tray=group(); const b=box(n*cs*U+.4,.3,n*cs*U+.4,0x1e293b,{roughness:.6}); V.put(b,G.ox+n*cs/2,G.oy+n*cs/2,-.15); tray.add(b);
+  for(let y=0;y<n;y++) for(let x=0;x<n;x++){ const t=box(cs*U-.1,.08,cs*U-.1,0x334155,{roughness:.7}); t.castShadow=false; t.receiveShadow=true; V.put(t,G.ox+(x+.5)*cs,G.oy+(y+.5)*cs,.04); tray.add(t); } V.board.add(tray); trayK=G.tiles; }
+function draw(g){ g.clearRect(0,0,W,H);
+  if(!G){ if(V){ TP([]); V.render(1/60); } text('🚰',W/2,H/2,100,'#fff','center'); return; }
+  if(trayK!==G.tiles) buildTray();
+  const cs=G.cs; TP(G.tiles,(m,t)=>{ if(m.userData.m!==t.m||m.userData.w!==t.wet) fillPipe(m,t); V.put(m,G.ox+(t.x+.5)*cs,G.oy+(t.y+.5)*cs,.08+cs*U*.12); m.rotation.y=-t.ang; m.position.y+=Math.abs(t.ang)*.3; });
+  V.render(1/60);
+  rr(16,16,W-32,100,18); g.fillStyle='rgba(0,0,0,.35)'; g.fill(); text(`Board ${G.lvl}`,36,50,26,'#fff'); text(`${G.n}×${G.n}`,36,86,16,'#bae6fd');
   text(`⭐ ${G.score.toLocaleString()}`,W/2,50,24,'#fde047','center'); if(G.mode!=='relax') text(`⏱ ${Math.ceil(G.time)}`,W-36,50,24,G.time<10?'#fca5a5':'#fff','right');
   const pct=G.wet/G.tiles.length; rr(W/2-120,76,240,14,7); g.fillStyle='rgba(255,255,255,.12)'; g.fill(); rr(W/2-120,76,240*pct,14,7); g.fillStyle='#38bdf8'; g.fill(); text(`${Math.round(pct*100)}% flowing`,W-36,84,14,'#bae6fd','right');
-  const cs=G.cs, n=G.n; rr(G.ox-8,G.oy-8,n*cs+16,n*cs+16,14); g.fillStyle='#1e293b'; g.fill();
-  for(const t of G.tiles){ const cx=G.ox+t.x*cs+cs/2, cy=G.oy+t.y*cs+cs/2; rr(cx-cs/2+2,cy-cs/2+2,cs-4,cs-4,8); g.fillStyle=G.done?'#164e63':'#334155'; g.fill();
-    g.save(); g.translate(cx,cy); g.rotate(t.ang); g.lineCap='round';
-    for(const pass of [0,1]){ g.strokeStyle=pass?(t.wet?'#38bdf8':'#64748b'):'#0f172a'; g.lineWidth=pass?cs*.2:cs*.3;
-      for(const [dx,dy,a] of DIR) if(t.m&a){ g.beginPath(); g.moveTo(0,0); g.lineTo(dx*cs/2,dy*cs/2); g.stroke(); } }
-    if(t.wet&&!G.done){ g.fillStyle='rgba(255,255,255,.6)'; const ph=(G.t*2)%1; for(const [dx,dy,a] of DIR) if(t.m&a){ g.beginPath(); g.arc(dx*cs/2*ph,dy*cs/2*ph,cs*.04,0,7); g.fill(); } }
-    const deg=[1,2,4,8].filter(b=>t.m&b).length; if(deg===1&&!t.src){ g.beginPath(); g.arc(0,0,cs*.17,0,7); g.fillStyle=t.wet?'#22c55e':'#94a3b8'; g.fill(); }
-    g.restore(); if(t.src){ g.beginPath(); g.arc(cx,cy,cs*.26,0,7); g.fillStyle='#0ea5e9'; g.fill(); g.strokeStyle='#e0f2fe'; g.lineWidth=3; g.stroke(); text('💧',cx,cy+1,cs*.3,'#fff','center',700,false); } }
   text(G.mode==='relax'?'Tap a pipe to turn it · no timer':'Tap a pipe to turn it · green ends are taps to fill',W/2,H-24,15,'rgba(255,255,255,.55)','center'); }
 AK.init({ id:'pipeflow', daily:'classic', goals:[[3000,'Score 3,000',60],[10000,'Score 10,000',200],[25000,'Score 25,000',600]],
-  title:'Pipe Flow', icon:'🚰', W, H, accent:'#0ea5e9', sub:'Turn the pipes so water reaches every one!',
+  title:'Pipe Flow 3D', icon:'🚰', W, H, accent:'#0ea5e9', sub:'Turn the pipes so water reaches every one!',
   modes:[{k:'classic',n:'Classic',d:'Race the clock · boards keep growing'},{k:'relax',n:'Relax',d:'No timer · 8 boards'}],
   how:'Water starts at the <b>💧 pump</b>. <b>Tap</b> any pipe to turn it a quarter turn. Connect every pipe on the board so water flows all the way to every <b>end tap</b>, and the board is done! Fewer taps and time left over score more. Every board can be solved.',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
-  onPointer:(type,pt)=>{ if(type!=='down'||!G) return; const x=Math.floor((pt.x-G.ox)/G.cs), y=Math.floor((pt.y-G.oy)/G.cs); if(x>=0&&y>=0&&x<G.n&&y<G.n) tap(x,y); } });
+  onPointer:(type,pt)=>{ if(type!=='down'||!G) return; if(V) pt=V.toGame(pt,.3); const x=Math.floor((pt.x-G.ox)/G.cs), y=Math.floor((pt.y-G.oy)/G.cs); if(x>=0&&y>=0&&x<G.n&&y<G.n) tap(x,y); } });
+build3d();
 AK.loop(dt=>{ if(G) update(Math.min(dt,1/30)); }, draw);
-if(/[?&]test\b/.test(location.search)) window.__PF={ get G(){ return G; }, tap, rot };
+if(/[?&]test\b/.test(location.search)) window.__PF={ get G(){ return G; }, get V(){ return V; }, tap, rot };
 })();
 </script>
 <script src="online.js"></script>
