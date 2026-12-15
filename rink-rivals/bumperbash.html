@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,label,pool,particles} from './ak3d.js';
 /* Bumper Bash: bumper cars on a shrinking ice rink. Ram your rivals into the water and be the last car standing. */
 (function(){
 const W=640, H=860, CX=320, CY=430, R0=270, RMIN=130, CR=24;
@@ -54,47 +56,57 @@ function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx) f.t+=dt; G.fx=
     const rv=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny; if(rv>=0) continue; const j2=-(1+.9)*rv/im*1.15; a.vx-=j2*nx/a.m; a.vy-=j2*ny/a.m; b.vx+=j2*nx/b.m; b.vy+=j2*ny/b.m;
     // who did the hitting? the faster car toward the other
     const sa=a.vx*nx+a.vy*ny, sb=-(b.vx*nx+b.vy*ny); if(sa>sb){ b.hitBy=a.i; b.hitT=G.t; } else { a.hitBy=b.i; a.hitT=G.t; }
-    a.wob=b.wob=1; const s=Math.min(1,-rv/500); AK.tone(110+s*80,.09,'square',.03+s*.05); AK.noise(.06,.04+s*.06,900); G.fx.push({x:(a.x+b.x)/2,y:(a.y+b.y)/2,t:0,life:.35,k:'bang',s}); }
+    a.wob=b.wob=1; const s=Math.min(1,-rv/500); AK.tone(110+s*80,.09,'square',.03+s*.05); AK.noise(.06,.04+s*.06,900); G.fx.push({x:(a.x+b.x)/2,y:(a.y+b.y)/2,t:0,life:.35,k:'bang',s}); if(FX) FX.burst((a.x+b.x)/2,(a.y+b.y)/2,'#fde047',6+Math.round(s*10),.5,3+s*3,.13); if(V&&s>.6) V.shake(.35); }
   // falling off
-  for(const c of A){ if(Math.hypot(c.x-CX,c.y-CY)>G.R+CR*.35){ c.alive=false; c.fall=0; G.ripples.push({x:c.x,y:c.y,t:0}); AK.noise(.25,.08,500); AK.tone(300,.3,'sine',.05,90);
+  for(const c of A){ if(Math.hypot(c.x-CX,c.y-CY)>G.R+CR*.35){ c.alive=false; c.fall=0; G.ripples.push({x:c.x,y:c.y,t:0}); if(FX) FX.burst(c.x,c.y,'#e0f2fe',20,.1,5,.15); AK.noise(.25,.08,500); AK.tone(300,.3,'sine',.05,90);
       if(c.i===0) AK.sfx('lose'); else if(c.hitBy===0&&G.t-c.hitT<3){ G.kos++; const pts=G.mode==='duel'?250:150; G.score+=pts; G.fx.push({x:c.x,y:c.y-30,t:0,life:1.2,k:'pts',txt:'+'+pts+' KO!'}); AK.sfx('coin'); } } }
   const L=alive(); if(!me.alive||L.length<=1){ G.state='roundover'; G.rt=0; G.rw=L.length===1?L[0].i:-1; if(G.rw===0){ G.wins++; const pts=G.mode==='duel'?400:300; G.score+=pts; G.fx.push({x:CX,y:CY,t:0,life:1.6,k:'pts',txt:'+'+pts+' last car standing!'}); AK.sfx('win'); } } }
 function finish(){ G.over=true; const sc=Math.round(G.score); AK.over({score:sc,txt:G.wins+' of '+G.rounds+' rounds won',title:G.wins>=3?'Rink champion!':G.wins?'Nice bumping!':'Splashed!',win:G.wins>=3,stats:[['Rounds won',G.wins+'/'+G.rounds],['Knockouts',G.kos]]}); }
-function drawCar(g,c){ const s=c.alive?1:Math.max(0,1-c.fall*1.4); if(s<=0) return; g.save(); g.translate(c.x,c.y); g.scale(s,s); g.globalAlpha=c.alive?1:s;
-  g.fillStyle='rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(3,5,CR+2,CR,0,0,7); g.fill();
-  g.rotate(c.ang+Math.sin(G.t*40)*c.wob*.08);
-  g.fillStyle='#1f2937'; g.beginPath(); g.arc(0,0,CR+4,0,7); g.fill(); // rubber bumper
-  g.fillStyle=COLORS[c.i]; g.beginPath(); g.arc(0,0,CR-1,0,7); g.fill();
-  g.fillStyle='rgba(255,255,255,.35)'; g.beginPath(); g.arc(-6,-6,CR*.45,0,7); g.fill();
-  g.fillStyle='#0f172a'; g.beginPath(); g.arc(-3,0,9,0,7); g.fill(); // seat
-  g.fillStyle='#fde68a'; g.beginPath(); g.arc(CR-4,-9,4,0,7); g.arc(CR-4,9,4,0,7); g.fill(); // headlights
-  if(c.dashT>0){ g.strokeStyle='rgba(255,255,255,.7)'; g.lineWidth=3; for(const k of [-10,0,10]){ g.beginPath(); g.moveTo(-CR-8,k); g.lineTo(-CR-26,k); g.stroke(); } }
-  g.restore(); g.globalAlpha=1;
-  if(c.i===0&&c.alive){ T('YOU',c.x,c.y-CR-14,14,'#e0f2fe','center',700); } }
-function draw(g){ g.fillStyle='#0c4a6e'; g.fillRect(0,0,W,H); if(!G) return;
-  // water ripples
-  g.strokeStyle='rgba(125,211,252,.12)'; g.lineWidth=2; for(let k=0;k<9;k++){ const r=(G.t*30+k*60)%560; g.beginPath(); g.arc(CX,CY,R0+20+r*.4,0,7); g.stroke(); }
-  for(const r of G.ripples){ g.strokeStyle=`rgba(224,242,254,${1-r.t/1.4})`; g.lineWidth=3; for(const m of [1,.6]){ g.beginPath(); g.arc(r.x,r.y,10+r.t*60*m,0,7); g.stroke(); } }
-  // the old rink edge (melted) and the ice
-  g.fillStyle='rgba(186,230,253,.12)'; g.beginPath(); g.arc(CX,CY,R0,0,7); g.fill();
-  const ice=g.createRadialGradient(CX-60,CY-60,20,CX,CY,G.R); ice.addColorStop(0,'#f0f9ff'); ice.addColorStop(1,'#bae6fd'); g.fillStyle=ice; g.beginPath(); g.arc(CX,CY,G.R,0,7); g.fill();
-  g.strokeStyle=G.R<R0&&G.state==='play'?`rgba(239,68,68,${.5+.4*Math.sin(G.t*6)})`:'#7dd3fc'; g.lineWidth=5; g.beginPath(); g.arc(CX,CY,G.R,0,7); g.stroke();
-  g.strokeStyle='rgba(56,189,248,.25)'; g.lineWidth=2; g.beginPath(); g.arc(CX,CY,G.R*.35,0,7); g.stroke(); g.beginPath(); g.moveTo(CX-G.R,CY); g.lineTo(CX+G.R,CY); g.stroke();
-  // cars: fallen ones under the ice line first
-  for(const c of G.cars) if(!c.alive) drawCar(g,c); for(const c of G.cars) if(c.alive) drawCar(g,c);
-  for(const f of G.fx){ const a=1-f.t/f.life; if(f.k==='bang'){ g.strokeStyle=`rgba(253,224,71,${a})`; g.lineWidth=3; for(let k=0;k<8;k++){ const an=k*Math.PI/4, r1=8+f.t*60, r2=r1+8+f.s*14; g.beginPath(); g.moveTo(f.x+Math.cos(an)*r1,f.y+Math.sin(an)*r1); g.lineTo(f.x+Math.cos(an)*r2,f.y+Math.sin(an)*r2); g.stroke(); } }
-    else { g.globalAlpha=a; T(f.txt,f.x,f.y-f.t*40,24,'#fde047','center',700); g.globalAlpha=1; } }
+let V=null, FX=null, M={};
+const T3=THREE, U=1/40;
+function carMesh(c){ const g=new T3.Group(), col=COLORS[c.i];
+  const bump=torus(CR*U*.95,.16,0x1f2937,{roughness:.9}); bump.rotation.x=Math.PI/2; bump.position.y=.22; g.add(bump);
+  const body=cyl(CR*U*.9,CR*U*.95,.34,col,{roughness:.35,metalness:.1},24); body.position.y=.3; g.add(body);
+  const seat=box(.32,.36,.44,0x0f172a); seat.position.set(-.12,.6,0); g.add(seat);
+  const kid=sph(.16,0xfcd9b6); kid.position.set(-.02,.82,0); g.add(kid); const helm=sph(.17,col,{},14); helm.scale.set(1,.6,1); helm.position.set(-.02,.9,0); g.add(helm);
+  const wheel=torus(.1,.025,0x111827); wheel.position.set(.2,.66,0); wheel.rotation.y=Math.PI/2; wheel.rotation.x=.5; g.add(wheel);
+  for(const z of [-.22,.22]){ const h=sph(.07,0xfde68a,{emissive:0xfde68a,emissiveIntensity:1},10); h.position.set(CR*U*.85,.36,z); g.add(h); }
+  const pole=cyl(.02,.02,.9,0x94a3b8,{},6); pole.position.set(-.38,.8,0); g.add(pole); const sp=sph(.06,0xfde047,{emissive:0xfde047,emissiveIntensity:1},8); sp.position.set(-.38,1.26,0); g.add(sp);
+  if(c.m>1.2) g.scale.setScalar(1.15);
+  const trails=new T3.Group(); for(const z of [-.25,0,.25]){ const t=box(.5,.04,.04,0xffffff,{emissive:0xffffff,emissiveIntensity:1}); t.position.set(-CR*U-.45,.3,z); t.castShadow=false; trails.add(t); } g.add(trails); g.userData.trails=trails;
+  return g; }
+function build3d(){ V=view3d({unit:U,bg:0x0c4a6e,cam:[0,15.5,14.5],look:[0,0,1.2],fov:50,ground:null,groundTint:0x075985}); FX=particles(V);
+  const water=new T3.Mesh(new T3.PlaneGeometry(80,80),mat(0x0369a1,{roughness:.2,metalness:.2})); water.rotation.x=-Math.PI/2; water.position.y=-.35; water.receiveShadow=true; V.scene.add(water);
+  M.waves=[]; for(let k=0;k<6;k++){ const r=torus(1,.03,0x7dd3fc,{transparent:true,opacity:.35}); r.rotation.x=Math.PI/2; r.castShadow=false; V.put(r,CX,CY,-.3); V.board.add(r); M.waves.push(r); }
+  const old=new T3.Mesh(new T3.CylinderGeometry(R0*U,R0*U,.05,64),mat(0xbae6fd,{transparent:true,opacity:.25})); V.put(old,CX,CY,-.3); V.board.add(old);
+  M.ice=new T3.Mesh(new T3.CylinderGeometry(1,1,.5,72),mat(0xe0f2fe,{roughness:.15,metalness:.05})); M.ice.receiveShadow=true; V.put(M.ice,CX,CY,-.25); V.board.add(M.ice);
+  M.line=new T3.Mesh(new T3.RingGeometry(.34,.355,64),new T3.MeshBasicMaterial({color:0x38bdf8,transparent:true,opacity:.5})); M.line.rotation.x=-Math.PI/2; V.put(M.line,CX,CY,.01); V.board.add(M.line);
+  M.edge=torus(1,.06,0x7dd3fc,{emissive:0x0ea5e9,emissiveIntensity:.3}); M.edge.rotation.x=Math.PI/2; V.put(M.edge,CX,CY,.0); V.board.add(M.edge);
+  M.rip=pool(V.board,()=>{ const r=torus(1,.05,0xe0f2fe,{transparent:true,opacity:.8}); r.rotation.x=Math.PI/2; r.castShadow=false; return r; });
+  M.cars=pool(V.board,carMesh);
+  M.you=label('⬇️',.6); V.board.add(M.you); }
+function draw(g){ g.clearRect(0,0,W,H); if(!V) return; const dt=1/60; FX.update(dt);
+  const t=G?G.t:AK.t, R=G?G.R:R0;
+  M.waves.forEach((w,k)=>{ const r=(R0+20+((t*30+k*60)%560)*.4)*U; w.scale.set(r,r,1); });
+  M.ice.scale.set(R*U,1,R*U); M.edge.scale.set(R*U,R*U,1); M.line.scale.setScalar(R*U);
+  const warn=G&&G.R<R0&&G.state==='play'; M.edge.material=warn?mat(0xef4444,{emissive:0xef4444,emissiveIntensity:.5+.4*Math.sin(t*6)}):mat(0x7dd3fc,{emissive:0x0ea5e9,emissiveIntensity:.3});
+  if(!G){ M.cars([]); M.rip([]); M.you.visible=false; V.render(dt); return; }
+  M.rip(G.ripples,(m,r)=>{ const s=(10+r.t*60)*U; m.scale.set(s,s,1); V.put(m,r.x,r.y,-.28); m.material.opacity=1-r.t/1.4; });
+  M.cars(G.cars.filter(c=>c.alive||c.fall<1.2),(m,c)=>{ const f=c.alive?0:c.fall; V.put(m,c.x,c.y,-f*f*2.2); m.rotation.set(f*1.2,-(c.ang+Math.sin(G.t*40)*c.wob*.08),f*.8); m.userData.trails.visible=c.dashT>0; });
+  const me=G.cars[0]; M.you.visible=me.alive; if(me.alive) V.put(M.you,me.x,me.y,1.75+Math.sin(G.t*5)*.08);
+  V.render(dt);
+  for(const f of G.fx){ const a=1-f.t/f.life; if(f.k!=='bang'){ const p=V.toScreen(f.x,f.y,1.2); g.globalAlpha=a; T(f.txt,p.x,p.y-f.t*40,24,'#fde047','center',700); g.globalAlpha=1; } }
   // HUD
+  g.fillStyle='rgba(12,74,110,.65)'; rr(12,12,W-24,84,16); g.fill();
   T('Round '+G.round+'/'+G.rounds,24,40,24,'#e0f2fe','left',700); T(Math.round(G.score).toLocaleString(),W-24,40,26,'#fde047','right',700);
   G.cars.forEach((c,k)=>{ const x=24+k*92; g.globalAlpha=c.alive?1:.35; g.fillStyle=COLORS[c.i]; g.beginPath(); g.arc(x+10,74,9,0,7); g.fill(); T(NAMES[c.i],x+24,80,16,'#e0f2fe','left',700); g.globalAlpha=1; });
-  // dash button
-  const me=G.cars[0]; const rdy=me.dashCd<=0&&me.alive; g.fillStyle=rdy?'rgba(250,204,21,.9)':'rgba(148,163,184,.4)'; g.beginPath(); g.arc(BTN.x,BTN.y,BTN.r,0,7); g.fill();
+  const rdy=me.dashCd<=0&&me.alive; g.fillStyle=rdy?'rgba(250,204,21,.9)':'rgba(148,163,184,.5)'; g.beginPath(); g.arc(BTN.x,BTN.y,BTN.r,0,7); g.fill();
   if(!rdy&&me.alive){ g.strokeStyle='#facc15'; g.lineWidth=5; g.beginPath(); g.arc(BTN.x,BTN.y,BTN.r-4,-Math.PI/2,-Math.PI/2+Math.PI*2*(1-me.dashCd/1.4)); g.stroke(); }
   T('BUMP',BTN.x,BTN.y+7,20,rdy?'#1c1917':'#e2e8f0','center',700);
-  if(G.state==='ready'){ const n=3-Math.floor(G.readyT/.7); T(n>0?String(n):'GO!',CX,CY+20,84,'#0c4a6e','center',700); T('Round '+G.round,CX,CY-70,30,'#0369a1','center',700); }
+  if(G.state==='ready'){ const n=3-Math.floor(G.readyT/.7); T(n>0?String(n):'GO!',CX,CY+20,84,'#fff','center',700); T('Round '+G.round,CX,CY-70,30,'#e0f2fe','center',700); }
   if(G.state==='roundover'){ rr(CX-200,CY-60,400,110,20); g.fillStyle='rgba(12,74,110,.92)'; g.fill(); T(G.rw===0?'You win the round!':G.rw>0?NAMES[G.rw]+' wins the round':G.cars[0].alive?'Everyone splashed!':'You splashed!',CX,CY+4,30,G.rw===0?'#86efac':'#fecaca','center',700); }
-  if(G.rt<6&&G.state==='play'&&G.round===1) T('Drag to steer · tap BUMP to charge',CX,H-140,18,'#bae6fd','center',600); }
-AK.init({ id:'bumperbash', title:'Bumper Bash', icon:'🚗', W, H, accent:'#38bdf8', sub:'Last car on the ice wins',
+  if(G.rt<6&&G.state==='play'&&G.round===1) T('Drag to steer · tap BUMP to charge',CX,H-140,18,'#e0f2fe','center',600); }
+AK.init({ id:'bumperbash', title:'Bumper Bash 3D', icon:'🚗', W, H, accent:'#38bdf8', sub:'Last car on the ice wins',
   modes:[{k:'classic',n:'Free-for-all',d:'You vs 3 cars, 5 rounds'},{k:'duel',n:'Heavyweight',d:'1 on 1 vs a heavy car'},{k:'easy',n:'Easy rink',d:'You vs 2 slow cars'}],
   goals:[[900,'Score 900',50],[1800,'Score 1,800',200],[2800,'Score 2,800',600]],
   how:'Steer your <b>blue</b> bumper car by <b>holding and dragging</b> toward where you want to go (or use the <b>arrow keys</b>). Tap <b>BUMP</b> (or press <b>Space</b>) to charge forward. Knock rivals off the ice for <b>KO points</b>, and be the <b>last car standing</b> to win the round. The rink melts and shrinks as the round goes on!',
@@ -103,8 +115,8 @@ AK.init({ id:'bumperbash', title:'Bumper Bash', icon:'🚗', W, H, accent:'#38bd
   onKey:(c,down)=>{ if(down&&G&&(c==='Space'||c==='KeyJ')&&G.state==='play') dash(G.cars[0]); },
   onPointer:(type,pt)=>{ if(!G||G.over) return;
     if(type==='down'&&Math.hypot(pt.x-BTN.x,pt.y-BTN.y)<BTN.r+10){ if(G.state==='play') dash(G.cars[0]); return; }
-    if(type==='down'||type==='move'&&G.ptr) G.ptr={x:pt.x,y:pt.y}; if(type==='up') G.ptr=null; } });
-AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+    if(type==='down'||type==='move'&&G.ptr){ const q=V?V.toGame(pt,.3):pt; G.ptr={x:q.x,y:q.y}; } if(type==='up') G.ptr=null; } });
+build3d(); AK.loop(dt=>update(Math.min(dt,1/30)),draw);
 if(/[?&]test\b/.test(location.search)) window.__BB={ get G(){ return G; }, dash, update };
 })();
 </script>
