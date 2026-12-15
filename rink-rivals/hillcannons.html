@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,label,pool,particles} from './ak3d.js';
 /* Hill Cannons: a turn-based cannon duel across bumpy hills. Pull back to aim, mind the wind, blast craters in the ground. */
 (function(){
 const W=640, H=820, GRAV=520, TOPY=110;
@@ -32,7 +34,7 @@ function launch(i,ang,pow,shell){ const m=muzzle(i), sp=260+pow*560; const S=SHE
   if(shell>0) G.p[i].uses[shell]--; G.phase='fly'; AK.sfx('boom'); G.turns++; }
 function simulate(i,ang,pow){ const m=muzzle(i), sp=260+pow*560; let x=m.x,y=m.y,vx=Math.cos(ang)*sp,vy=Math.sin(ang)*sp; const dt=1/60;
   for(let k=0;k<800;k++){ vx+=G.wind*dt; vy+=GRAV*dt; x+=vx*dt; y+=vy*dt; if(x<-200||x>W+200) return {x,y,miss:true}; if(x>=0&&x<W&&y>=groundY(x)) return {x,y}; for(let j=0;j<2;j++) if(Math.hypot(x-G.p[j].x,y-cannonY(j))<18) return {x,y}; } return {x,y,miss:true}; }
-function explode(x,y,S,owner){ G.booms.push({x,y,r:S.r,t:0}); AK.sfx(S.r>40?'boom':'hit'); G.shake=S.r>40?.45:.25;
+function explode(x,y,S,owner){ G.hv=(G.hv||0)+1; G.booms.push({x,y,r:S.r,t:0}); if(V) V.shake(S.r>40?.7:.35); AK.sfx(S.r>40?'boom':'hit'); G.shake=S.r>40?.45:.25;
   for(let xx=Math.floor(x-S.r);xx<=x+S.r;xx++){ if(xx<0||xx>=W) continue; const dy=Math.sqrt(Math.max(0,S.r*S.r-(xx-x)*(xx-x))); const bottom=y+dy; if(y-dy<G.h[xx]+2||bottom>G.h[xx]) G.h[xx]=Math.min(800,Math.max(G.h[xx],bottom)); }
   for(let k=0;k<14;k++) G.parts.push({x,y,vx:rand(-240,240),vy:rand(-320,-40),t:0,c:k%2?'#78350f':'#f97316'});
   for(let j=0;j<2;j++){ const d=Math.hypot(x-G.p[j].x,y-cannonY(j)); const reach=S.r+22; if(d<reach){ const dmg=Math.round(S.dmg*(1-d/reach*.75)); G.p[j].hp=Math.max(0,G.p[j].hp-dmg); if(j!==owner) G.dmgDone+=dmg;
@@ -60,29 +62,46 @@ function update(dt){ if(!G) return; G.t+=dt; G.shake=Math.max(0,(G.shake||0)-dt)
   else if(G.phase==='wait'){ G.waitT+=dt; if(G.waitT>.7) endTurn(); }
   else if(G.phase==='aim'&&G.mode!=='2p'&&G.turn===1){ G.cpuT+=dt; if(G.cpuT>.9&&!G.cpuPlan){ G.cpuPlan=cpuAim(); G.cpuPlan.t=0; G.cpuPlan.a0=G.p[1].ang; G.p[1].ang=G.cpuPlan.a0; }
     if(G.cpuPlan){ const pl=G.cpuPlan; pl.t+=dt; const k=Math.min(1,pl.t/.6); G.p[1].ang=pl.a0+(pl.a-pl.a0)*k; G.p[1].pow=pl.pw; if(pl.t>.9){ G.shell=pl.shell; launch(1,pl.a,pl.pw,pl.shell); G.cpuPlan=null; } } } }
-function drawCannon(g,i){ const P=G.p[i], y=cannonY(i); g.save(); g.translate(P.x,y);
-  g.save(); g.rotate(P.ang); g.fillStyle='#334155'; rr(0,-7,34,14,6); g.fill(); g.fillStyle='#64748b'; g.fillRect(26,-8,8,16); g.restore();
-  g.fillStyle=P.col; g.beginPath(); g.arc(0,0,16,Math.PI,0); g.fill(); g.fillRect(-20,0,40,10); g.fillStyle='#1e293b'; for(const dx of [-12,12]){ g.beginPath(); g.arc(dx,12,7,0,7); g.fill(); }
-  g.restore();
-  // hp bar
-  rr(P.x-30,y-48,60,9,4); g.fillStyle='#1e293b'; g.fill(); if(P.hp>0){ rr(P.x-30,y-48,60*P.hp/100,9,4); g.fillStyle=P.hp>50?'#22c55e':P.hp>25?'#f59e0b':'#ef4444'; g.fill(); } }
 function shellBtns(){ return SHELLS.map((s,i)=>({i,x:20+i*150,y:H-74,w:140,h:56})); }
 const myTurn=()=>!G.over&&G.phase==='aim'&&(G.mode==='2p'||G.turn===0);
-function draw(g){ const sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#38bdf8'); sky.addColorStop(1,'#fef3c7'); g.fillStyle=sky; g.fillRect(0,0,W,H); if(!G) return;
-  g.save(); if(G.shake) g.translate((Math.random()-.5)*10,(Math.random()-.5)*8);
-  g.fillStyle='rgba(255,255,255,.7)'; for(let i=0;i<4;i++){ const cx=((i*190+G.t*G.wind*.15)%(W+200)+W+200)%(W+200)-100, cy=170+i*45; g.beginPath(); g.arc(cx,cy,24,0,7); g.arc(cx+26,cy-8,30,0,7); g.arc(cx+56,cy,22,0,7); g.fill(); }
-  g.fillStyle='#4d7c0f'; g.beginPath(); g.moveTo(0,H); for(let x=0;x<W;x+=2) g.lineTo(x,G.h[x]); g.lineTo(W,H); g.fill();
-  g.fillStyle='#65a30d'; g.beginPath(); g.moveTo(0,H); for(let x=0;x<W;x+=2) g.lineTo(x,G.h[x]); g.lineTo(W,G.h[W-1]); for(let x=W-1;x>=0;x-=2) g.lineTo(x,G.h[x]+12); g.fill();
-  g.fillStyle='#713f12'; g.globalAlpha=.35; g.beginPath(); g.moveTo(0,H); for(let x=0;x<W;x+=2) g.lineTo(x,G.h[x]+40); g.lineTo(W,H); g.fill(); g.globalAlpha=1;
-  for(let i=0;i<2;i++) drawCannon(g,i);
-  // aim preview
-  if(myTurn()){ const i=G.turn, P=G.p[i], m=muzzle(i), sp=260+P.pow*560; let x=m.x,y=m.y,vx=Math.cos(P.ang)*sp,vy=Math.sin(P.ang)*sp; const dt=1/30; g.fillStyle='rgba(255,255,255,.85)';
-    for(let k=0;k<(G.mode==='hard'?7:12);k++){ for(let s=0;s<2;s++){ vy+=GRAV*dt/2; x+=vx*dt/2; y+=vy*dt/2; } g.beginPath(); g.arc(x,y,4-k*.2,0,7); g.fill(); } }
-  for(const s of G.shots){ if(s.dead) continue; g.strokeStyle='rgba(255,255,255,.5)'; g.lineWidth=3; g.beginPath(); s.trail.forEach(([x,y],k)=>k?g.lineTo(x,y):g.moveTo(x,y)); g.stroke(); g.fillStyle='#0f172a'; g.beginPath(); g.arc(s.x,s.y,SHELLS[s.s].k==='big'?9:6,0,7); g.fill(); }
-  for(const b of G.booms){ const k=b.t/.5; g.globalAlpha=1-k; g.fillStyle='#fb923c'; g.beginPath(); g.arc(b.x,b.y,b.r*(.5+k*.7),0,7); g.fill(); g.fillStyle='#fef08a'; g.beginPath(); g.arc(b.x,b.y,b.r*.5*(1-k),0,7); g.fill(); g.globalAlpha=1; }
-  for(const p of G.parts){ g.globalAlpha=1-p.t/.9; g.fillStyle=p.c; g.fillRect(p.x-3,p.y-3,6,6); } g.globalAlpha=1;
-  for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.2); T(f.txt,f.x,f.y-f.t*30,28,f.col,'center',700); g.globalAlpha=1; }
-  g.restore();
+let V=null, M={}, hvFor=-1, hFor=null;
+const T3=THREE, U=1/40, X=x=>(x-W/2)*U, Y=y=>(H/2-y)*U, ZD=1.6, STEP=4, NX=W/STEP+1;
+function cannonMesh(col){ const g=new T3.Group(); const base=box(.95,.28,.7,col,{roughness:.5}); base.position.y=.05; g.add(base); const dome=sph(.4,col,{roughness:.45},18); dome.scale.y=.85; dome.position.y=.2; g.add(dome);
+  for(const sx of [-.32,.32]) for(const z of [-.38,.38]){ const w=cyl(.17,.17,.1,0x1e293b,{},14); w.rotation.x=Math.PI/2; w.position.set(sx,-.12,z); g.add(w); }
+  const barrel=new T3.Group(); barrel.position.y=.32; const tube=cyl(.16,.2,.85,0x334155,{metalness:.5,roughness:.3},14); tube.rotation.z=-Math.PI/2; tube.position.x=.42; barrel.add(tube); const lip=cyl(.21,.21,.1,0x64748b,{metalness:.5},14); lip.rotation.z=-Math.PI/2; lip.position.x=.85; barrel.add(lip); g.add(barrel); g.userData.barrel=barrel; return g; }
+function build3d(){ V=view3d({unit:U,bg:0x7cc8f0,cam:[2.6,2.6,24.2],look:[.2,-.3,0],fov:45,ground:null,groundTint:0x65a30d}); V.sun.position.set(-8,14,12); V.sun.shadow.camera.left=-12; V.sun.shadow.camera.right=12; V.sun.shadow.camera.top=12; V.sun.shadow.camera.bottom=-12;
+  const sky=new T3.Mesh(new T3.PlaneGeometry(120,60),new T3.ShaderMaterial({uniforms:{},vertexShader:'varying float vy; void main(){ vy=position.y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',fragmentShader:'varying float vy; void main(){ float k=clamp((vy+14.)/34.,0.,1.); gl_FragColor=vec4(mix(vec3(.996,.953,.78),vec3(.22,.74,.97),k),1.); }',depthWrite:false})); sky.position.z=-30; V.scene.add(sky);
+  for(let i=0;i<7;i++){ const m=cone(5+Math.random()*4,6+Math.random()*5,i%2?0x93c5a0:0x86b896,{flatShading:true,roughness:1},6); m.position.set(-24+i*8+Math.random()*3,-6.5,-16-Math.random()*6); m.castShadow=false; V.scene.add(m); }
+  /* terrain: grass top strip + dirt front face, rebuilt when craters change it */
+  const tg=new T3.BufferGeometry(); tg.setAttribute('position',new T3.BufferAttribute(new Float32Array(NX*2*3),3)); const ti=[]; for(let i=0;i<NX-1;i++){ const a=i*2, b=a+1, c=a+2, d=a+3; ti.push(a,c,b,b,c,d); } tg.setIndex(ti);
+  M.top=new T3.Mesh(tg,mat(0x65a30d,{roughness:.9,side:T3.DoubleSide})); M.top.receiveShadow=true; V.scene.add(M.top);
+  const fg=new T3.BufferGeometry(); fg.setAttribute('position',new T3.BufferAttribute(new Float32Array(NX*2*3),3)); fg.setIndex(ti.slice());
+  M.front=new T3.Mesh(fg,mat(0x713f12,{roughness:1,side:T3.DoubleSide})); M.front.receiveShadow=true; V.scene.add(M.front);
+  const lg=new T3.BufferGeometry(); lg.setAttribute('position',new T3.BufferAttribute(new Float32Array(NX*2*3),3)); lg.setIndex(ti.slice());
+  M.lip=new T3.Mesh(lg,mat(0x4d7c0f,{roughness:1,side:T3.DoubleSide})); V.scene.add(M.lip);
+  M.c=[cannonMesh(0x3b82f6),cannonMesh(0xef4444)]; M.c.forEach(c=>V.scene.add(c));
+  M.clouds=[]; for(let i=0;i<4;i++){ const c=group(sph(.7,0xffffff,{roughness:1},10),sph(.9,0xffffff,{roughness:1},10),sph(.6,0xffffff,{roughness:1},10)); c.children[0].position.x=-.8; c.children[2].position.x=.9; c.children.forEach(k=>k.castShadow=false); c.position.set(0,Y(170+i*45),-3-i); V.scene.add(c); M.clouds.push(c); }
+  const shG=new T3.SphereGeometry(1,14,10); M.sh=pool(V.scene,s=>{ const m=new T3.Mesh(shG,mat(0x0f172a,{metalness:.4,roughness:.3})); m.scale.setScalar((SHELLS[s.s].k==='big'?9:6)*U*1.3); m.castShadow=true; return m; });
+  M.boom=pool(V.scene,()=>{ const g=group(new T3.Mesh(shG,mat(0xfb923c,{emissive:0xf97316,emissiveIntensity:1.2,transparent:true,opacity:.85})),new T3.Mesh(shG,mat(0xfef08a,{emissive:0xfef08a,emissiveIntensity:1.5,transparent:true,opacity:.9}))); return g; });
+  const pG=new T3.BoxGeometry(.14,.14,.14); M.parts=pool(V.scene,p=>new T3.Mesh(pG,mat(p.c,{emissive:p.c,emissiveIntensity:.3})));
+  const dG=new T3.SphereGeometry(.09,8,6); M.dots=[]; for(let k=0;k<12;k++){ const d=new T3.Mesh(dG,new T3.MeshBasicMaterial({color:0xffffff})); V.scene.add(d); M.dots.push(d); } }
+function buildTerrain(){ hvFor=G.hv||0; hFor=G.h; const tp=M.top.geometry.attributes.position.array, fp=M.front.geometry.attributes.position.array, lp=M.lip.geometry.attributes.position.array;
+  for(let i=0;i<NX;i++){ const x=Math.min(W-1,i*STEP), y=G.h[x]; const xx=X(i*STEP), yy=Y(y);
+    tp.set([xx,yy,ZD,xx,yy,-ZD],i*6); fp.set([xx,yy-.3,ZD,xx,Y(H+40),ZD],i*6); lp.set([xx,yy,ZD,xx,yy-.3,ZD],i*6); }
+  for(const m of [M.top,M.front,M.lip]){ m.geometry.attributes.position.needsUpdate=true; m.geometry.computeVertexNormals(); m.geometry.computeBoundingSphere(); } }
+function draw(g){ g.clearRect(0,0,W,H); if(!V) return; const dt=1/60;
+  if(!G){ [M.top,M.front,M.lip].forEach(m=>m.visible=false); M.c.forEach(c=>c.visible=false); M.sh([]); M.boom([]); M.parts([]); M.dots.forEach(d=>d.visible=false); V.render(dt); text('💣 Hill Cannons 3D',W/2,H/2,36,'#0f172a','center'); return; }
+  [M.top,M.front,M.lip].forEach(m=>m.visible=true); if(hvFor!==(G.hv||0)||hFor!==G.h) buildTerrain();
+  M.clouds.forEach((c,i)=>{ const cx=((i*190+G.t*G.wind*.15)%(W+200)+W+200)%(W+200)-100; c.position.x=X(cx+30); });
+  for(let i=0;i<2;i++){ const P=G.p[i], c=M.c[i]; c.visible=P.hp>0||G.phase!=='done'; const gy=groundY(P.x); c.position.set(X(P.x),Y(gy)+.25,0); const sl=(groundY(P.x+10)-groundY(P.x-10))/20; c.rotation.z=-Math.atan(sl)*.8; c.userData.barrel.rotation.z=-(P.ang)-c.rotation.z; if(P.hp<=0) c.rotation.z=i?-.6:.6; }
+  const mt=myTurn(); M.dots.forEach(d=>d.visible=false); if(mt){ const i=G.turn, P=G.p[i], m=muzzle(i), sp=260+P.pow*560; let x=m.x,y=m.y,vx=Math.cos(P.ang)*sp,vy=Math.sin(P.ang)*sp; const st=1/30;
+    for(let k=0;k<(G.mode==='hard'?7:12);k++){ for(let q=0;q<2;q++){ vy+=GRAV*st/2; x+=vx*st/2; y+=vy*st/2; } M.dots[k].visible=true; M.dots[k].position.set(X(x),Y(y),0); M.dots[k].scale.setScalar(1-k*.05); } }
+  M.sh(G.shots.filter(s=>!s.dead),(m,s)=>m.position.set(X(s.x),Y(s.y),0));
+  M.boom(G.booms,(m,b)=>{ const k=b.t/.5; m.position.set(X(b.x),Y(b.y),0); m.children[0].scale.setScalar(b.r*(.5+k*.7)*U); m.children[0].material.opacity=.85*(1-k); m.children[1].scale.setScalar(Math.max(.01,b.r*.5*(1-k)*U)); });
+  M.parts(G.parts,(m,p)=>{ m.position.set(X(p.x),Y(p.y),(p.vx%3)*.3); m.rotation.x+=.2; m.scale.setScalar(1-p.t/.9); });
+  V.render(dt);
+  for(let i=0;i<2;i++){ const P=G.p[i], y=cannonY(i), q=V.toScreen(0,0); const v=new T3.Vector3(X(P.x),Y(y)+1.4,0).project(V.cam); const sx=(v.x+1)/2*W, sy=(1-v.y)/2*H; rr(sx-30,sy-5,60,9,4); g.fillStyle='#1e293b'; g.fill(); if(P.hp>0){ rr(sx-30,sy-5,60*P.hp/100,9,4); g.fillStyle=P.hp>50?'#22c55e':P.hp>25?'#f59e0b':'#ef4444'; g.fill(); } }
+  for(const f of G.fx){ const v=new T3.Vector3(X(f.x),Y(f.y),0).project(V.cam); g.globalAlpha=Math.max(0,1-f.t/1.2); T(f.txt,(v.x+1)/2*W,(1-v.y)/2*H-f.t*30,28,f.col,'center',700); g.globalAlpha=1; }
   // HUD
   g.fillStyle='rgba(15,23,42,.75)'; g.fillRect(0,0,W,TOPY-20);
   for(let i=0;i<2;i++){ const P=G.p[i], on=G.turn===i&&!G.over; T((on?'▶ ':'')+P.name+'  '+P.hp+' HP',i?W-20:20,32,22,on?'#fde047':P.col==='#3b82f6'?'#93c5fd':'#fca5a5',i?'right':'left',700); }
@@ -94,7 +113,7 @@ function draw(g){ const sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,
   if(drag&&myTurn()){ g.strokeStyle='rgba(15,23,42,.5)'; g.lineWidth=3; g.setLineDash([8,8]); g.beginPath(); g.moveTo(drag.x0,drag.y0); g.lineTo(drag.x,drag.y); g.stroke(); g.setLineDash([]); }
 }
 AK.init({ id:'hillcannons', goals:[[600,'Beat the Easy CPU',100],[1500,'Beat the Hard CPU',400],[2300,'Beat Hard CPU with 80+ HP',800]],
-  title:'Hill Cannons', icon:'💣', W, H, accent:'#65a30d', sub:'Aim, mind the wind, blast the other cannon off the hill!',
+  title:'Hill Cannons 3D', icon:'💣', W, H, accent:'#65a30d', sub:'Aim, mind the wind, blast the other cannon off the hill!',
   modes:[{k:'easy',n:'vs Easy CPU',d:'Shaky aim, long aim guide'},{k:'hard',n:'vs Hard CPU',d:'Sharp aim, strong wind, short guide'},{k:'2p',n:'2 players',d:'Pass and play'}],
   how:'On your turn, <b>drag back</b> from anywhere and let go to fire, like a slingshot. A longer pull means more power. The dots show the start of your shot, but the <b>wind</b> pushes it as it flies. Shells blast craters in the hills. <b>Big Bomb</b> and <b>Triple</b> shots have limited uses. Bring the other cannon to 0 HP to win!',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
@@ -104,7 +123,7 @@ AK.init({ id:'hillcannons', goals:[[600,'Beat the Easy CPU',100],[1500,'Beat the
     if(!drag) return; drag.x=pt.x; drag.y=pt.y; const dx=drag.x0-pt.x, dy=drag.y0-pt.y, L=Math.hypot(dx,dy);
     if(L>12){ let a=Math.atan2(dy,dx); if(a>-0.05) a=a>Math.PI/2?-Math.PI+0.05:-0.05; P.ang=a; P.pow=clamp(L/260,.05,1); }
     if(type==='up'){ if(L>24) launch(G.turn,P.ang,P.pow,G.shell); drag=null; } } });
-AK.loop(dt=>update(Math.min(dt,1/30)), draw);
+build3d(); AK.loop(dt=>update(Math.min(dt,1/30)), draw);
 if(/[?&]test\b/.test(location.search)) window.__HC={ get G(){ return G; }, simulate, launch, cpuAim, cannonY };
 })();
 </script>
