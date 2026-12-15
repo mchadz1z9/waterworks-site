@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,pool,label} from './ak3d.js';
 /* Ice Slide: you slide until a rock stops you. Reach the exit in as few slides as you can.
    Every board is generated and checked with a breadth-first search, so par is the true minimum. */
 (function(){
@@ -59,35 +61,53 @@ function btns(){ return G.won?[{k:'next',x:W/2-130,y:735,w:260,h:62,l:G.level>=G
 function update(dt){ if(!G) return; G.t+=dt; G.wonT+=dt; for(const f of G.fx) f.t+=dt; G.fx=G.fx.filter(f=>f.t<1.2);
   if(G.anim){ const a=G.anim; a.t+=dt; const k=Math.min(1,a.t/a.dur); const e=1-(1-k)*(1-k); G.ax=a.fx+(a.tx-a.fx)*e; G.ay=a.fy+(a.ty-a.fy)*e; if(k>=1) arrive(); }
   else { G.ax=G.px; G.ay=G.py; } }
-function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#0c4a6e'); bg.addColorStop(1,'#082f49'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+const U=1/40; let V, lvl=null, lvlM=null, peng, exitG, TR, hintL, flakes;
+function build3d(){ V=view3d({unit:U,bg:0x0c4a6e,cam:[0,24,9.8],look:[0,0,.7],fov:42,ground:null,groundTint:0x0369a1});
+  V.sun.position.set(-6,16,7);
+  const sea=box(60,.4,60,0x075985,{roughness:.2,metalness:.3}); V.put(sea,W/2,H/2,-.7); V.board.add(sea);
+  // penguin
+  const body=sph(.5,0x1e293b,{roughness:.5},20); body.scale.set(1,1.2,.9); body.position.y=.6;
+  const belly=sph(.38,0xf8fafc,{roughness:.6},18); belly.scale.set(1,1.15,.7); belly.position.set(0,.55,.2);
+  const eyes=group(); for(const sx of [-1,1]){ const e=sph(.09,0xffffff,{},10); e.position.set(sx*.16,.95,.36); const p=sph(.05,0x0f172a,{},8); p.position.set(sx*.16,.95,.44); eyes.add(e,p); }
+  const beak=cone(.09,.22,0xf97316,{},10); beak.rotation.x=Math.PI/2; beak.position.set(0,.84,.5);
+  const feet=group(); for(const sx of [-1,1]){ const f=sph(.13,0xf97316,{},10); f.scale.set(1,.35,1.5); f.position.set(sx*.17,.06,.15); feet.add(f); }
+  const wings=group(); for(const sx of [-1,1]){ const w=sph(.2,0x1e293b,{},12); w.scale.set(.35,1.1,.8); w.position.set(sx*.5,.6,0); w.rotation.z=sx*.3; wings.add(w); }
+  peng=group(body,belly,eyes,beak,feet,wings); V.board.add(peng);
+  exitG=group(); const ring=torus(.42,.07,0x22c55e,{emissive:0x22c55e,emissiveIntensity:.8}); ring.rotation.x=Math.PI/2; ring.position.y=.06;
+  const hole=cyl(.42,.42,.02,0x14532d,{emissive:0x166534,emissiveIntensity:.5},24); hole.position.y=.04; const pole=cyl(.025,.025,1.1,0xe2e8f0,{},6); pole.position.set(.3,.55,0);
+  const fl=box(.4,.26,.02,0xffffff,{emissive:0x334155,emissiveIntensity:.2}); fl.position.set(.5,.95,0); exitG.add(ring,hole,pole,fl); exitG.userData.ring=ring; V.board.add(exitG);
+  const tg=new THREE.BoxGeometry(1,.02,1); TR=pool(V.board,()=>new THREE.Mesh(tg,mat(0x0e7490,{transparent:true,opacity:.35})));
+  hintL=group(...['⬆️','➡️','⬇️','⬅️'].map(e=>label(e,1.2))); V.board.add(hintL);
+  const fp=[]; for(let i=0;i<300;i++) fp.push((Math.random()-.5)*26,Math.random()*12,(Math.random()-.5)*26); const fg=new THREE.BufferGeometry(); fg.setAttribute('position',new THREE.Float32BufferAttribute(fp,3));
+  flakes=new THREE.Points(fg,new THREE.PointsMaterial({color:0xffffff,size:.09,transparent:true,opacity:.8})); V.scene.add(flakes);
+}
+function buildLevel(){ if(lvlM) V.board.remove(lvlM); lvlM=group(); const m=G.m, {x,y,cs,bw,bh}=geo(), c=cs*U;
+  const base=box(bw*U+.5,.5,bh*U+.5,0xe0f2fe,{roughness:.4}); V.put(base,x+bw/2,y+bh/2,-.25); lvlM.add(base);
+  for(let j=0;j<m.r;j++) for(let i=0;i<m.c;i++){ const t=box(c*.98,.06,c*.98,(i+j)%2?0xbae6fd:0xd5f1fe,{roughness:.08,metalness:.15}); V.put(t,x+(i+.5)*cs,y+(j+.5)*cs,.03); t.castShadow=false; t.receiveShadow=true; lvlM.add(t);
+    if(m.rock[j*m.c+i]){ const r=new THREE.Mesh(new THREE.DodecahedronGeometry(c*.46,0),mat(0x64748b,{roughness:.9,flatShading:true})); r.castShadow=true; r.scale.set(1,.8,1); r.rotation.set(Math.random(),Math.random()*6,Math.random()*.4); V.put(r,x+(i+.5)*cs,y+(j+.5)*cs,c*.35); lvlM.add(r);
+      const cap=sph(c*.3,0xf8fafc,{roughness:.7},10); cap.scale.set(1.1,.45,1.1); V.put(cap,x+(i+.5)*cs,y+(j+.5)*cs,c*.68); lvlM.add(cap); } }
+  V.board.add(lvlM); V.put(exitG,x+(m.ex+.5)*cs,y+(m.ey+.5)*cs,.03); exitG.scale.setScalar(c/1.1*1.15); lvl=G.m; }
+function draw(g){ g.clearRect(0,0,W,H); if(!G){ if(V){ peng.visible=false; V.render(1/60); } return; }
+  if(lvl!==G.m) buildLevel();
+  const m=G.m, {x,y,cs,bw,bh}=geo(), c=cs*U;
+  const fa=flakes.geometry.attributes.position; for(let i=0;i<fa.count;i++){ let yy=fa.getY(i)-.02; if(yy<0) yy=12; fa.setY(i,yy); } fa.needsUpdate=true;
+  exitG.userData.ring.scale.setScalar(1+.08*Math.sin(G.t*4));
+  TR(G.trail.map(t=>t),(mm,t)=>{ const x0=x+(t[0]+.5)*cs, y0=y+(t[1]+.5)*cs, x1=x+(t[2]+.5)*cs, y1=y+(t[3]+.5)*cs; V.put(mm,(x0+x1)/2,(y0+y1)/2,.07); mm.scale.set((Math.abs(x1-x0)+cs*.2)*U,1,(Math.abs(y1-y0)+cs*.2)*U); });
+  const s=G.won?Math.max(0,1-G.wonT*2):1; peng.visible=s>0; V.put(peng,x+(G.ax+.5)*cs,y+(G.ay+.5)*cs,.06+(G.won?G.wonT*2:0)); peng.scale.setScalar(c*.85*Math.max(.01,s));
+  if(G.anim){ const a=G.anim, dx=a.tx-a.fx, dy=a.ty-a.fy; peng.rotation.y=Math.atan2(dx,dy); peng.rotation.x=.9; peng.position.y+=.05; } else { peng.rotation.x=0; peng.rotation.z=Math.sin(G.t*3)*.05; }
+  hintL.visible=G.hint>=0; if(G.hint>=0){ const [dx,dy]=DIRS[G.hint]; hintL.children.forEach((c,i)=>c.visible=i===G.hint); V.put(hintL,x+(G.px+.5+dx*.95)*cs,y+(G.py+.5+dy*.95)*cs,.9+.15*Math.sin(G.t*8)); }
+  V.render(1/60);
+  rr(10,8,W-20,90,16); g.fillStyle='rgba(8,47,73,.6)'; g.fill();
   T('Board '+G.level+' / '+G.lv,30,34,24,'#e0f2fe','left',700); T(G.score.toLocaleString()+' pts',W-30,34,24,'#fde047','right',700);
   T('Slides '+G.moves,30,76,22,'#bae6fd','left',600); T('Par '+G.m.par,W-30,76,22,'#a5f3fc','right',600);
   if(G.won) T('★'.repeat(G.lastStars)+'☆'.repeat(3-G.lastStars),W/2,58,38,'#fde047','center',700);
-  const m=G.m, {x,y,cs,bw,bh}=geo();
-  rr(x-8,y-8,bw+16,bh+16,16); g.fillStyle='#e0f2fe'; g.fill();
-  for(let j=0;j<m.r;j++) for(let i=0;i<m.c;i++){ const cx=x+i*cs, cy=y+j*cs; g.fillStyle=(i+j)%2?'#bae6fd':'#cdeefd'; g.fillRect(cx,cy,cs,cs);
-    g.strokeStyle='rgba(255,255,255,.5)'; g.lineWidth=2; g.beginPath(); g.moveTo(cx+cs*.2,cy+cs*.75); g.lineTo(cx+cs*.45,cy+cs*.5); g.stroke(); }
-  // trail
-  g.strokeStyle='rgba(14,116,144,.25)'; g.lineWidth=cs*.18; g.lineCap='round'; for(const t of G.trail){ g.beginPath(); g.moveTo(x+(t[0]+.5)*cs,y+(t[1]+.5)*cs); g.lineTo(x+(t[2]+.5)*cs,y+(t[3]+.5)*cs); g.stroke(); }
-  // exit
-  const ex=x+(m.ex+.5)*cs, ey=y+(m.ey+.5)*cs; g.save(); g.shadowColor='#22c55e'; g.shadowBlur=18+6*Math.sin(G.t*4); g.fillStyle='#166534'; g.beginPath(); g.ellipse(ex,ey,cs*.38,cs*.3,0,0,7); g.fill(); g.restore();
-  T('🏁',ex,ey,cs*.5,'#fff','center',700);
-  for(let j=0;j<m.r;j++) for(let i=0;i<m.c;i++) if(m.rock[j*m.c+i]){ const cx=x+i*cs, cy=y+j*cs; rr(cx+3,cy+5,cs-6,cs-8,cs*.3); g.fillStyle='#475569'; g.fill(); rr(cx+5,cy+4,cs-12,cs*.45,cs*.2); g.fillStyle='#94a3b8'; g.fill(); rr(cx+cs*.2,cy+3,cs*.6,cs*.18,cs*.09); g.fillStyle='#f8fafc'; g.fill(); }
-  // hint arrow
-  if(G.hint>=0){ const [dx,dy]=DIRS[G.hint]; const hx=x+(G.px+.5)*cs+dx*cs*.9, hy=y+(G.py+.5)*cs+dy*cs*.9; g.globalAlpha=.6+.4*Math.sin(G.t*8); T(['⬆️','➡️','⬇️','⬅️'][G.hint],hx,hy,cs*.6,'#fff','center',700); g.globalAlpha=1; }
-  // penguin
-  const px=x+(G.ax+.5)*cs, py=y+(G.ay+.5)*cs; const s=G.won?Math.max(0,1-G.wonT*2):1;
-  if(s>0){ g.save(); g.translate(px,py); g.scale(s,s); g.fillStyle='rgba(0,0,0,.2)'; g.beginPath(); g.ellipse(0,cs*.32,cs*.3,cs*.08,0,0,7); g.fill();
-    g.fillStyle='#1e293b'; g.beginPath(); g.ellipse(0,0,cs*.3,cs*.36,0,0,7); g.fill(); g.fillStyle='#f8fafc'; g.beginPath(); g.ellipse(0,cs*.06,cs*.2,cs*.26,0,0,7); g.fill();
-    g.fillStyle='#fff'; g.beginPath(); g.arc(-cs*.09,-cs*.16,cs*.07,0,7); g.arc(cs*.09,-cs*.16,cs*.07,0,7); g.fill(); g.fillStyle='#0f172a'; g.beginPath(); g.arc(-cs*.08,-cs*.15,cs*.035,0,7); g.arc(cs*.1,-cs*.15,cs*.035,0,7); g.fill();
-    g.fillStyle='#f97316'; g.beginPath(); g.moveTo(-cs*.06,-cs*.06); g.lineTo(cs*.06,-cs*.06); g.lineTo(0,cs*.02); g.fill(); g.restore(); }
-  if(G.won){ g.globalAlpha=Math.min(1,G.wonT*3); T(G.hinted?'Out! (hint used)':G.moves<=m.par?'Perfect!':'Out!',W/2,y+bh/2,54,'#0c4a6e','center',700); g.globalAlpha=1; }
+  if(G.won){ g.globalAlpha=Math.min(1,G.wonT*3); T(G.hinted?'Out! (hint used)':G.moves<=m.par?'Perfect!':'Out!',W/2,y+bh/2,54,'#fff','center',800); g.globalAlpha=1; }
   for(const b of btns()){ rr(b.x,b.y,b.w,b.h,18); g.fillStyle=b.k==='next'?'#facc15':'#0e7490'; g.fill(); T(b.l,b.x+b.w/2,b.y+b.h/2,26,b.k==='next'?'#082f49':'#ecfeff','center',700); }
   for(const f of G.fx){ g.globalAlpha=Math.max(0,1-f.t/1.2); T(f.txt,f.x,f.y-f.t*20,30,f.col,'center',700); g.globalAlpha=1; }
 }
 let sw=null;
 AK.init({ id:'iceslide', daily:'classic', goals:[[3000,'Score 3,000',50],[8000,'Score 8,000',200],[14000,'Score 14,000',600]],
-  title:'Ice Slide', icon:'🐧', W, H, accent:'#38bdf8', sub:'Slide across the ice. Rocks are the only brakes!',
+  title:'Ice Slide 3D', icon:'🐧', W, H, accent:'#38bdf8', sub:'Slide across the ice. Rocks are the only brakes!',
   modes:[{k:'classic',n:'Classic',d:'8×9 ice, 10 boards'},{k:'easy',n:'Easy',d:'Smaller boards, shorter routes'},{k:'hard',n:'Hard',d:'Bigger boards, long routes'}],
   how:'Swipe or use the <b>arrow keys</b>. The penguin slides until it hits a rock or the edge, and it can only stop there. Slide over the <b>🏁 exit</b> to finish. Par is the fewest slides possible: match it for <b>3 stars</b>. Hints show the next best slide but limit that board to 1 star. <b>R</b> resets, <b>H</b> hints.',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
@@ -98,7 +118,8 @@ AK.init({ id:'iceslide', daily:'classic', goals:[[3000,'Score 3,000',50],[8000,'
     if(type==='down'){ for(const b of btns()) if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h){ if(b.k==='next') next(); else if(b.k==='reset') reset(); else hint(); sw=null; return; } sw={x:pt.x,y:pt.y}; }
     else if(type==='up'&&sw){ const dx=pt.x-sw.x, dy=pt.y-sw.y; sw=null;
       if(Math.hypot(dx,dy)>24) move(Math.abs(dx)>Math.abs(dy)?(dx>0?1:3):(dy>0?2:0));
-      else { const {x,y,cs}=geo(); const tx=(pt.x-x)/cs-(G.px+.5), ty=(pt.y-y)/cs-(G.py+.5); if(Math.hypot(tx,ty)>.6) move(Math.abs(tx)>Math.abs(ty)?(tx>0?1:3):(ty>0?2:0)); } } } });
+      else { const {x,y,cs}=geo(); if(V) pt=V.toGame(pt,.1); const tx=(pt.x-x)/cs-(G.px+.5), ty=(pt.y-y)/cs-(G.py+.5); if(Math.hypot(tx,ty)>.6) move(Math.abs(tx)>Math.abs(ty)?(tx>0?1:3):(ty>0?2:0)); } } } });
+build3d();
 AK.loop(dt=>update(Math.min(dt,1/30)), draw);
 if(/[?&]test\b/.test(location.search)) window.__IS={ get G(){ return G; }, bfs, nextMove, move, next, geo, slide };
 })();
