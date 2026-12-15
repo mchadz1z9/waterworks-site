@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,label,pool,particles} from './ak3d.js';
 /* Lava Leap: an original auto-runner. Your runner sprints on their own across a volcano.
    Tap / Space to jump (hold for a higher jump), tap again in the air to double jump.
    Jump the lava pits and spikes, bounce on springs, grab coins and gems, and see how far you get as it speeds up. */
@@ -33,7 +35,7 @@ function groundAt(x){ for(const s of G.segs) if(x>=s.x&&x<=s.x+s.w) return GY-s.
 const PX=220;
 function jump(){ if(!G||G.over) return; const p=G.p; if(p.on){ p.vy=-880; p.on=false; p.jumps=1; p.hold=.18; AK.sfx('jump'); } else if(p.jumps<2){ p.vy=-780; p.jumps=2; p.hold=.12; AK.sfx('jump'); for(let i=0;i<8;i++) G.fx.push({x:PX,y:p.y,vx:rand(-90,90),vy:rand(20,120),t:.4,c:'#fde68a'}); } }
 function die(why){ const p=G.p; if(p.shield>0&&why!=='lava'){ p.shield=0; AK.toast('🛡️ Shield saved you!'); AK.sfx('zap'); return false; }
-  G.over=true; p.dead=true; G.shake=.5; AK.sfx(why==='lava'?'lose':'boom'); for(let i=0;i<30;i++) G.fx.push({x:PX,y:p.y-20,vx:rand(-260,260),vy:rand(-400,-60),t:1,c:why==='lava'?'#f97316':'#f43f5e'});
+  G.over=true; p.dead=true; G.shake=.5; if(V) V.shake(.6); AK.sfx(why==='lava'?'lose':'boom'); for(let i=0;i<30;i++) G.fx.push({x:PX,y:p.y-20,vx:rand(-260,260),vy:rand(-400,-60),t:1,c:why==='lava'?'#f97316':'#f43f5e'});
   const sc=Math.floor(G.dist/10)+G.coins*5+G.gems*50; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:why==='lava'?'Into the lava!':'Ouch!',stats:[['Distance',Math.floor(G.dist/10)+' m'],['Coins',G.coins],['Gems',G.gems]]}),900); return true; }
 function update(dt){ G.t+=dt; G.shake=Math.max(0,G.shake-dt); const p=G.p;
   for(const f of G.fx){ f.t-=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; f.vy+=900*dt; } G.fx=G.fx.filter(f=>f.t>0);
@@ -58,35 +60,71 @@ function update(dt){ G.t+=dt; G.shake=Math.max(0,G.shake-dt); const p=G.p;
     else if(it.k==='bird'&&ddx<28&&Math.abs(iy-(p.y-24))<28){ if(p.vy>0&&p.y-24<iy){ it.got=1; p.vy=-760; p.jumps=1; G.coins+=3; AK.sfx('pop'); AK.toast('🐦 Bounce! +3'); } else { it.got=1; if(die('bird')) return; } }
     if(it.boing) it.boing=Math.max(0,it.boing-dt); }
   while(lastEnd()-G.x<W*2.5) addSeg(); G.segs=G.segs.filter(s=>s.x+s.w>G.x-300); G.items=G.items.filter(i=>i.x>G.x-200); }
-function draw(g){ const t=G?G.t:AK.t, sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#1c0a0a'); sky.addColorStop(.6,'#7c2d12'); sky.addColorStop(1,'#ea580c'); g.fillStyle=sky; g.fillRect(0,0,W,H);
-  const cx=G?G.x:t*200; g.save(); if(G&&G.shake) g.translate(rand(-8,8)*G.shake,rand(-8,8)*G.shake);
-  /* far volcanoes */ g.fillStyle='#431407'; for(let i=-1;i<4;i++){ const vx=i*420-(cx*.15)%420; g.beginPath(); g.moveTo(vx,H-90); g.lineTo(vx+150,200); g.lineTo(vx+200,200); g.lineTo(vx+350,H-90); g.fill(); g.fillStyle='#f97316'; g.fillRect(vx+150,198,50,6); g.fillStyle='#431407'; }
-  /* embers */ for(let i=0;i<40;i++){ const ex=((i*131-cx*.4)%W+W)%W, ey=H-((t*40*(1+i%3)+i*53)%H); g.fillStyle=`rgba(253,186,116,${.3+(i%5)/10})`; g.fillRect(ex,ey,3,3); }
-  /* lava */ g.fillStyle='#f97316'; g.fillRect(0,GY+30,W,H); g.fillStyle='#fbbf24'; for(let x=0;x<W;x+=40){ g.beginPath(); g.arc(x+((t*60)%40),GY+32+Math.sin(x*.05+t*3)*4,14,Math.PI,0); g.fill(); }
-  if(!G){ g.restore(); text('🌋',W/2,H/2-30,100,'#fff','center'); return; }
-  for(const s of G.segs){ const sx=s.x-G.x, y=GY-s.h; if(sx>W||sx+s.w<0) continue; g.fillStyle='#292524'; g.fillRect(sx,y,s.w,H-y); g.fillStyle='#57534e'; g.fillRect(sx,y,s.w,10); g.fillStyle='#ef4444'; for(let k=14;k<s.w-10;k+=46) g.fillRect(sx+k,y+26+(k%3)*18,16,4); }
-  for(const it of G.items){ if(it.got) continue; const sx=it.x-G.x; if(sx<-40||sx>W+40) continue; const iy=it.yy!=null?it.yy:it.y;
-    if(it.k==='coin') text('🪙',sx,iy,26,'#fff','center',700,false); else if(it.k==='gem') text('💎',sx,iy+Math.sin(t*4)*5,32,'#fff','center',700,false); else if(it.k==='shield') text('🛡️',sx,iy+Math.sin(t*4)*5,30,'#fff','center',700,false);
-    else if(it.k==='spike'){ g.fillStyle='#e5e7eb'; for(let k=0;k<3;k++){ const bx=sx-it.w/2+k*it.w/3; g.beginPath(); g.moveTo(bx,iy); g.lineTo(bx+it.w/6,iy-26); g.lineTo(bx+it.w/3,iy); g.fill(); } }
-    else if(it.k==='spring'){ const c=it.boing?8:0; g.fillStyle='#22c55e'; g.fillRect(sx-18,iy-14+c,36,8); g.strokeStyle='#a3a3a3'; g.lineWidth=3; g.beginPath(); for(let k=0;k<4;k++){ g.lineTo(sx+(k%2?8:-8),iy-14+c+k*(14-c)/3); } g.stroke(); }
-    else if(it.k==='bird'){ text('🐦‍🔥',sx,iy,34,'#fff','center',700,false); } }
-  const p=G.p; if(!(p.dead&&p.y>H)){ const sq=p.squash>0?1+p.squash*2:1, run=p.on?Math.sin(t*22):0; g.save(); g.translate(PX,p.y); g.scale(1/sq,sq);
-    g.fillStyle='#0ea5e9'; rr(-14,-44,28,30,8); g.fill(); g.fillStyle='#fde68a'; g.beginPath(); g.arc(0,-52,12,0,7); g.fill(); g.fillStyle='#1e293b'; g.fillRect(3,-56,4,4);
-    g.strokeStyle='#1e293b'; g.lineWidth=6; g.lineCap='round'; g.beginPath(); g.moveTo(-5,-15); g.lineTo(-5-run*10,0); g.moveTo(5,-15); g.lineTo(5+run*10,0); g.stroke();
-    g.beginPath(); g.moveTo(-12,-38); g.lineTo(-20+run*8,-26); g.moveTo(12,-38); g.lineTo(20-run*8,-26); g.stroke(); g.restore();
-    if(p.shield>0){ g.strokeStyle=`rgba(56,189,248,${.5+Math.sin(t*10)*.3})`; g.lineWidth=3; g.beginPath(); g.arc(PX,p.y-30,36,0,7); g.stroke(); } }
-  for(const f of G.fx){ g.fillStyle=f.c; g.globalAlpha=Math.min(1,f.t*2); g.fillRect(f.x-3,f.y-3,6,6); g.globalAlpha=1; }
-  g.restore();
+let V=null, M={};
+const T3=THREE, U=1/40, LAVA=-(30)*U;
+const X=sx=>(sx-W/2)*U, Y=y=>(GY-y)*U;
+function build3d(){ V=view3d({unit:U,bg:0x2a0a05,fog:[18,48],cam:[-2.5,5.2,15.5],look:[.8,3.3,0],fov:48,ground:null,groundTint:0x7c2d12});
+  V.sun.color.set(0xffd2a8); V.sun.position.set(-6,14,10); V.sun.shadow.camera.left=-16; V.sun.shadow.camera.right=16; V.sun.shadow.camera.top=12; V.sun.shadow.camera.bottom=-6;
+  const lg=new T3.PointLight(0xf97316,60,30); lg.position.set(0,2,-6); V.scene.add(lg);
+  M.lava=new T3.Mesh(new T3.PlaneGeometry(90,40,60,20),mat(0xf97316,{emissive:0xea580c,emissiveIntensity:.9,roughness:.85})); M.lava.rotation.x=-Math.PI/2; M.lava.position.y=LAVA; V.scene.add(M.lava);
+  M.lpos=M.lava.geometry.attributes.position.array.slice();
+  /* far volcanoes (parallax) */ M.vol=new T3.Group(); V.scene.add(M.vol);
+  for(let i=0;i<7;i++){ const v=new T3.Group(); const c=cone(5+i%3,8+(i%2)*3,0x431407,{roughness:1,flatShading:true},9); c.position.y=(8+(i%2)*3)/2-1; v.add(c); const top=cyl(1.1,1.1,.3,0xf97316,{emissive:0xf97316,emissiveIntensity:1.5},10); top.position.y=8+(i%2)*3-1.2; v.add(top); v.position.set(i*12-36,0,-22-(i%3)*4); v.userData.x0=i*12-36; M.vol.add(v); }
+  /* embers */ const ep=[]; for(let i=0;i<160;i++) ep.push(Math.random()*40-20,Math.random()*14-1,Math.random()*10-8); const eg=new T3.BufferGeometry(); eg.setAttribute('position',new T3.Float32BufferAttribute(ep,3));
+  M.emb=new T3.Points(eg,new T3.PointsMaterial({color:0xfdba74,size:.12})); V.scene.add(M.emb);
+  M.segs=pool(V.scene,S=>{ const g=new T3.Group(); const h=S.h*U-LAVA+2; const rock=box(S.w*U,h,3,0x292524,{roughness:.95}); rock.position.y=S.h*U-h/2; g.add(rock);
+    const top=box(S.w*U,.18,3.06,0x57534e,{roughness:.8}); top.position.y=S.h*U-.07; g.add(top);
+    for(let k=14;k<S.w-10;k+=46){ const c=box(.4,.08,.02,0xef4444,{emissive:0xef4444,emissiveIntensity:1.2}); c.position.set((k-S.w/2)*U,S.h*U-.7-(k%3)*.45,1.52); c.castShadow=false; g.add(c); }
+    return g; });
+  const coinG=new T3.CylinderGeometry(.28,.28,.07,20), gemG=new T3.OctahedronGeometry(.35);
+  M.items=pool(V.scene,it=>{ const g=new T3.Group();
+    if(it.k==='coin'){ const c=new T3.Mesh(coinG,mat(0xfacc15,{metalness:.15,roughness:.3,emissive:0xca8a04,emissiveIntensity:.6})); c.rotation.x=Math.PI/2; c.castShadow=true; g.add(c); g.userData.spin=c; }
+    else if(it.k==='gem'){ const c=new T3.Mesh(gemG,mat(0x22d3ee,{metalness:.3,roughness:.1,emissive:0x0891b2,emissiveIntensity:.6})); c.castShadow=true; g.add(c); g.userData.spin=c; }
+    else if(it.k==='shield'){ const b=sph(.36,0x38bdf8,{transparent:true,opacity:.45,emissive:0x0ea5e9,emissiveIntensity:.7}); g.add(b); g.add(label('🛡️',.55)); }
+    else if(it.k==='spike'){ for(let k=0;k<3;k++) for(const z of [-.5,.5]){ const c=cone(.15,.65,0xe5e7eb,{metalness:.6,roughness:.3},8); c.position.set((k-1)*it.w/3*U,.32,z); g.add(c); } }
+    else if(it.k==='spring'){ const pad=box(.9,.18,.9,0x22c55e); pad.position.y=.36; g.add(pad); const coil=new T3.Mesh(new T3.TorusGeometry(.22,.04,6,16),mat(0xa3a3a3,{metalness:.7})); for(let k=0;k<3;k++){ const c=coil.clone(); c.rotation.x=Math.PI/2; c.position.y=.08+k*.09; g.add(c); } g.userData.pad=pad; }
+    else if(it.k==='bird'){ const b=sph(.3,0xef4444,{emissive:0xb91c1c,emissiveIntensity:.5}); b.scale.set(1.3,1,1); g.add(b); const bk=cone(.09,.25,0xfacc15,{},8); bk.rotation.z=Math.PI/2; bk.position.x=-.45; g.add(bk);
+      for(const z of [-1,1]){ const w=box(.35,.05,.45,0xf97316,{emissive:0xf97316,emissiveIntensity:.6}); w.position.set(0,.1,z*.35); g.add(w); (g.userData.w=g.userData.w||[]).push(w); } const e=sph(.06,0x111827,{},8); e.position.set(-.3,.1,.22); g.add(e); }
+    return g; });
+  /* runner */ const r=new T3.Group(); const body=box(.62,.72,.42,0x0ea5e9,{roughness:.4}); body.position.y=.72+.38; r.add(body);
+  const head=sph(.3,0xfde68a); head.position.y=1.62; r.add(head); const hair=sph(.31,0x7c2d12,{},14); hair.scale.set(1,.55,1); hair.position.set(-.04,1.75,0); r.add(hair);
+  for(const z of [.12,-.12]){ const e=sph(.045,0x1e293b,{},8); e.position.set(.26,1.66,z); r.add(e); }
+  const limb=(w,h,c)=>{ const p=new T3.Group(); const m=box(w,h,w,c); m.position.y=-h/2; p.add(m); return p; };
+  const legs=[limb(.18,.72,0x1e293b),limb(.18,.72,0x1e293b)]; legs[0].position.set(0,.72,.12); legs[1].position.set(0,.72,-.12); r.add(...legs);
+  const arms=[limb(.14,.55,0x0284c7),limb(.14,.55,0x0284c7)]; arms[0].position.set(0,1.38,.3); arms[1].position.set(0,1.38,-.3); r.add(...arms);
+  const sh=sph(1.05,0x38bdf8,{transparent:true,opacity:.25,emissive:0x0ea5e9,emissiveIntensity:.7}); sh.position.y=.95; r.add(sh);
+  r.userData={legs,arms,sh}; V.scene.add(r); M.run=r;
+  const fxG=new T3.BoxGeometry(.14,.14,.14); M.fx=pool(V.scene,f=>new T3.Mesh(fxG,mat(f.c,{emissive:f.c,emissiveIntensity:.8}))); }
+function draw(g){ g.clearRect(0,0,W,H); if(!V) return; const dt=1/60; const t=G?G.t:AK.t, cx=G?G.x:t*200;
+  const lp=M.lava.geometry.attributes.position; for(let i=0;i<lp.count;i++){ const x=M.lpos[i*3], y=M.lpos[i*3+1]; lp.array[i*3+2]=Math.sin(x*.8+t*2+cx*U*.8)*.12+Math.cos(y*.9+t*1.5)*.08; } lp.needsUpdate=true;
+  M.vol.children.forEach(v=>{ v.position.x=((v.userData.x0-cx*U*.15)%84+126)%84-42; });
+  M.emb.position.x=-((cx*U*.4)%20); M.emb.position.y=(t*.8)%3;
+  if(!G){ M.segs([]); M.items([]); M.fx([]); M.run.visible=true; M.run.position.set(0,0,0); M.run.rotation.y=t*.8; V.render(dt); text('🌋 Lava Leap 3D',W/2,H-50,30,'#fed7aa','center'); return; }
+  M.segs(G.segs.filter(s=>s.x-G.x<W+400&&s.x+s.w-G.x>-500),(m,s)=>{ m.position.set(X(s.x-G.x+s.w/2),0,0); });
+  M.items(G.items.filter(it=>!it.got&&it.x-G.x>-80&&it.x-G.x<W+300),(m,it)=>{ const iy=it.yy!=null?it.yy:it.y; m.position.set(X(it.x-G.x),Y(iy),0);
+    if(m.userData.spin) m.userData.spin.rotation.z=t*4, m.userData.spin.rotation.y=t*3;
+    if(it.k==='gem'||it.k==='shield') m.position.y+=Math.sin(t*4)*.12;
+    if(it.k==='coin'){ m.userData.spin.rotation.set(Math.PI/2,0,0); m.rotation.y=t*4; }
+    if(it.k==='spring') m.userData.pad.position.y=it.boing?.2:.36;
+    if(it.k==='bird'){ m.userData.w.forEach((w,k)=>w.rotation.x=(k?1:-1)*Math.sin(t*16)*.7); } });
+  const p=G.p, r=M.run; r.visible=!(p.dead&&p.y>H); r.rotation.y=0;
+  const sq=p.squash>0?1+p.squash*2:1, run=p.on?Math.sin(t*22):0; r.position.set(X(PX),Y(p.y),0); r.scale.set(1/sq,sq,1/sq);
+  r.userData.legs[0].rotation.z=run*.8; r.userData.legs[1].rotation.z=-run*.8; r.userData.arms[0].rotation.z=-run*.9; r.userData.arms[1].rotation.z=run*.9;
+  if(!p.on){ r.userData.legs[0].rotation.z=.6; r.userData.legs[1].rotation.z=-.3; r.userData.arms[0].rotation.z=2.4; r.userData.arms[1].rotation.z=2.2; }
+  if(p.dead) r.rotation.z+=dt*8; else r.rotation.z=0;
+  r.userData.sh.visible=p.shield>0;
+  M.fx(G.fx,(m,f)=>{ m.position.set(X(f.x),Y(f.y),.6); m.scale.setScalar(Math.min(1,f.t*2.5)); m.rotation.x+=.2; });
+  V.render(dt);
   rr(12,10,340,40,12); g.fillStyle='rgba(0,0,0,.45)'; g.fill(); text(`🏃 ${Math.floor(G.dist/10)} m   🪙 ${G.coins}   💎 ${G.gems}`,26,30,22,'#fff');
   if(G.dist<300) text('Tap / Space to jump · tap again to double jump',W/2,90,22,'#fff7ed','center'); }
-AK.init({ id:'lavaleap', goals:[[300, 'Score 300', 50], [1000, 'Score 1,000', 150], [2500, 'Score 2,500', 400], [6000, 'Score 6,000', 1000]], daily:'classic', title:'Lava Leap', icon:'🌋', W, H, accent:'#f97316', sub:'Run, jump and double jump across the volcano!',
+AK.init({ id:'lavaleap', goals:[[300, 'Score 300', 50], [1000, 'Score 1,000', 150], [2500, 'Score 2,500', 400], [6000, 'Score 6,000', 1000]], daily:'classic', title:'Lava Leap 3D', icon:'🌋', W, H, accent:'#f97316', sub:'Run, jump and double jump across the volcano!',
   modes:[{k:'classic',n:'Run',d:'Speeds up as you go'},{k:'turbo',n:'Turbo',d:'Starts fast, gets faster'}],
   how:'Your runner sprints on their own. <b>Tap, click or press Space</b> to jump, and <b>hold</b> for a higher jump. Tap again in the air to <b>double jump</b>. Jump over lava and spikes, bounce on 🟩 springs, and stomp on fire birds from above. Grab 🪙 coins, 💎 gems and 🛡️ shields!',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(), noRepeat:true,
   onStart:m=>{ held=false; newGame(m); }, onQuit:()=>{ G=null; },
   onKey:(k,down)=>{ if(k==='Space'||k==='ArrowUp'||k==='KeyW'){ held=down; if(down) jump(); } },
   onPointer:(type)=>{ if(type==='down'){ held=true; jump(); } else if(type==='up') held=false; } });
-AK.loop(dt=>{ if(G) update(dt); }, draw);
+build3d(); AK.loop(dt=>{ if(G) update(dt); }, draw);
 if(/[?&]test\b/.test(location.search)) window.__LV={ get G(){ return G; }, jump, set held(v){ held=v; } };
 })();
 </script>
