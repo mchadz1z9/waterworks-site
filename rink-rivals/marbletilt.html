@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,label,pool,particles} from './ak3d.js';
 /* Marble Tilt: tilt the wooden maze to roll the marble into the green goal. Avoid the holes, grab the gems. */
 (function(){
 const W=640, H=860, BR=13, WT=8, TOPY=118, AREA_H=680;
@@ -54,27 +56,45 @@ function update(dt){ if(!G||G.over) return; G.t+=dt; for(const f of G.fx) f.t+=d
   const b=G.ball;
   if(G.fall>0){ G.fall+=dt; if(G.fall>.7){ G.fall=0; G.lives--; if(G.lives<=0){ end(); return; } b.x=G.start.x; b.y=G.start.y; b.vx=b.vy=0; } return; }
   const sub=4; for(let s=0;s<sub;s++){ const h=dt/sub; b.vx+=G.tilt.x*820*h; b.vy+=G.tilt.y*820*h; b.vx*=Math.pow(.6,h); b.vy*=Math.pow(.6,h); const sp=Math.hypot(b.vx,b.vy); if(sp>520){ b.vx*=520/sp; b.vy*=520/sp; } b.x+=b.vx*h; b.y+=b.vy*h; collide(b); }
-  for(const gm of G.gems) if(!gm.got&&Math.hypot(gm.x-b.x,gm.y-b.y)<BR+12){ gm.got=true; G.gemN++; G.score+=100*G.level; AK.sfx('coin'); G.fx.push({txt:'+'+100*G.level,x:gm.x,y:gm.y,t:0}); }
+  for(const gm of G.gems) if(!gm.got&&Math.hypot(gm.x-b.x,gm.y-b.y)<BR+12){ gm.got=true; if(FX) FX.burst(gm.x,gm.y,'#67e8f9',12,.5,3,.13); G.gemN++; G.score+=100*G.level; AK.sfx('coin'); G.fx.push({txt:'+'+100*G.level,x:gm.x,y:gm.y,t:0}); }
   for(const p of G.pits) if(Math.hypot(p.x-b.x,p.y-b.y)<p.r*.85){ G.fall=.001; G.fallAt={x:p.x,y:p.y}; AK.sfx('lose'); return; }
   if(Math.hypot(G.goal.x-b.x,G.goal.y-b.y)<G.goal.r*.8){ G.done=true; G.doneT=0; const tb=Math.max(0,Math.round((10+G.cols*G.rows*.6-G.lt)*20)); const pts=300*G.level+tb; G.lastPts=pts; G.score+=pts; AK.sfx('win'); } }
 function next(){ if(G.level>=G.lvN){ G.over=true; const sc=G.score; AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Maze master!',win:true,stats:[['Gems',G.gemN],['Lives left',G.lives]]}); return; } nextLevel(); }
 function end(){ G.over=true; const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Out of marbles!',stats:[['Level',G.level],['Gems',G.gemN]]}),300); }
-function draw(g){ g.fillStyle='#1c1917'; g.fillRect(0,0,W,H); if(!G) return;
+let V=null, FX=null, M={}, lvFor=null;
+const T3=THREE, U=1/40;
+function build3d(){ V=view3d({unit:U,bg:0x1c1917,cam:[0,27,11],look:[0,0,1.1],fov:44,ground:null,groundTint:0x44403c}); V.sun.position.set(-5,16,7); FX=particles(V);
+  const table=new T3.Mesh(new T3.PlaneGeometry(80,80),mat(0x292524,{roughness:1})); table.rotation.x=-Math.PI/2; table.position.y=-1.2; table.receiveShadow=true; V.scene.add(table);
+  M.maze=new T3.Group(); V.board.add(M.maze);
+  const gemG=new T3.OctahedronGeometry(.24); M.gems=pool(V.board,()=>{ const m=new T3.Mesh(gemG,mat(0x67e8f9,{emissive:0x0891b2,emissiveIntensity:.7,roughness:.1,metalness:.3})); m.castShadow=true; return m; });
+  M.ball=sph(BR*U,0xe2e8f0,{metalness:.55,roughness:.12},28); V.board.add(M.ball);
+  M.flag=group(cyl(.03,.03,1,0xf5f5f4,{},6),box(.4,.26,.03,0xef4444,{emissive:0x7f1d1d,emissiveIntensity:.3})); M.flag.children[0].position.y=.5; M.flag.children[1].position.set(.2,.85,0); V.board.add(M.flag); }
+function buildMaze(){ lvFor=G.walls; M.maze.clear(); const {cols,rows,cs,ox,oy}=G;
+  const frame=box(cols*cs*U+(2*WT+16)*U,.5,rows*cs*U+(2*WT+16)*U,0x7c2d12,{roughness:.7}); V.put(frame,ox+cols*cs/2,oy+rows*cs/2,-.3); M.maze.add(frame);
+  /* floor with real holes: draw the wood + holes on a canvas texture */
+  const c=document.createElement('canvas'); c.width=Math.round(cols*cs*2); c.height=Math.round(rows*cs*2); const g=c.getContext('2d'); g.scale(2,2); g.fillStyle='#d6a76c'; g.fillRect(0,0,cols*cs,rows*cs);
+  g.strokeStyle='rgba(120,53,15,.14)'; g.lineWidth=2; for(let y=10;y<rows*cs;y+=14){ g.beginPath(); g.moveTo(0,y); g.bezierCurveTo(cols*cs*.3,y+4,cols*cs*.6,y-4,cols*cs,y); g.stroke(); }
+  for(const p of G.pits){ const gr=g.createRadialGradient(p.x-ox,p.y-oy,1,p.x-ox,p.y-oy,p.r); gr.addColorStop(0,'#000'); gr.addColorStop(.75,'#0c0a09'); gr.addColorStop(1,'#57534e'); g.fillStyle=gr; g.beginPath(); g.arc(p.x-ox,p.y-oy,p.r,0,7); g.fill(); }
+  g.fillStyle='rgba(22,163,74,.95)'; g.beginPath(); g.arc(G.goal.x-ox,G.goal.y-oy,G.goal.r,0,7); g.fill(); g.strokeStyle='#14532d'; g.lineWidth=4; g.stroke();
+  const tex=new T3.CanvasTexture(c); tex.colorSpace=T3.SRGBColorSpace; tex.anisotropy=4;
+  const floor=new T3.Mesh(new T3.BoxGeometry(cols*cs*U,.12,rows*cs*U),[mat(0xb45309),mat(0xb45309),new T3.MeshStandardMaterial({map:tex,roughness:.8}),mat(0xb45309),mat(0xb45309),mat(0xb45309)]); floor.receiveShadow=true; V.put(floor,ox+cols*cs/2,oy+rows*cs/2,-.06); M.maze.add(floor);
+  for(const p of G.pits){ const ring=torus(p.r*U,.03,0x44403c); ring.rotation.x=Math.PI/2; ring.castShadow=false; V.put(ring,p.x,p.y,.01); M.maze.add(ring); }
+  for(const w of G.walls){ const m=box(w.w*U,.55,w.h*U,0x92400e,{roughness:.6}); V.put(m,w.x+w.w/2,w.y+w.h/2,.275); M.maze.add(m); }
+  V.put(M.flag,G.goal.x,G.goal.y,0); }
+function draw(g){ g.clearRect(0,0,W,H); if(!V) return; const dt=1/60; FX.update(dt);
+  if(!G){ M.maze.clear(); lvFor=null; M.gems([]); M.ball.visible=false; M.flag.visible=false; V.render(dt); text('🎱 Marble Tilt 3D',W/2,H/2,36,'#fafaf9','center'); return; }
+  if(lvFor!==G.walls) buildMaze(); M.ball.visible=true; M.flag.visible=true; M.flag.children[1].scale.x=1+Math.sin(G.t*6)*.1;
+  V.board.rotation.z=-G.tilt.x*.1; V.board.rotation.x=G.tilt.y*.1;
+  M.gems(G.gems.filter(gm=>!gm.got),(m,gm)=>{ V.put(m,gm.x,gm.y,.35+Math.sin(G.t*4+gm.x)*.08); m.rotation.y=G.t*2; });
+  const b=G.ball; let bx=b.x, by=b.y, h=BR*U; if(G.fall>0){ const k=Math.min(1,G.fall/.5); bx=b.x+(G.fallAt.x-b.x)*k; by=b.y+(G.fallAt.y-b.y)*k; h=BR*U-k*k*1.2; }
+  V.put(M.ball,bx,by,h); M.ball.rotation.x+=b.vy*dt*U/(BR*U); M.ball.rotation.z-=b.vx*dt*U/(BR*U);
+  V.render(dt);
   T('Maze '+G.level+' / '+G.lvN,24,36,26,'#fafaf9','left',700); T(G.score.toLocaleString()+' pts',W-24,36,26,'#fbbf24','right',700); T('⚪'.repeat(Math.max(0,G.lives)),24,80,20,'#fff','left',700); T('💎 '+G.gemN,W-24,80,20,'#67e8f9','right',700);
-  const {cols,rows,cs,ox,oy}=G; const sh=4;
-  rr(ox-WT-8,oy-WT-8,cols*cs+2*WT+16,rows*cs+2*WT+16,14); g.fillStyle='#7c2d12'; g.fill();
-  g.fillStyle='#d6a76c'; g.fillRect(ox,oy,cols*cs,rows*cs); g.strokeStyle='rgba(120,53,15,.12)'; g.lineWidth=2; for(let y=oy+10;y<oy+rows*cs;y+=14){ g.beginPath(); g.moveTo(ox,y); g.bezierCurveTo(ox+cols*cs*.3,y+4,ox+cols*cs*.6,y-4,ox+cols*cs,y); g.stroke(); }
-  g.fillStyle='rgba(22,163,74,.9)'; g.beginPath(); g.arc(G.goal.x,G.goal.y,G.goal.r,0,7); g.fill(); g.strokeStyle='#14532d'; g.lineWidth=4; g.stroke(); T('🏁',G.goal.x,G.goal.y+2,G.goal.r*1.1,'#fff','center',700);
-  for(const p of G.pits){ const gr=g.createRadialGradient(p.x,p.y,1,p.x,p.y,p.r); gr.addColorStop(0,'#000'); gr.addColorStop(.75,'#1c1917'); gr.addColorStop(1,'#57534e'); g.fillStyle=gr; g.beginPath(); g.arc(p.x,p.y,p.r,0,7); g.fill(); }
-  for(const gm of G.gems) if(!gm.got) T('💎',gm.x,gm.y+Math.sin(G.t*4+gm.x)*3,22,'#fff','center',700);
-  g.fillStyle='rgba(0,0,0,.25)'; for(const w of G.walls) g.fillRect(w.x+sh,w.y+sh,w.w,w.h); g.fillStyle='#92400e'; for(const w of G.walls) g.fillRect(w.x,w.y,w.w,w.h); g.fillStyle='#b45309'; for(const w of G.walls) g.fillRect(w.x,w.y,w.w,Math.min(3,w.h));
-  const b=G.ball; let bx=b.x, by=b.y, s=1; if(G.fall>0){ const k=Math.min(1,G.fall/.5); bx=b.x+(G.fallAt.x-b.x)*k; by=b.y+(G.fallAt.y-b.y)*k; s=1-k*.8; }
-  g.fillStyle='rgba(0,0,0,.3)'; g.beginPath(); g.arc(bx+3,by+4,BR*s,0,7); g.fill(); const gr=g.createRadialGradient(bx-4*s,by-5*s,1,bx,by,BR*s); gr.addColorStop(0,'#fff'); gr.addColorStop(.4,'#cbd5e1'); gr.addColorStop(1,'#475569'); g.fillStyle=gr; g.beginPath(); g.arc(bx,by,BR*s,0,7); g.fill();
-  for(const f of G.fx){ g.globalAlpha=1-f.t; T(f.txt,f.x,f.y-f.t*40,22,'#a5f3fc','center',700); g.globalAlpha=1; }
+  for(const f of G.fx){ const q=V.toScreen(f.x,f.y,.6); g.globalAlpha=1-f.t; T(f.txt,q.x,q.y-f.t*40,22,'#a5f3fc','center',700); g.globalAlpha=1; }
   if(joy&&joy.on){ g.strokeStyle='rgba(255,255,255,.35)'; g.lineWidth=3; g.beginPath(); g.arc(joy.sx,joy.sy,70,0,7); g.stroke(); g.fillStyle='rgba(255,255,255,.4)'; g.beginPath(); g.arc(joy.sx+clamp(joy.x-joy.sx,-70,70),joy.sy+clamp(joy.y-joy.sy,-70,70),26,0,7); g.fill(); }
   else if(!G.done&&G.lt<4&&G.level===1) T('Hold & drag anywhere to tilt (or arrow keys)',W/2,H-30,19,'#d6d3d1','center',700);
   if(G.done){ g.globalAlpha=Math.min(1,G.doneT*3); rr(W/2-180,H/2-70,360,140,20); g.fillStyle='rgba(20,83,45,.95)'; g.fill(); T('Goal! +'+G.lastPts,W/2,H/2-26,32,'#fff','center',700); T(G.level>=G.lvN?'Tap to finish':'Tap for the next maze',W/2,H/2+22,20,'#bbf7d0','center',700); g.globalAlpha=1; } }
-AK.init({ id:'marbletilt', title:'Marble Tilt', icon:'🎱', W, H, accent:'#b45309', sub:'Tilt the maze, roll to the goal',
+AK.init({ id:'marbletilt', title:'Marble Tilt 3D', icon:'🎱', W, H, accent:'#b45309', sub:'Tilt the maze, roll to the goal',
   modes:[{k:'classic',n:'Classic',d:'8 mazes, 3 marbles'},{k:'easy',n:'Easy',d:'6 smaller mazes, 5 marbles'}],
   goals:[[3000,'Score 3,000',50],[8000,'Score 8,000',200],[14000,'Score 14,000',600]],
   how:'<b>Hold and drag</b> anywhere to tilt the board (or use the <b>arrow keys</b>). The marble rolls downhill. Get it into the <b>🏁 green goal</b>. Don\'t let it drop into the <b>holes</b>! Grab <b>💎 gems</b> for bonus points, and finish fast for a time bonus.',
@@ -82,7 +102,7 @@ AK.init({ id:'marbletilt', title:'Marble Tilt', icon:'🎱', W, H, accent:'#b453
   onStart:m=>{ newGame(m); joy=null; }, onQuit:()=>{ G=null; joy=null; },
   onKey:(c,down)=>{ if(down&&G&&G.done&&G.doneT>.3&&(c==='Enter'||c==='Space')) next(); },
   onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='down'){ if(G.done){ if(G.doneT>.3) next(); return; } joy={on:true,sx:pt.x,sy:pt.y,x:pt.x,y:pt.y}; } else if(type==='move'&&joy){ joy.x=pt.x; joy.y=pt.y; } else if(type==='up'&&joy){ joy.on=false; } } });
-AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+build3d(); AK.loop(dt=>update(Math.min(dt,1/30)),draw);
 if(/[?&]test\b/.test(location.search)) window.__MT={ get G(){ return G; }, next, pathCells };
 })();
 </script>
