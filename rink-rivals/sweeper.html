@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,pool,label,particles} from './ak3d.js';
 /* Treasure Sweeper: a logic puzzle on a sandy island. Dig a square to reveal it. Numbers tell you how many
    buried bombs touch that square. Flag the bombs (right-click, long-press, or the flag button) and dig up everything else.
    Your first dig is always safe. Faster clears score more. */
@@ -36,29 +38,49 @@ function win(){ G.over=true; G.run=false; for(const C of G.cells) if(C.b) C.f=tr
 function cellAt(p){ const x=Math.floor((p.x-G.ox)/G.cs), y=Math.floor((p.y-G.oy)/G.cs); return x>=0&&y>=0&&x<G.c&&y<G.r?[x,y]:null; }
 function update(dt){ if(G.run) G.t+=dt; for(const f of G.fx){ f.t-=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; f.vy+=600*dt; } G.fx=G.fx.filter(f=>f.t>0);
   if(press&&!press.done&&performance.now()-press.t0>380){ press.done=true; const c=cellAt(press); if(c) toggleFlag(...c); } }
-function draw(g){ g.fillStyle='#0e7490'; g.fillRect(0,0,W,H); for(let i=0;i<10;i++){ g.strokeStyle='rgba(255,255,255,.08)'; g.beginPath(); for(let x=0;x<=W;x+=20) g.lineTo(x,40+i*80+Math.sin(x*.03+AK.t*2+i)*6); g.stroke(); }
-  if(!G){ text('💎',W/2,H/2,100,'#fff','center'); return; }
-  const cs=G.cs; rr(G.ox-10,G.oy-10,G.c*cs+20,G.r*cs+20,18); g.fillStyle='#fde68a'; g.fill();
-  for(let y=0;y<G.r;y++) for(let x=0;x<G.c;x++){ const C=G.cells[idx(x,y)], px=G.ox+x*cs, py=G.oy+y*cs;
-    if(C.o){ g.fillStyle=(x+y)%2?'#fef3c7':'#fde68a'; g.fillRect(px,py,cs,cs); if(C.b){ if(G.boom&&G.boom[0]===x&&G.boom[1]===y){ g.fillStyle='#ef4444'; g.fillRect(px,py,cs,cs); } text('💣',px+cs/2,py+cs/2+1,cs*.6,'#fff','center',700,false); } else if(C.n) text(String(C.n),px+cs/2,py+cs/2+1,cs*.6,NC[C.n],'center',700,false); }
-    else { g.fillStyle=(x+y)%2?'#16a34a':'#22c55e'; g.fillRect(px,py,cs,cs); g.fillStyle='rgba(255,255,255,.12)'; g.fillRect(px,py,cs,3); if(C.f) text('🚩',px+cs/2,py+cs/2+1,cs*.55,'#fff','center',700,false); } }
-  for(const f of G.fx){ g.fillStyle=f.c; g.globalAlpha=f.t*2; g.fillRect(f.x-3,f.y-3,6,6); g.globalAlpha=1; }
+const U=1/40; let V, isle=null, isleG=null, CM=[], numT={}, FXP, sea;
+function nTex(n){ if(numT[n]) return numT[n]; const cv=document.createElement('canvas'); cv.width=cv.height=128; const c=cv.getContext('2d'); c.fillStyle=NC[n]; c.font='bold 92px system-ui,sans-serif'; c.textAlign='center'; c.textBaseline='middle'; c.fillText(String(n),64,70); const t=new THREE.CanvasTexture(cv); t.colorSpace=THREE.SRGBColorSpace; return numT[n]=t; }
+function build3d(){ V=view3d({unit:U,bg:0x0e7490,cam:[0,27.5,11.5],look:[0,0,.7],fov:42,ground:null,groundTint:0x0e7490});
+  V.sun.position.set(-6,16,8);
+  sea=new THREE.Mesh(new THREE.PlaneGeometry(60,60,40,40),new THREE.MeshStandardMaterial({color:0x0891b2,roughness:.25,metalness:.2,flatShading:true})); sea.rotation.x=-Math.PI/2; sea.position.y=-.35; sea.receiveShadow=true; V.board.add(sea);
+  FXP=pool(V.board,()=>box(.12,.12,.12,0xfde68a)); }
+function cellMesh(){ const g=group(); const grass=box(1,.35,1,0x22c55e,{roughness:.8}); grass.position.y=.175; const sand=box(1,.08,1,0xfde68a,{roughness:.95}); sand.position.y=.04; sand.receiveShadow=true;
+  const num=new THREE.Mesh(new THREE.PlaneGeometry(.8,.8),new THREE.MeshBasicMaterial({transparent:true})); num.rotation.x=-Math.PI/2; num.position.y=.09;
+  const flag=group(cyl(.03,.03,.7,0x78350f,{},6),box(.32,.2,.02,0xef4444)); flag.children[0].position.y=.35; flag.children[1].position.set(.17,.58,0); flag.position.y=.35;
+  const bomb=group(sph(.28,0x111827,{roughness:.3,metalness:.4},14),cyl(.04,.04,.15,0x78350f,{},6)); bomb.children[0].position.y=.3; bomb.children[1].position.y=.62;
+  g.add(grass,sand,num,flag,bomb); g.userData={grass,sand,num,flag,bomb,k:''}; return g; }
+function buildIsle(){ if(isleG) V.board.remove(isleG); isleG=group(); const cs=G.cs, w=G.c*cs, h=G.r*cs;
+  const base=box(w*U+.7,.5,h*U+.7,0xfcd34d,{roughness:1}); V.put(base,G.ox+w/2,G.oy+h/2,-.25); isleG.add(base);
+  for(let i=0;i<8;i++){ if(i%2) continue; const a=i/8*6.28, px=G.ox+w/2+Math.cos(a)*(w/2+95), py=G.oy+h/2+Math.sin(a)*(h/2+95); const pal=group(cyl(.08,.12,1.6,0x92400e,{},6)); pal.children[0].position.y=.8; pal.children[0].rotation.z=.15;
+    for(let k=0;k<5;k++){ const lf=box(.9,.05,.25,0x16a34a); lf.position.set(Math.cos(k*1.26)*.4+.1,1.6,Math.sin(k*1.26)*.4); lf.rotation.y=-k*1.26; lf.rotation.z=-.3; pal.add(lf); } V.put(pal,px,py,-.2); isleG.add(pal); }
+  CM=G.cells.map((C,i)=>{ const m=cellMesh(); V.put(m,G.ox+(i%G.c+.5)*cs,G.oy+(Math.floor(i/G.c)+.5)*cs,0); m.scale.set(cs*U*.98,cs*U,cs*U*.98); isleG.add(m); return m; });
+  V.board.add(isleG); isle=G.cells; }
+function draw(g){ g.clearRect(0,0,W,H);
+  if(V){ const pa=sea.geometry.attributes.position; for(let i=0;i<pa.count;i++){ pa.setZ(i,Math.sin(pa.getX(i)*.7+AK.t*1.5)*.08+Math.cos(pa.getY(i)*.6+AK.t)*.08); } pa.needsUpdate=true; }
+  if(!G){ if(V) V.render(1/60); text('💎',W/2,H/2,100,'#fff','center'); return; }
+  if(isle!==G.cells) buildIsle();
+  const cs=G.cs; G.cells.forEach((C,i)=>{ const m=CM[i], u=m.userData, x=i%G.c, y=Math.floor(i/G.c), boom=G.boom&&G.boom[0]===x&&G.boom[1]===y; const k=(C.o?1:0)+''+(C.f?1:0)+(boom?1:0);
+    if(k===u.k) return; u.k=k; u.grass.visible=!C.o; u.grass.material=mat((x+y)%2?0x16a34a:0x22c55e,{roughness:.8}); u.sand.material=mat(boom?0xef4444:(x+y)%2?0xfef3c7:0xfde68a,{roughness:.95});
+    u.flag.visible=C.f&&!C.o; u.bomb.visible=C.o&&C.b; u.num.visible=C.o&&!C.b&&C.n>0; if(u.num.visible){ u.num.material.map=nTex(C.n); u.num.material.needsUpdate=true; } });
+  FXP(G.fx,(m,f)=>{ V.put(m,f.x,f.y,.4+(.5-f.t)*2); });
+  V.render(1/60);
   rr(16,16,W-32,64,16); g.fillStyle='rgba(2,6,23,.45)'; g.fill(); text(`💣 ${G.m-G.flags}`,36,48,26,'#fff'); text(`⏱ ${Math.floor(G.t)}`,W/2,48,26,'#fff','center');
   rr(W-170,26,140,44,12); g.fillStyle=G.flag?'#ef4444':'rgba(255,255,255,.15)'; g.fill(); text(G.flag?'🚩 Flag mode':'⛏️ Dig mode',W-100,48,17,'#fff','center');
   if(!G.placed) text('Tap any square to start digging!',W/2,H-24,20,'#ecfeff','center'); }
 AK.init({ id:'sweeper', goals:[[1000,'Clear an easy island',50],[3000,'Clear a medium island',200],[7000,'Clear a hard island',500],[12000,'Clear a hard island super fast',1000]],
-  title:'Treasure Sweeper', icon:'💎', W, H, accent:'#22c55e', sub:'Dig the island, dodge the bombs!',
+  title:'Treasure Sweeper 3D', icon:'💎', W, H, accent:'#22c55e', sub:'Dig the island, dodge the bombs!',
   modes:[{k:'easy',n:'Easy',d:'9×9 · 10 bombs'},{k:'medium',n:'Medium',d:'12×12 · 24 bombs'},{k:'hard',n:'Hard',d:'14×16 · 40 bombs'}],
   how:'<b>Tap / click</b> a square to dig. A number shows how many bombs touch that square. <b>Right-click</b> or <b>long-press</b> to plant a 🚩 flag (or switch to Flag mode with the button). Tap a number whose bombs are all flagged to dig around it. Your first dig is always safe. Clear every safe square to win, and faster clears score more!',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
   onStart:m=>{ press=null; newGame(m); }, onQuit:()=>{ G=null; },
   onKey:(k,down)=>{ if(down&&(k==='KeyF'||k==='Space')&&G) G.flag=!G.flag; },
-  onPointer:(type,pt,e)=>{ if(!G||G.over) return;
-    if(type==='down'){ if(pt.x>W-170&&pt.x<W-30&&pt.y>26&&pt.y<70){ G.flag=!G.flag; AK.sfx('click'); return; } const c=cellAt(pt); if(!c) return; if(e&&e.button===2){ toggleFlag(...c); return; } press={x:pt.x,y:pt.y,t0:performance.now(),done:false}; }
+  onPointer:(type,pt,e)=>{ if(!G||G.over) return; const raw=pt; if(V) pt=V.toGame(pt,.35);
+    if(type==='down'){ if(raw.x>W-170&&raw.x<W-30&&raw.y>26&&raw.y<70){ G.flag=!G.flag; AK.sfx('click'); return; } const c=cellAt(pt); if(!c) return; if(e&&e.button===2){ toggleFlag(...c); return; } press={x:pt.x,y:pt.y,t0:performance.now(),done:false}; }
     else if(type==='move'&&press){ if(Math.hypot(pt.x-press.x,pt.y-press.y)>14) press.done=true; }
     else if(type==='up'&&press){ const p=press; press=null; if(p.done) return; const c=cellAt(p); if(!c) return; if(G.flag&&!G.cells[idx(...c)].o) toggleFlag(...c); else dig(...c); } } });
+build3d();
 AK.loop(dt=>{ if(G) update(dt); }, draw);
-if(/[?&]test\b/.test(location.search)) window.__SW={ get G(){ return G; }, dig, toggleFlag };
+if(/[?&]test\b/.test(location.search)) window.__SW={ get G(){ return G; }, get V(){ return V; }, dig, toggleFlag };
 })();
 </script>
 <script src="online.js"></script>
