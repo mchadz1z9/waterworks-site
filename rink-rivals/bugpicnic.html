@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Bug Picnic</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Bug Picnic: bugs are sneaking up on your picnic! Tap them to shoo them away before they carry the food off.
+   Leave the ladybugs alone, they're friends. */
+(function(){
+const W=720, H=860, BX=200, BY=300, BW=320, BH=300;
+const {rr,text,clamp,rand}=AK;
+const FOODS=['🍉','🍓','🧁','🥪','🍪','🍎','🧀','🍩'];
+const BUGS={ant:{e:'🐜',sp:62,hp:1,pts:10,r:24},beetle:{e:'🪲',sp:44,hp:2,pts:25,r:30},spider:{e:'🕷️',sp:95,hp:1,pts:20,r:26,zig:1},fly:{e:'🪰',sp:120,hp:1,pts:30,r:24,fly:1},lady:{e:'🐞',sp:55,hp:1,pts:-40,r:26,friend:1}};
+const MODES={classic:{gap:1.5,acc:.010,foods:6,time:0},rush:{gap:.9,acc:.014,foods:6,time:90},easy:{gap:2,acc:.006,foods:8,time:0}};
+let G=null;
+function newGame(mode){ const M=MODES[mode]||MODES.classic; const foods=[]; const n=M.foods, cols=n>6?4:3;
+  for(let i=0;i<n;i++){ const c=i%cols, r=Math.floor(i/cols), rows=Math.ceil(n/cols); foods.push({e:FOODS[i%FOODS.length],hx:BX+BW*(c+.5)/cols,hy:BY+BH*(r+.5)/rows,x:0,y:0,by:null,lost:false}); }
+  for(const f of foods){ f.x=f.hx; f.y=f.hy; }
+  G={mode,M,foods,bugs:[],fx:[],pops:[],t:0,spawn:1.2,score:0,shoo:0,combo:0,best:0,over:false,left:M.time,miss:0}; }
+function pickKind(){ const t=G.t, r=Math.random(); if(r<.12) return 'lady'; if(t>25&&r<.27) return 'beetle'; if(t>45&&r<.4) return 'spider'; if(t>70&&r<.5) return 'fly'; return 'ant'; }
+function spawn(){ const k=pickKind(), B=BUGS[k], side=Math.floor(rand(0,4)); let x,y; if(side===0){ x=rand(0,W); y=120; } else if(side===1){ x=W+30; y=rand(140,H-20); } else if(side===2){ x=rand(0,W); y=H+30; } else { x=-30; y=rand(140,H-20); }
+  const tgt=G.foods.filter(f=>!f.lost&&!f.by); G.bugs.push({k,B,x,y,hp:B.hp,sp:B.sp*(1+G.t*.004)*rand(.9,1.1),food:null,tgt:B.friend?null:(tgt.length?tgt[Math.floor(rand(0,tgt.length))]:null),wx:rand(80,W-80),wy:rand(200,H-80),t:0,ang:0,flee:false}); }
+function edgeDir(b){ const cx=W/2, cy=(H+120)/2; const dx=b.x-cx, dy=b.y-cy, d=Math.hypot(dx,dy)||1; return [dx/d,dy/d]; }
+function update(dt){ if(!G) return; for(const f of G.fx){ f.t+=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; } G.fx=G.fx.filter(f=>f.t<.6); for(const p of G.pops){ p.t+=dt; p.y-=40*dt; } G.pops=G.pops.filter(p=>p.t<1); if(G.over) return;
+  G.t+=dt; if(G.M.time){ G.left-=dt; if(G.left<=0){ G.left=0; return end(true); } }
+  G.spawn-=dt; if(G.spawn<=0){ spawn(); G.spawn=Math.max(.35,G.M.gap-G.t*G.M.acc)*rand(.7,1.2); }
+  for(const b of G.bugs){ b.t+=dt; let tx,ty;
+    if(b.flee||b.B.friend&&b.t>6){ const [dx,dy]=edgeDir(b); tx=b.x+dx*100; ty=b.y+dy*100; if(b.x<-60||b.x>W+60||b.y<60||b.y>H+60) b.dead=true; }
+    else if(b.food){ const [dx,dy]=edgeDir(b); tx=b.x+dx*100; ty=b.y+dy*100; b.food.x=b.x; b.food.y=b.y-18; if(b.x<-40||b.x>W+40||b.y<100||b.y>H+40){ b.food.lost=true; b.food.by=null; b.dead=true; AK.sfx('lose'); G.pops.push({x:clamp(b.x,60,W-60),y:clamp(b.y,160,H-60),t:0,s:b.food.e+' stolen!',c:'#fca5a5'}); if(G.foods.every(f=>f.lost)) return end(false); } }
+    else if(b.B.friend){ tx=b.wx; ty=b.wy; if(Math.hypot(tx-b.x,ty-b.y)<10){ b.wx=rand(80,W-80); b.wy=rand(200,H-80); } }
+    else { if(!b.tgt||b.tgt.lost||b.tgt.by&&b.tgt.by!==b){ const t2=G.foods.filter(f=>!f.lost&&!f.by); b.tgt=t2.length?t2[Math.floor(rand(0,t2.length))]:null; if(!b.tgt){ b.flee=true; continue; } }
+      tx=b.tgt.x; ty=b.tgt.y; if(Math.hypot(tx-b.x,ty-b.y)<14){ b.food=b.tgt; b.tgt.by=b; AK.tone(200,.08,'square',.04); } }
+    const dx=tx-b.x, dy=ty-b.y, d=Math.hypot(dx,dy)||1; let vx=dx/d, vy=dy/d; if(b.B.zig){ const s=Math.sin(b.t*7)*.8; [vx,vy]=[vx-vy*s,vy+vx*s]; const n=Math.hypot(vx,vy); vx/=n; vy/=n; }
+    const sp=b.sp*(b.food?.65:1)*(b.flee?1.6:1); b.x+=vx*sp*dt; b.y+=vy*sp*dt; b.ang=Math.atan2(vy,vx); }
+  G.bugs=G.bugs.filter(b=>!b.dead);
+  for(const f of G.foods) if(!f.by&&!f.lost){ f.x+=(f.hx-f.x)*Math.min(1,dt*4); f.y+=(f.hy-f.y)*Math.min(1,dt*4); } }
+function tap(x,y){ if(!G||G.over) return; let best=null, bd=1e9; for(const b of G.bugs){ if(b.flee) continue; const d=Math.hypot(b.x-x,b.y-y); if(d<b.B.r+18&&d<bd){ bd=d; best=b; } }
+  if(!best){ G.combo=0; G.miss++; return; }
+  if(best.B.friend){ G.score=Math.max(0,G.score-40); G.combo=0; best.flee=true; AK.sfx('hit'); G.pops.push({x:best.x,y:best.y,t:0,s:'Not the ladybug! −40',c:'#fca5a5'}); return; }
+  best.hp--; AK.tone(700,.04,'square',.05); if(best.hp>0){ G.pops.push({x:best.x,y:best.y-20,t:0,s:'💥',c:'#fff'}); return; }
+  if(best.food){ best.food.by=null; }
+  best.dead=true; G.bugs=G.bugs.filter(b=>!b.dead); G.shoo++; G.combo++; G.best=Math.max(G.best,G.combo); const mult=1+Math.floor(G.combo/8), pts=best.B.pts*mult; G.score+=pts; AK.sfx('pop');
+  for(let i=0;i<10;i++){ const a=rand(0,6.28),s=rand(40,160); G.fx.push({x:best.x,y:best.y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:0}); } G.pops.push({x:best.x,y:best.y,t:0,s:'+'+pts+(mult>1?' x'+mult:''),c:'#fde047'}); }
+function end(win){ G.over=true; const sc=G.score+G.foods.filter(f=>!f.lost).length*(win?100:0);
+  setTimeout(()=>AK.over({score:sc,win,txt:sc.toLocaleString()+' pts',title:win?'Picnic saved! 🧺':'The bugs got it all!',stats:[['Time',Math.floor(G.t)+'s'],['Bugs shooed',G.shoo],['Food left',G.foods.filter(f=>!f.lost).length],['Best combo',G.best]]}),700); }
+function draw(g){ g.fillStyle='#4ade80'; g.fillRect(0,0,W,H); if(!G) return;
+  for(let i=0;i<140;i++){ const x=(i*97)%W, y=120+(i*61)%(H-120); g.fillStyle=i%3?'#22c55e':'#16a34a'; g.fillRect(x,y,3,9); }
+  g.save(); rr(BX-20,BY-20,BW+40,BH+40,16); g.clip(); for(let i=0;i<10;i++) for(let j=0;j<10;j++){ g.fillStyle=(i+j)%2?'#fecaca':'#ef4444'; g.fillRect(BX-20+i*(BW+40)/10,BY-20+j*(BH+40)/10,(BW+40)/10+1,(BH+40)/10+1); } g.restore();
+  g.fillStyle='#92400e'; rr(W-140,BY+BH+40,100,70,12); g.fill(); g.font='46px serif'; g.textAlign='center'; g.textBaseline='middle'; g.fillText('🧺',W-90,BY+BH+75);
+  for(const f of G.foods){ if(f.lost) continue; g.font='44px serif'; g.fillText(f.e,f.x,f.y); }
+  for(const b of G.bugs){ g.save(); g.translate(b.x,b.y); g.rotate(b.ang+Math.PI/2); g.font=(b.B.r*1.6|0)+'px serif'; g.globalAlpha=b.flee?.6:1; g.fillText(b.B.e,0,0); g.restore();
+    if(b.hp>1){ g.fillStyle='#fff'; g.fillRect(b.x-12,b.y-b.B.r-10,24,4); } }
+  for(const f of G.fx){ g.globalAlpha=1-f.t/.6; g.fillStyle='#f1f5f9'; g.beginPath(); g.arc(f.x,f.y,6*(1-f.t),0,6.28); g.fill(); } g.globalAlpha=1;
+  for(const p of G.pops){ g.globalAlpha=1-p.t; text(p.s,p.x,p.y,20,p.c,'center',700); } g.globalAlpha=1;
+  g.fillStyle='rgba(6,78,59,.85)'; g.fillRect(0,0,W,110);
+  text(G.score.toLocaleString(),W/2,40,34,'#fff','center',700);
+  text(G.M.time?'⏱ '+Math.ceil(G.left)+'s':'⏱ '+Math.floor(G.t)+'s',24,40,22,'#d1fae5','left',700);
+  text('🧺 '+G.foods.filter(f=>!f.lost).length+' left',W-24,40,22,'#d1fae5','right',700);
+  if(G.combo>=8) text('Combo x'+(1+Math.floor(G.combo/8)),W/2,82,18,'#fde047','center',700); else text('Tap bugs to shoo them · don\'t tap 🐞',W/2,82,17,'#a7f3d0','center',600); }
+AK.init({ id:'bugpicnic', title:'Bug Picnic', icon:'🐜', W, H, accent:'#4ade80', sub:'Shoo the bugs, save the snacks',
+  modes:[{k:'classic',n:'Classic',d:'Last as long as you can'},{k:'rush',n:'Bug rush',d:'90 seconds, lots of bugs'},{k:'easy',n:'Sunny day',d:'Slower bugs, more food'}],
+  goals:[[600,'Score 600',50],[1500,'Score 1,500',200],[3000,'Score 3,000',600]],
+  how:'Bugs are crawling toward your picnic! <b>Tap</b> a bug to shoo it away. If a bug grabs food, tap it fast and the food goes back on the blanket. If it carries the food off the screen, that food is gone. 🪲 Beetles need 2 taps, 🕷️ spiders zig-zag and 🪰 flies are fast. <b>Don\'t tap the 🐞 ladybugs</b>, they\'re friends! Shoo bugs in a row for a combo bonus.',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(type==='down') tap(pt.x,pt.y); } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__BP={ get G(){ return G; }, update, tap, spawn };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

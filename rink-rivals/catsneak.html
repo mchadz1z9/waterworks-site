@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Cat Sneak</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Cat Sneak: a turn-based sneaking puzzle. Every time the cat takes a step, the guard dogs take a step too.
+   Grab the fish and get out the door without walking into a dog's line of sight. Bushes hide you. */
+(function(){
+const W=720, H=860;
+const {rr,text,clamp}=AK;
+/* # wall · . floor · C cat · F fish · E door · b bush (hides you, blocks sight)
+   > < ^ v  dog walking that way (turns around at walls) · a dog standing still and turning clockwise */
+const LEVELS=[
+ {n:'Kitchen',m:['#########','#C......#','#.###.#.#','#...>...#','#.#.#.#.#','#.....F.#','#E#######']},
+ {n:'Living room',m:['##########','#C..#....#','#.b.#.F..#','#...a....#','#.#####..#','#........#','#E########']},
+ {n:'Hallway',m:['###########','#C........#','#.#######.#','#>........#','#.#######.#','#.......<.#','#.#######.#','#....F....#','#########E#']},
+ {n:'Garden',m:['##########','#C.b..b..#','#........#','#.v..b.v.#','#........#','#b..##..b#','#...F....#','#.......E#','##########']},
+ {n:'Garage',m:['###########','#C...#....#','#.#a....#.#','#.#.....#.#','#...#.#...#','###.#F#.###','#...#.#...#','#.>.....b.#','#E#########']},
+ {n:'Library',m:['###########','#C.b.....E#','#.#######.#','#.<.......#','#.#######.#','#.......>.#','#.#######.#','#.b..F..b.#','###########']},
+ {n:'Basement',m:['###########','#C....b...#','#.##.#.##.#','#..a...a..#','#.##.#.##.#','#....F....#','#.##.#.##.#','#..^...^..#','#.##...##.#','#E........#','###########']},
+ {n:'Dog park',m:['############','#C..b...b..#','#.>........#','#...b..b...#','#........<.#','#.b..##..b.#','#....F.....#','#.>........#','#...b..b...#','#.........E#','############']}
+];
+const DIRS=[[0,-1],[1,0],[0,1],[-1,0]], DCH={'^':0,'>':1,'v':2,'<':3};
+let G=null, L=null;
+function parse(i){ const m=LEVELS[i].m, h=m.length, w=Math.max(...m.map(r=>r.length)); const grid=[], dogs=[]; let cat=null, fish=null, door=null;
+  for(let y=0;y<h;y++){ grid.push([]); for(let x=0;x<w;x++){ const c=m[y][x]||'#'; let t=c;
+    if(c==='C'){ cat={x,y}; t='.'; } else if(c==='F'){ fish={x,y}; t='.'; } else if(c==='E'){ door={x,y}; t='E'; }
+    else if(c in DCH){ dogs.push({x,y,d:DCH[c],walk:true}); t='.'; } else if(c==='a'){ dogs.push({x,y,d:0,walk:false}); t='.'; }
+    grid[y].push(t); } }
+  return {w,h,grid,dogs,cat,fish,door}; }
+const blocked=(L,x,y)=>x<0||y<0||x>=L.w||y>=L.h||L.grid[y][x]==='#'||L.grid[y][x]==='b'||L.grid[y][x]==='E';
+function stepDogs(L){ for(const d of L.dogs){ if(!d.walk){ d.d=(d.d+1)%4; continue; } const [dx,dy]=DIRS[d.d], nx=d.x+dx, ny=d.y+dy;
+    if(blocked(L,nx,ny)||L.dogs.some(o=>o!==d&&o.x===nx&&o.y===ny)) d.d=(d.d+2)%4; else { d.x=nx; d.y=ny; } } }
+function seenTiles(L){ const s=new Set(); for(const d of L.dogs){ s.add(d.x+','+d.y); const [dx,dy]=DIRS[d.d]; let x=d.x, y=d.y; for(let k=0;k<4;k++){ x+=dx; y+=dy; if(x<0||y<0||x>=L.w||y>=L.h) break; const t=L.grid[y][x]; if(t==='#'||t==='b') break; s.add(x+','+y); } } return s; }
+const caught=L=>L.grid[L.cat.y][L.cat.x]!=='b'&&seenTiles(L).has(L.cat.x+','+L.cat.y);
+function load(i){ L=parse(i); L.idx=i; L.moves=0; L.got=false; L.anim=0; L.msg=null; }
+function newGame(){ G={score:0,caughtN:0,moves:0,over:false,t:0,flash:0,fx:[]}; load(0); }
+function move(dx,dy){ if(!G||G.over||L.msg) return; const nx=L.cat.x+dx, ny=L.cat.y+dy;
+  if(dx||dy){ if(nx<0||ny<0||nx>=L.w||ny>=L.h) return; const t=L.grid[ny][nx]; if(t==='#') return; if(t==='E'&&!L.got){ AK.toast&&AK.toast('🐟 Grab the fish first!',1100); return; } L.cat.x=nx; L.cat.y=ny; L.face=dx<0?-1:dx>0?1:L.face; }
+  L.moves++; G.moves++; AK.tone(300+((L.moves%2)*80),.03,'square',.03);
+  if(!L.got&&L.cat.x===L.fish.x&&L.cat.y===L.fish.y){ L.got=true; AK.sfx('coin'); }
+  if(L.got&&L.cat.x===L.door.x&&L.cat.y===L.door.y){ const pts=Math.max(60,300-L.moves*6); G.score+=pts; L.msg={t:0,win:true,pts}; AK.sfx('win'); return; }
+  if(caught(L)) return bust();
+  stepDogs(L); if(caught(L)||L.dogs.some(d=>d.x===L.cat.x&&d.y===L.cat.y)) return bust(); }
+function bust(){ G.caughtN++; G.score=Math.max(0,G.score-50); G.flash=1; L.msg={t:0,win:false}; AK.sfx('hit'); AK.tone(160,.25,'sawtooth',.05); }
+function advance(){ if(!L.msg||L.msg.t<.5) return; if(L.msg.win){ if(L.idx+1>=LEVELS.length){ G.over=true; const sc=G.score+Math.max(0,1000-G.caughtN*100); AK.over({score:sc,win:true,txt:sc+' pts',title:'Master sneak! 🐱',stats:[['Levels',LEVELS.length],['Caught',G.caughtN],['Steps',G.moves]]}); } else load(L.idx+1); } else load(L.idx); }
+function update(dt){ if(!G) return; G.t+=dt; G.flash=Math.max(0,G.flash-dt*2); if(L&&L.msg) L.msg.t+=dt; }
+function geo(){ const top=150, bot=H-90, ts=Math.floor(Math.min((W-40)/L.w,(bot-top)/L.h)); return {ts,ox:Math.floor((W-ts*L.w)/2),oy:top+Math.floor((bot-top-ts*L.h)/2)}; }
+function draw(g){ g.fillStyle='#1c1917'; g.fillRect(0,0,W,H); if(!G||!L) return; const {ts,ox,oy}=geo(), seen=seenTiles(L);
+  for(let y=0;y<L.h;y++) for(let x=0;x<L.w;x++){ const t=L.grid[y][x], X=ox+x*ts, Y=oy+y*ts;
+    if(t==='#'){ g.fillStyle='#57534e'; g.fillRect(X,Y,ts,ts); g.fillStyle='#78716c'; g.fillRect(X,Y,ts,ts*.25); continue; }
+    g.fillStyle=(x+y)%2?'#d6c7a1':'#e7dcbc'; g.fillRect(X,Y,ts,ts);
+    if(seen.has(x+','+y)){ g.fillStyle='rgba(239,68,68,.35)'; g.fillRect(X,Y,ts,ts); }
+    g.font=Math.floor(ts*.8)+'px serif'; g.textAlign='center'; g.textBaseline='middle';
+    if(t==='b') g.fillText('🌳',X+ts/2,Y+ts/2+2); if(t==='E'){ g.fillStyle=L.got?'#22c55e':'#92400e'; g.fillRect(X+4,Y+4,ts-8,ts-8); g.fillText('🚪',X+ts/2,Y+ts/2+2); } }
+  g.font=Math.floor(ts*.75)+'px serif';
+  if(!L.got) g.fillText('🐟',ox+L.fish.x*ts+ts/2,oy+L.fish.y*ts+ts/2+Math.sin(G.t*4)*3);
+  for(const d of L.dogs){ const X=ox+d.x*ts+ts/2, Y=oy+d.y*ts+ts/2; g.fillText('🐶',X,Y); const [dx,dy]=DIRS[d.d]; g.fillStyle='#b91c1c'; g.beginPath(); g.arc(X+dx*ts*.42,Y+dy*ts*.42,ts*.1,0,6.28); g.fill(); }
+  const cX=ox+L.cat.x*ts+ts/2, cY=oy+L.cat.y*ts+ts/2; g.save(); g.translate(cX,cY); if(L.face===1) g.scale(-1,1); g.fillText(L.grid[L.cat.y][L.cat.x]==='b'?'':'🐱',0,0); g.restore();
+  if(L.grid[L.cat.y][L.cat.x]==='b'){ g.globalAlpha=.6; g.fillText('🐱',cX,cY); g.globalAlpha=1; }
+  if(L.got){ g.font=Math.floor(ts*.4)+'px serif'; g.fillText('🐟',cX+ts*.3,cY-ts*.3); }
+  if(G.flash>0){ g.fillStyle='rgba(239,68,68,'+(G.flash*.35)+')'; g.fillRect(0,0,W,H); }
+  text('Level '+(L.idx+1)+' · '+LEVELS[L.idx].n,W/2,40,28,'#fff','center',700);
+  text('⭐ '+G.score+'   👣 '+L.moves+'   🚨 '+G.caughtN,W/2,80,18,'#d6d3d1','center',600);
+  text(L.got?'Got the fish! Now get to the 🚪':'Grab the 🐟 and sneak out the 🚪 · red = a dog can see it',W/2,116,16,L.got?'#86efac':'#a8a29e','center',600);
+  text('Arrows / swipe to move · Space or tap the cat to wait · R restarts',W/2,H-40,15,'#a8a29e','center',600);
+  if(L.msg){ rr(W/2-230,H/2-80,460,150,22); g.fillStyle='rgba(12,10,9,.92)'; g.fill(); const w=L.msg.win;
+    text(w?'Sneaky! +'+L.msg.pts:'WOOF! You got spotted!',W/2,H/2-30,30,w?'#86efac':'#fca5a5','center',700);
+    text(w?(L.idx+1>=LEVELS.length?'Tap to finish':'Tap for the next level'):'Tap to try again (−50)',W/2,H/2+22,18,'#e7e5e4','center',600); } }
+let sw=null;
+AK.init({ id:'catsneak', title:'Cat Sneak', icon:'🐱', W, H, accent:'#fb923c', sub:'Sneak past the dogs, steal the fish',
+  modes:[{k:'classic',n:'Play',d:LEVELS.length+' sneaky levels'}],
+  goals:[[1200,'Score 1,200',50],[1900,'Score 1,900',200],[2350,'Sneak master: 2,350',600]],
+  how:'It\'s a turn puzzle: every time you take <b>one step</b>, every dog takes one step too. Dogs see <b>4 tiles</b> straight ahead (the red tiles). Walking dogs turn around at walls; standing dogs turn to the right each turn. Grab the 🐟 then get out the 🚪. Hide in 🌳 bushes. Move with <b>arrow keys</b>, WASD or <b>swipe</b>; <b>Space</b> (or tap the cat) waits a turn.',
+  boards:[{id:'best',name:'High score',mode:'max'}],
+  onStart:()=>newGame(), onQuit:()=>{ G=null; L=null; }, noRepeat:true,
+  onKey:(c,dn)=>{ if(!dn||!G) return; if(L&&L.msg){ if(c==='Space'||c==='Enter') advance(); return; }
+    const m={ArrowUp:[0,-1],KeyW:[0,-1],ArrowDown:[0,1],KeyS:[0,1],ArrowLeft:[-1,0],KeyA:[-1,0],ArrowRight:[1,0],KeyD:[1,0],Space:[0,0]}[c]; if(m) move(m[0],m[1]); if(c==='KeyR') load(L.idx); },
+  onPointer:(type,pt)=>{ if(!G||!L) return; if(type==='down'){ if(L.msg){ advance(); return; } sw={x:pt.x,y:pt.y}; return; }
+    if(type==='up'&&sw){ const dx=pt.x-sw.x, dy=pt.y-sw.y; sw=null; if(Math.hypot(dx,dy)>30){ if(Math.abs(dx)>Math.abs(dy)) move(Math.sign(dx),0); else move(0,Math.sign(dy)); return; }
+      const {ts,ox,oy}=geo(), cx=ox+L.cat.x*ts+ts/2, cy=oy+L.cat.y*ts+ts/2, ex=pt.x-cx, ey=pt.y-cy; if(Math.hypot(ex,ey)<ts*.6) return move(0,0); if(Math.abs(ex)>Math.abs(ey)) move(Math.sign(ex),0); else move(0,Math.sign(ey)); } } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__CS={ get G(){ return G; }, get L(){ return L; }, LEVELS, parse, stepDogs, caught, blocked, load, move, advance };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

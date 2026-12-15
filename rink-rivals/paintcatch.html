@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Paint Catch</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Paint Catch: paint is dripping from the sky! Slide your bucket under the drops, but only catch the ones
+   that match your bucket's color. Tap to switch colors. Fill buckets to finish paintings. */
+(function(){
+const W=720, H=900, BY=790, BW=110;
+const {rr,text,clamp,rand}=AK;
+const PAL=[['#ef4444','Red'],['#3b82f6','Blue'],['#facc15','Yellow'],['#22c55e','Green']];
+const MODES={classic:{cols:3,sp:220,acc:2.2,gap:.85,lives:3},four:{cols:4,sp:230,acc:2.6,gap:.8,lives:3},chill:{cols:2,sp:180,acc:1.2,gap:1,lives:5}};
+let G=null;
+function newGame(mode){ const M=MODES[mode]||MODES.classic; G={mode,M,x:W/2,tx:null,col:0,drops:[],fx:[],pops:[],t:0,spawn:.8,score:0,lives:M.lives,combo:0,best:0,fill:0,paintings:0,over:false,caught:0,splash:0}; }
+function spawn(){ const r=Math.random(), k=G.t>15&&r<.08?'ink':r<.13?'rainbow':'paint'; const c=Math.floor(rand(0,G.M.cols));
+  G.drops.push({x:rand(40,W-40),y:120,k,c,vy:(G.M.sp+G.t*G.M.acc)*rand(.85,1.15),wob:rand(0,6)}); }
+function cycle(){ if(!G||G.over) return; G.col=(G.col+1)%G.M.cols; AK.tone(400+G.col*120,.05,'triangle',.05); }
+function update(dt){ if(!G) return; G.t+=dt; for(const f of G.fx){ f.t+=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; f.vy+=600*dt; } G.fx=G.fx.filter(f=>f.t<.7); for(const p of G.pops){ p.t+=dt; p.y-=50*dt; } G.pops=G.pops.filter(p=>p.t<.9); G.splash=Math.max(0,G.splash-dt*2); if(G.over) return;
+  const mv=520*dt; if(AK.keys.has('ArrowLeft')||AK.keys.has('KeyA')){ G.x-=mv; G.tx=null; } if(AK.keys.has('ArrowRight')||AK.keys.has('KeyD')){ G.x+=mv; G.tx=null; }
+  if(G.tx!=null) G.x+=clamp(G.tx-G.x,-900*dt,900*dt); G.x=clamp(G.x,BW/2,W-BW/2);
+  G.spawn-=dt; if(G.spawn<=0){ spawn(); G.spawn=Math.max(.32,G.M.gap-G.t*.005)*rand(.75,1.25); }
+  for(const d of G.drops){ d.y+=d.vy*dt; d.wob+=dt*6;
+    if(d.y>BY-14&&d.y<BY+20&&Math.abs(d.x-G.x)<BW/2){ d.dead=true; const col=d.k==='ink'?'#111827':d.k==='rainbow'?'#fff':PAL[d.c][0];
+      for(let i=0;i<8;i++) G.fx.push({x:d.x,y:BY-10,vx:rand(-120,120),vy:rand(-260,-80),t:0,c:col});
+      if(d.k==='ink'||(d.k==='paint'&&d.c!==G.col)){ G.lives--; G.combo=0; G.splash=1; AK.sfx('hit'); G.pops.push({x:d.x,y:BY-40,t:0,s:d.k==='ink'?'Ink! 🖤':'Wrong color!',c:'#fca5a5'}); if(G.lives<=0) return end(); continue; }
+      G.caught++; G.combo++; G.best=Math.max(G.best,G.combo); const pts=(d.k==='rainbow'?30:10)*(1+Math.floor(G.combo/10)); G.score+=pts; G.fill+=d.k==='rainbow'?3:1; AK.tone(600+Math.min(15,G.combo)*25,.05,'triangle',.05);
+      G.pops.push({x:d.x,y:BY-40,t:0,s:'+'+pts,c:'#fde047'});
+      if(G.fill>=20){ G.fill=0; G.paintings++; G.score+=200; AK.sfx('win'); G.pops.push({x:W/2,y:H/2,t:0,s:'🖼️ Painting done! +200',c:'#86efac'}); if(G.paintings%3===0&&G.lives<G.M.lives){ G.lives++; } } }
+    else if(d.y>H+20) d.dead=true; }
+  G.drops=G.drops.filter(d=>!d.dead); }
+function end(){ G.over=true; const sc=G.score; setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Splat!',stats:[['Caught',G.caught],['Paintings',G.paintings],['Best combo',G.best],['Time',Math.floor(G.t)+'s']]}),600); }
+function draw(g){ const sky=g.createLinearGradient(0,0,0,H); sky.addColorStop(0,'#1e1b4b'); sky.addColorStop(1,'#831843'); g.fillStyle=sky; g.fillRect(0,0,W,H); if(!G) return;
+  g.fillStyle='#e2e8f0'; for(let i=0;i<7;i++){ const x=(i*130+G.t*12)%(W+120)-60; g.beginPath(); g.ellipse(x,118,70,18,0,0,6.28); g.fill(); }
+  g.fillStyle='#0f172a'; g.fillRect(0,BY+30,W,H-BY-30);
+  for(const d of G.drops){ const c=d.k==='ink'?'#111827':d.k==='rainbow'?`hsl(${(G.t*300)%360},90%,60%)`:PAL[d.c][0]; g.fillStyle=c; g.beginPath(); g.moveTo(d.x,d.y-22); g.quadraticCurveTo(d.x+14,d.y,d.x,d.y+12); g.quadraticCurveTo(d.x-14,d.y,d.x,d.y-22); g.fill();
+    if(d.k==='ink'){ g.strokeStyle='#64748b'; g.lineWidth=2; g.stroke(); } g.fillStyle='rgba(255,255,255,.5)'; g.beginPath(); g.arc(d.x-4,d.y-2,3,0,6.28); g.fill(); }
+  const c=PAL[G.col][0]; g.fillStyle='#cbd5e1'; g.beginPath(); g.moveTo(G.x-BW/2,BY-14); g.lineTo(G.x+BW/2,BY-14); g.lineTo(G.x+BW/2-12,BY+30); g.lineTo(G.x-BW/2+12,BY+30); g.closePath(); g.fill();
+  g.fillStyle=c; g.fillRect(G.x-BW/2+6,BY-14,BW-12,14); g.strokeStyle='#64748b'; g.lineWidth=3; g.beginPath(); g.arc(G.x,BY-14,BW/2-4,Math.PI,0); g.stroke();
+  for(const f of G.fx){ g.globalAlpha=1-f.t/.7; g.fillStyle=f.c; g.beginPath(); g.arc(f.x,f.y,5,0,6.28); g.fill(); } g.globalAlpha=1;
+  for(const p of G.pops){ g.globalAlpha=1-p.t/.9; text(p.s,p.x,p.y,22,p.c,'center',700); } g.globalAlpha=1;
+  if(G.splash>0){ g.fillStyle='rgba(239,68,68,'+G.splash*.25+')'; g.fillRect(0,0,W,H); }
+  text(G.score.toLocaleString(),W/2,40,34,'#fff','center',700); text('❤'.repeat(Math.max(0,G.lives)),24,40,26,'#f87171','left',700); text('🖼️ '+G.paintings,W-24,40,24,'#fff','right',700);
+  rr(W/2-150,70,300,16,8); g.fillStyle='rgba(255,255,255,.15)'; g.fill(); rr(W/2-150,70,300*G.fill/20,16,8); g.fillStyle='#86efac'; g.fill();
+  for(let i=0;i<G.M.cols;i++){ const x=W/2-(G.M.cols-1)*30+i*60; g.fillStyle=PAL[i][0]; g.beginPath(); g.arc(x,H-40,i===G.col?20:13,0,6.28); g.fill(); if(i===G.col){ g.strokeStyle='#fff'; g.lineWidth=3; g.stroke(); } }
+  if(G.t<4) text('Catch your color · tap to switch · dodge black ink',W/2,H/2,22,'#fff','center',700); }
+let dn=null;
+AK.init({ id:'paintcatch', title:'Paint Catch', icon:'🎨', W, H, accent:'#f472b6', sub:'Catch the drops that match your bucket',
+  modes:[{k:'classic',n:'Classic',d:'3 colors'},{k:'four',n:'Four colors',d:'Harder switching'},{k:'chill',n:'Chill',d:'2 colors, slower, 5 lives'}],
+  goals:[[800,'Score 800',50],[2500,'Score 2,500',200],[6000,'Score 6,000',600]],
+  how:'<b>Drag</b> (or use ← →) to slide your bucket. <b>Tap</b> (or press Space) to switch your bucket\'s color. Only catch drops that <b>match your color</b>. A wrong color or a 🖤 black ink drop costs a life. 🌈 Rainbow drops match everything and are worth extra. Fill the green bar to finish a painting for +200!',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onKey:(c,d)=>{ if(d&&(c==='Space'||c==='ArrowUp'||c==='KeyW')) cycle(); },
+  onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='down'){ dn={x:pt.x,t:G.t,moved:false}; return; }
+    if(type==='move'&&dn){ if(Math.abs(pt.x-dn.x)>14) dn.moved=true; if(dn.moved) G.tx=pt.x; return; }
+    if(type==='up'&&dn){ if(!dn.moved&&G.t-dn.t<.35) cycle(); dn=null; } } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__PC={ get G(){ return G; }, update, cycle, spawn };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

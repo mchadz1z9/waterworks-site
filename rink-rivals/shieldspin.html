@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Shield Spin</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<script src="arcadekit.js"></script>
+<script>
+/* Shield Spin: guard the glowing core. Spin your shield to block the red sparks, but let the gold stars in to power up. */
+(function(){
+const W=720, H=720, CX=360, CY=380, CORE=38, SR=96;
+const {rr,text,clamp,rand}=AK;
+const MODES={classic:{arcs:1,half:.62,sp:150,acc:3.2,gap:1.15,lives:3},twin:{arcs:2,half:.5,sp:165,acc:3.6,gap:.95,lives:3},zen:{arcs:1,half:.75,sp:120,acc:1.6,gap:1.3,lives:5}};
+let G=null;
+const wrapA=a=>{ while(a>Math.PI) a-=Math.PI*2; while(a<-Math.PI) a+=Math.PI*2; return a; };
+function newGame(mode){ const M=MODES[mode]||MODES.classic; G={mode,M,ang:-Math.PI/2,target:null,orbs:[],fx:[],rings:[],t:0,spawn:1,score:0,combo:0,best:0,lives:M.lives,over:false,blocked:0,stars:0,power:0,shake:0,lvl:1}; }
+function spawn(){ const sp=G.M.sp+G.t*G.M.acc, a=rand(0,Math.PI*2), R=470, kind=Math.random()<Math.min(.25,.12+G.t/600)?'star':(G.t>40&&Math.random()<.12?'fast':(G.t>70&&Math.random()<.1?'split':'spark'));
+  G.orbs.push({a,r:R,sp:kind==='fast'?sp*1.6:kind==='star'?sp*.85:sp,kind,wob:kind==='spark'&&G.t>25&&Math.random()<.3?rand(-.6,.6):0}); }
+function shieldHit(a){ for(let k=0;k<G.M.arcs;k++){ const sa=G.ang+k*Math.PI; if(Math.abs(wrapA(a-sa))<G.M.half+(G.power>0?.35:0)) return true; } return false; }
+function burst(x,y,c,n){ for(let i=0;i<n;i++){ const a=rand(0,6.28), s=rand(60,260); G.fx.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:0,c}); } }
+function update(dt){ if(!G) return; for(const f of G.fx){ f.t+=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; f.vx*=.96; f.vy*=.96; } G.fx=G.fx.filter(f=>f.t<.8);
+  for(const r of G.rings) r.t+=dt; G.rings=G.rings.filter(r=>r.t<.6); G.shake=Math.max(0,G.shake-dt*20); if(G.over) return;
+  G.t+=dt; G.power=Math.max(0,G.power-dt);
+  const turn=5.2*dt; if(AK.keys.has('ArrowLeft')||AK.keys.has('KeyA')) { G.ang-=turn; G.target=null; } if(AK.keys.has('ArrowRight')||AK.keys.has('KeyD')) { G.ang+=turn; G.target=null; }
+  if(G.target!=null){ const d=wrapA(G.target-G.ang); G.ang+=clamp(d,-14*dt,14*dt); }
+  G.ang=wrapA(G.ang);
+  G.spawn-=dt; if(G.spawn<=0){ spawn(); if(G.t>20&&Math.random()<Math.min(.45,G.t/200)) spawn(); G.spawn=Math.max(.38,G.M.gap-G.t*.006)*rand(.8,1.2); }
+  G.lvl=1+Math.floor(G.t/30);
+  for(const o of G.orbs){ const pr=o.r; o.r-=o.sp*dt; if(o.wob) o.a+=o.wob*dt;
+    if(o.kind!=='star'&&pr>SR+10&&o.r<=SR+10){ if(shieldHit(o.a)){ o.dead=true; G.blocked++; G.combo++; G.best=Math.max(G.best,G.combo); const pts=10*Math.min(8,1+Math.floor(G.combo/5)); G.score+=pts;
+        const x=CX+Math.cos(o.a)*SR, y=CY+Math.sin(o.a)*SR; burst(x,y,o.kind==='fast'?'#fb923c':'#f87171',10); AK.tone(500+Math.min(20,G.combo)*30,.05,'square',.05);
+        if(o.kind==='split'){ for(const d of [-.5,.5]) G.orbs.push({a:o.a+d,r:SR+150,sp:o.sp*.8,kind:'spark',wob:0}); } continue; } }
+    if(o.kind==='star'&&pr>SR+10&&o.r<=SR+10&&shieldHit(o.a)){ o.dead=true; burst(CX+Math.cos(o.a)*SR,CY+Math.sin(o.a)*SR,'#fde047',6); AK.tone(220,.08,'sine',.05); continue; }
+    if(o.r<=CORE+8){ o.dead=true;
+      if(o.kind==='star'){ G.stars++; G.score+=50; G.power=Math.min(8,G.power+4); G.rings.push({t:0,c:'#fde047'}); AK.sfx('power'); if(G.stars%5===0&&G.lives<G.M.lives+2){ G.lives++; AK.toast&&AK.toast('💛 Extra life!',1200); } }
+      else { G.lives--; G.combo=0; G.shake=1; G.rings.push({t:0,c:'#ef4444'}); AK.sfx('hit'); burst(CX,CY,'#ef4444',18); if(G.lives<=0) return end(); } } }
+  G.orbs=G.orbs.filter(o=>!o.dead); }
+function end(){ G.over=true; AK.sfx('boom'); burst(CX,CY,'#a78bfa',40); const sc=G.score;
+  setTimeout(()=>AK.over({score:sc,txt:sc.toLocaleString()+' pts',title:'Core down!',stats:[['Time',Math.floor(G.t)+'s'],['Blocked',G.blocked],['Stars',G.stars],['Best combo',G.best]]}),900); }
+function draw(g){ g.fillStyle='#070b1c'; g.fillRect(0,0,W,H); if(!G){ return; }
+  g.save(); if(G.shake>0) g.translate(rand(-6,6)*G.shake,rand(-6,6)*G.shake);
+  for(let i=0;i<60;i++){ const a=i*2.4+G.t*.02, r=(i*53)%420+60; g.fillStyle='rgba(148,163,184,'+(.15+((i*7)%10)/40)+')'; g.fillRect(CX+Math.cos(a)*r,CY+Math.sin(a)*r,2,2); }
+  g.strokeStyle='rgba(99,102,241,.15)'; g.lineWidth=1; for(const r of [SR,SR+80,SR+170,SR+260]){ g.beginPath(); g.arc(CX,CY,r,0,Math.PI*2); g.stroke(); }
+  for(const r of G.rings){ g.strokeStyle=r.c; g.globalAlpha=1-r.t/.6; g.lineWidth=6; g.beginPath(); g.arc(CX,CY,CORE+r.t*300,0,Math.PI*2); g.stroke(); } g.globalAlpha=1;
+  const pulse=1+Math.sin(G.t*4)*.05, cg=g.createRadialGradient(CX,CY,4,CX,CY,CORE*1.6); cg.addColorStop(0,'#fff'); cg.addColorStop(.35,G.power>0?'#fde047':'#a78bfa'); cg.addColorStop(1,'rgba(124,58,237,0)');
+  if(!G.over){ g.fillStyle=cg; g.beginPath(); g.arc(CX,CY,CORE*1.6*pulse,0,Math.PI*2); g.fill(); }
+  for(let k=0;k<G.M.arcs&&!G.over;k++){ const sa=G.ang+k*Math.PI, hw=G.M.half+(G.power>0?.35:0); g.lineCap='round'; g.strokeStyle=G.power>0?'rgba(253,224,71,.35)':'rgba(56,189,248,.3)'; g.lineWidth=26; g.beginPath(); g.arc(CX,CY,SR,sa-hw,sa+hw); g.stroke();
+    g.strokeStyle=G.power>0?'#fde047':'#38bdf8'; g.lineWidth=10; g.beginPath(); g.arc(CX,CY,SR,sa-hw,sa+hw); g.stroke(); }
+  for(const o of G.orbs){ const x=CX+Math.cos(o.a)*o.r, y=CY+Math.sin(o.a)*o.r;
+    if(o.kind==='star'){ g.save(); g.translate(x,y); g.rotate(G.t*3); g.fillStyle='#fde047'; g.beginPath(); for(let i=0;i<10;i++){ const rr2=i%2?6:14, a=i*Math.PI/5; g.lineTo(Math.cos(a)*rr2,Math.sin(a)*rr2); } g.closePath(); g.fill(); g.restore(); continue; }
+    const c=o.kind==='fast'?'#fb923c':o.kind==='split'?'#f472b6':'#ef4444'; g.fillStyle=c; g.globalAlpha=.25; g.beginPath(); g.arc(x,y,16,0,Math.PI*2); g.fill(); g.globalAlpha=1; g.beginPath(); g.arc(x,y,o.kind==='split'?11:8,0,Math.PI*2); g.fill();
+    if(o.kind==='split'){ g.fillStyle='#fff'; g.fillRect(x-1,y-7,2,14); } }
+  for(const f of G.fx){ g.globalAlpha=1-f.t/.8; g.fillStyle=f.c; g.fillRect(f.x-3,f.y-3,6,6); } g.globalAlpha=1; g.restore();
+  text(G.score.toLocaleString(),CX,40,34,'#fff','center',700);
+  text('❤'.repeat(Math.max(0,G.lives)),24,40,26,'#f87171','left',700); text('Wave '+G.lvl,W-24,40,20,'#a5b4fc','right',700);
+  if(G.combo>=5) text('Combo x'+Math.min(8,1+Math.floor(G.combo/5)),CX,78,20,'#fde047','center',700);
+  if(G.power>0) text('⭐ Big shield '+Math.ceil(G.power)+'s',CX,H-30,18,'#fde047','center',700);
+  if(G.t<4&&!G.over) text('Block 🔴 sparks · let ⭐ stars in!',CX,H-60,22,'#e2e8f0','center',700); }
+AK.init({ id:'shieldspin', title:'Shield Spin', icon:'🛡️', W, H, accent:'#38bdf8', sub:'Spin the shield, guard the core',
+  modes:[{k:'classic',n:'Classic',d:'One shield, 3 lives'},{k:'twin',n:'Twin shields',d:'Two smaller shields, faster sparks'},{k:'zen',n:'Chill',d:'Bigger shield, slower, 5 lives'}],
+  goals:[[800,'Score 800',50],[2500,'Score 2,500',200],[6000,'Score 6,000',600]],
+  how:'Your glowing core is under attack! <b>Drag</b> or point anywhere to aim your shield (or use <b>← →</b>). <b>Block</b> the red sparks before they hit the core. <b>Let the gold ⭐ stars through</b>: they give points and make your shield bigger for a few seconds. Every 5 stars gives an extra life. Orange sparks are fast and pink ones split in two!',
+  boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
+  onStart:m=>newGame(m), onQuit:()=>{ G=null; },
+  onPointer:(type,pt)=>{ if(!G||G.over) return; if(type==='down'||(type==='move'&&(pt.buttons||1))) G.target=Math.atan2(pt.y-CY,pt.x-CX); } });
+AK.loop(dt=>update(Math.min(dt,1/30)),draw);
+if(/[?&]test\b/.test(location.search)) window.__SS={ get G(){ return G; }, update, shieldHit };
+})();
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
