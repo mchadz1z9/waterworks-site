@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,pool,label} from './ak3d.js';
 /* Push Box: a warehouse pushing puzzle. Every room is built backwards from the solved state, so it can always be solved,
    and a breadth-first solver works out the fewest moves (par). */
 (function(){
@@ -63,24 +65,46 @@ function geo(){ const n=G.L.n, S=Math.min(580,560), cs=Math.floor(S/n); return {
 function btns(){ if(G.done) return [{k:'next',x:W/2-130,y:H-92,w:260,h:64,l:G.level>=G.c.lv?'Finish':'Next room →'}];
   return [{k:'undo',x:24,y:H-92,w:180,h:64,l:'↶ Undo'},{k:'restart',x:230,y:H-92,w:180,h:64,l:'⟲ Restart'},{k:'hint',x:436,y:H-92,w:180,h:64,l:'💡 Hint'}]; }
 function update(dt){ if(!G) return; G.t+=dt; G.doneT+=dt; }
-function draw(g){ g.fillStyle='#292524'; g.fillRect(0,0,W,H); if(!G||!G.L) return; const {n,cs,ox,oy}=geo();
+const U=1/40; let V, room=null, roomM=null, crates=[], worker, hintG; const disp={};
+function build3d(){ V=view3d({unit:U,bg:0x1c1917,cam:[0,27,11.5],look:[0,0,.7],fov:42,ground:null,groundTint:0x44403c});
+  V.sun.position.set(-6,16,8);
+  const fl=box(40,.4,40,0x292524,{roughness:1}); V.put(fl,W/2,H/2,-.45); V.board.add(fl);
+  const body=box(.5,.55,.36,0x2563eb,{roughness:.5}); body.position.y=.55; const head=sph(.22,0xfde68a,{roughness:.6},16); head.position.y=1.03;
+  const hat=sph(.25,0xf97316,{roughness:.4},16,); hat.scale.set(1,.55,1); hat.position.y=1.13; const brim=cyl(.3,.3,.03,0xf97316,{},16); brim.position.set(0,1.1,.06);
+  const eyes=group(); for(const sx of [-1,1]){ const e=sph(.035,0x1c1917,{},8); e.position.set(sx*.08,1.05,.2); eyes.add(e); }
+  const legs=group(); for(const sx of [-1,1]){ const l=box(.16,.3,.18,0x1e3a8a,{}); l.position.set(sx*.13,.15,0); legs.add(l); }
+  const arms=group(); for(const sx of [-1,1]){ const a=box(.12,.42,.12,0x2563eb,{}); a.position.set(sx*.33,.6,.08); arms.add(a); }
+  worker=group(body,head,hat,brim,eyes,legs,arms); worker.userData={legs,arms}; V.board.add(worker);
+  hintG=group(...['➡️','⬅️','⬇️','⬆️'].map(e=>label(e,1))); V.board.add(hintG);
+}
+function crateMesh(){ const g=group(); const b=box(.9,.9,.9,0xd97706,{roughness:.7}); b.position.y=.45; g.add(b);
+  const ed=0x78350f; for(const [w,h,d,x,y,z] of [[.94,.1,.1,0,.88,.42],[.94,.1,.1,0,.88,-.42],[.1,.1,.94,.42,.88,0],[.1,.1,.94,-.42,.88,0],[.94,.1,.1,0,.05,.42],[.94,.1,.1,0,.05,-.42],[.1,.1,.94,.42,.05,0],[.1,.1,.94,-.42,.05,0]]){ const e=box(w,h,d,ed,{roughness:.8}); e.position.set(x,y,z); g.add(e); }
+  const x1=box(1.15,.08,.03,ed); x1.rotation.z=Math.PI/4; x1.position.set(0,.45,.46); const x2=x1.clone(); x2.rotation.z=-Math.PI/4; g.add(x1,x2); g.userData.b=b; return g; }
+function buildRoom(){ if(roomM) V.board.remove(roomM); roomM=group(); const {n,cs,ox,oy}=geo(), c=cs*U, L=G.L;
+  for(let i=0;i<n*n;i++){ const x=ox+(i%n+.5)*cs, y=oy+((i/n|0)+.5)*cs;
+    if(L.wall[i]){ const inner=[1,-1,n,-n,n+1,n-1,-n+1,-n-1].some(d=>{ const j=i+d; return j>=0&&j<n*n&&Math.abs((j%n)-(i%n))<=1&&!L.wall[j]; }); if(!inner) continue;
+      const w=box(c,c*.6,c,0x57534e,{roughness:.85}); V.put(w,x,y,c*.3); roomM.add(w); const t=box(c*1.001,.06,c*1.001,0x78716c,{roughness:.8}); V.put(t,x,y,c*.6+.03); roomM.add(t); continue; }
+    const t=box(c*.98,.06,c*.98,((i%n)+(i/n|0))%2?0xe7e5e4:0xd6d3d1,{roughness:.8}); t.castShadow=false; t.receiveShadow=true; V.put(t,x,y,.03); roomM.add(t);
+    if(L.goals.includes(i)){ const r=torus(c*.28,.05,0x16a34a,{emissive:0x16a34a,emissiveIntensity:.5}); r.rotation.x=Math.PI/2; V.put(r,x,y,.07); const d=cyl(c*.27,c*.27,.02,0x86efac,{transparent:true,opacity:.6},20); V.put(d,x,y,.065); roomM.add(r,d); } }
+  V.board.add(roomM); crates.forEach(m=>V.board.remove(m)); crates=G.boxes.map(()=>{ const m=crateMesh(); V.board.add(m); return m; }); room=G.L; disp.p=null; disp.b=[]; }
+function cellXY(i){ const {n,cs,ox,oy}=geo(); return [ox+(i%n+.5)*cs, oy+((i/n|0)+.5)*cs]; }
+function draw(g){ g.clearRect(0,0,W,H); if(!G||!G.L){ if(V){ worker.visible=false; V.render(1/60); } return; } const {n,cs,ox,oy}=geo(), c=cs*U;
+  if(room!==G.L) buildRoom();
+  const k=.35; const [tx,ty]=cellXY(G.p); if(!disp.p) disp.p=[tx,ty]; const moving=Math.hypot(tx-disp.p[0],ty-disp.p[1])>1; disp.p[0]+=(tx-disp.p[0])*k; disp.p[1]+=(ty-disp.p[1])*k;
+  worker.visible=true; V.put(worker,disp.p[0],disp.p[1],.06); worker.scale.setScalar(c*1.15); const dx=tx-disp.p[0], dy=ty-disp.p[1]; if(moving) worker.rotation.y=Math.atan2(dx,dy);
+  const sw=moving?Math.sin(G.t*20)*.5:0; worker.userData.legs.children.forEach((l,i)=>l.rotation.x=i?sw:-sw); worker.userData.arms.children.forEach((a,i)=>a.rotation.x=moving?-.9:(i?-sw:sw));
+  G.boxes.forEach((b,i)=>{ const [x,y]=cellXY(b); const d=disp.b[i]||(disp.b[i]=[x,y]); d[0]+=(x-d[0])*k; d[1]+=(y-d[1])*k; const m=crates[i]; V.put(m,d[0],d[1],.06); m.scale.setScalar(c*.95);
+    const on=onGoal(b); m.userData.b.material=mat(on?0x22c55e:0xd97706,{roughness:.7,emissive:on?0x166534:0,emissiveIntensity:on?.35:0}); });
+  hintG.children.forEach((h,i)=>h.visible=G.hint===i); if(G.hint!=null&&G.hint>=0){ const D=[[1,0],[-1,0],[0,1],[0,-1]][G.hint]; V.put(hintG,tx+D[0]*cs,ty+D[1]*cs,c*1.4+.15*Math.sin(G.t*8)); }
+  V.render(1/60);
+  rr(12,10,W-24,108,16); g.fillStyle='rgba(28,25,23,.7)'; g.fill();
   T('Room '+G.level+' / '+G.c.lv,24,40,26,'#fafaf9','left',700); T(G.score.toLocaleString()+' pts',W-24,40,26,'#fbbf24','right',700);
   T('Moves '+G.moves,24,92,22,'#d6d3d1','left',600); T('Par '+G.L.par,W-24,92,22,'#a8a29e','right',600);
-  for(let i=0;i<n*n;i++){ const x=ox+(i%n)*cs, y=oy+(i/n|0)*cs;
-    if(G.L.wall[i]){ const inner=[1,-1,n,-n,n+1,n-1,-n+1,-n-1].some(d=>{ const j=i+d; return j>=0&&j<n*n&&Math.abs((j%n)-(i%n))<=1&&!G.L.wall[j]; }); if(!inner) continue; g.fillStyle='#57534e'; g.fillRect(x,y,cs,cs); g.fillStyle='#78716c'; g.fillRect(x+2,y+2,cs-4,cs*.3); g.strokeStyle='#44403c'; g.lineWidth=2; g.strokeRect(x+1,y+1,cs-2,cs-2); continue; }
-    g.fillStyle=((i%n)+(i/n|0))%2?'#e7e5e4':'#d6d3d1'; g.fillRect(x,y,cs,cs);
-    if(G.L.goals.includes(i)){ g.strokeStyle='#16a34a'; g.lineWidth=4; g.beginPath(); g.arc(x+cs/2,y+cs/2,cs*.26,0,7); g.stroke(); g.fillStyle='rgba(22,163,74,.25)'; g.fill(); } }
-  for(const b of G.boxes){ const x=ox+(b%n)*cs, y=oy+(b/n|0)*cs, on=onGoal(b); rr(x+5,y+5,cs-10,cs-10,8); g.fillStyle=on?'#22c55e':'#d97706'; g.fill(); g.strokeStyle=on?'#14532d':'#78350f'; g.lineWidth=3; g.stroke();
-    g.beginPath(); g.moveTo(x+12,y+12); g.lineTo(x+cs-12,y+cs-12); g.moveTo(x+cs-12,y+12); g.lineTo(x+12,y+cs-12); g.stroke(); if(on) T('✓',x+cs/2,y+cs/2,cs*.45,'#fff','center',700); }
-  const px=ox+(G.p%n)*cs+cs/2, py=oy+(G.p/n|0)*cs+cs/2; const bob=Math.sin(G.t*6)*1.5;
-  g.fillStyle='#2563eb'; rr(px-cs*.3,py-cs*.2+bob,cs*.6,cs*.5,cs*.14); g.fill(); g.fillStyle='#fde68a'; g.beginPath(); g.arc(px,py-cs*.22+bob,cs*.2,0,7); g.fill();
-  g.fillStyle='#1c1917'; g.beginPath(); g.arc(px+G.face*cs*.07,py-cs*.24+bob,cs*.035,0,7); g.fill(); g.fillStyle='#f97316'; g.fillRect(px-cs*.22,py-cs*.42+bob,cs*.44,cs*.08);
-  if(G.hint!=null&&G.hint>=0){ const D=[[1,0],[-1,0],[0,1],[0,-1]][G.hint]; const a=.5+.5*Math.sin(G.t*8); g.globalAlpha=a; T(['➡️','⬅️','⬇️','⬆️'][G.hint],px+D[0]*cs,py+D[1]*cs,cs*.5,'#fff','center',700); g.globalAlpha=1; }
-  if(G.hint===-1) T('Stuck! Undo or restart.',W/2,oy+n*cs+30,22,'#fca5a5','center',700);
+  if(G.hint===-1) T('Stuck! Undo or restart.',W/2,H-120,22,'#fca5a5','center',700);
   if(G.done){ g.globalAlpha=Math.min(1,G.doneT*3); rr(W/2-200,H/2-80,400,130,20); g.fillStyle='rgba(22,101,52,.94)'; g.fill(); T('Room clear! +'+G.lastPts,W/2,H/2-38,32,'#fff','center',700); T('★'.repeat(G.lastStars)+'☆'.repeat(3-G.lastStars),W/2,H/2+10,34,'#fde047','center',700); g.globalAlpha=1; }
   for(const b of btns()){ rr(b.x,b.y,b.w,b.h,16); g.fillStyle=b.k==='next'?'#16a34a':'#57534e'; g.fill(); T(b.l,b.x+b.w/2,b.y+b.h/2,24,'#fff','center',700); } }
 let sw=null;
-AK.init({ id:'pushbox', title:'Push Box', icon:'📦', W, H, accent:'#d97706', sub:'Shove every crate onto a green spot',
+AK.init({ id:'pushbox', title:'Push Box 3D', icon:'📦', W, H, accent:'#d97706', sub:'Shove every crate onto a green spot',
   modes:[{k:'classic',n:'Classic',d:'3 crates, 10 rooms'},{k:'easy',n:'Easy',d:'2 crates, 8 rooms'},{k:'hard',n:'Hard',d:'4 crates, 10 rooms'}], daily:{mode:'classic'},
   goals:[[2500,'Score 2,500',50],[5500,'Score 5,500',200],[6500,'Score 6,500 on Hard',600]],
   how:'Walk with the <b>arrow keys</b>, a <b>swipe</b>, or by <b>tapping</b> next to the worker. Walk into a crate to push it. You can only push, never pull, so watch out for corners! Get every crate onto a <b>green spot</b>. Beat the par move count for 3 stars. A hint caps the room at 1 star.',
@@ -91,7 +115,8 @@ AK.init({ id:'pushbox', title:'Push Box', icon:'📦', W, H, accent:'#d97706', s
     if(type==='down'){ for(const b of btns()) if(pt.x>=b.x&&pt.x<=b.x+b.w&&pt.y>=b.y&&pt.y<=b.y+b.h){ ({next,undo,restart,hint})[b.k](); AK.sfx('click'); sw=null; return; } sw={x:pt.x,y:pt.y}; return; }
     if(type==='up'&&sw){ const dx=pt.x-sw.x, dy=pt.y-sw.y; sw=null; if(G.done) return; const {cs,ox,oy,n}=geo();
       if(Math.hypot(dx,dy)>30) move(Math.abs(dx)>Math.abs(dy)?(dx>0?0:1):(dy>0?2:3));
-      else { const px=ox+(G.p%n)*cs+cs/2, py=oy+(G.p/n|0)*cs+cs/2; const ex=pt.x-px, ey=pt.y-py; if(Math.hypot(ex,ey)>cs*.4) move(Math.abs(ex)>Math.abs(ey)?(ex>0?0:1):(ey>0?2:3)); } } } });
+      else { if(V) pt=V.toGame(pt,.1); const px=ox+(G.p%n)*cs+cs/2, py=oy+(G.p/n|0)*cs+cs/2; const ex=pt.x-px, ey=pt.y-py; if(Math.hypot(ex,ey)>cs*.4) move(Math.abs(ex)>Math.abs(ey)?(ex>0?0:1):(ey>0?2:3)); } } } });
+build3d();
 AK.loop(update,draw);
 if(/[?&]test\b/.test(location.search)) window.__PB={ get G(){ return G; }, move, solve, next, undo, restart, hint };
 })();
