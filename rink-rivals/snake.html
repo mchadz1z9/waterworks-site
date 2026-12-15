@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,cone,torus,group,label,pool,particles} from './ak3d.js';
 /* Snake Arena: grid snake with smooth sliding movement and three modes.
    Classic: solo, eat to grow, the game speeds up. Maze: walls and portal pairs, a new layout every 10 apples.
    Arena: you and three computer snakes; hitting any body ends a snake, and a fallen snake becomes food.
@@ -92,39 +94,54 @@ function update(dt){ G.t+=dt; G.shake=Math.max(0,G.shake-dt); if(G.slowT>0) G.sl
 function segPos(s,i){ const k=G.over||!s.alive?1:(G.frac||0); const cur=s.body[i], prev=s.body[i+1]||cur; let px=prev[0], py=prev[1];
   if(Math.abs(cur[0]-px)>1) px=cur[0]; if(Math.abs(cur[1]-py)>1) py=cur[1];   /* wrapped or ported: don't slide across the screen */
   const t=i===0?k:k; return [lerp(px,cur[0],t)*CS+CS/2, OY+lerp(py,cur[1],t)*CS+CS/2]; }
-function drawSnake(g,s){ const [c1,c2]=SNAKE_COL[s.ci], n=s.body.length; g.save(); if(!s.alive) g.globalAlpha=.25;
-  for(let i=n-1;i>=0;i--){ const [x,y]=segPos(s,i), r=CS*.46*(i===0?1.05:lerp(.95,.62,i/n)); g.fillStyle=i%2?c1:c2; g.beginPath(); g.arc(x,y,r,0,7); g.fill(); }
-  const [hx,hy]=segPos(s,0), d=s.dir, px=-d[1], py=d[0];
-  g.fillStyle='#fff'; for(const k of [-1,1]){ g.beginPath(); g.arc(hx+d[0]*4+px*k*5,hy+d[1]*4+py*k*5,4,0,7); g.fill(); } g.fillStyle='#111'; for(const k of [-1,1]){ g.beginPath(); g.arc(hx+d[0]*5.5+px*k*5,hy+d[1]*5.5+py*k*5,2,0,7); g.fill(); }
-  if(s.alive&&Math.floor(G.t*3)%4===0){ g.strokeStyle='#ef4444'; g.lineWidth=2; g.beginPath(); g.moveTo(hx+d[0]*11,hy+d[1]*11); g.lineTo(hx+d[0]*17,hy+d[1]*17); g.stroke(); }
-  if(G.mode==='arena'){ text(s.name,hx,hy-18,13,c1,'center',700); }
-  g.restore(); }
-function draw(g){ g.fillStyle='#0b1324'; g.fillRect(0,0,W,H); if(!G){ for(let y=0;y<GH;y++) for(let x=0;x<GW;x++){ g.fillStyle=(x+y)%2?'#12203a':'#0f1b33'; g.fillRect(x*CS,OY+y*CS,CS,CS); } return; }
-  g.save(); if(G.shake>0) g.translate(rand(-4,4)*G.shake*2,rand(-4,4)*G.shake*2);
-  for(let y=0;y<GH;y++) for(let x=0;x<GW;x++){ g.fillStyle=(x+y)%2?'#14233f':'#112038'; g.fillRect(x*CS,OY+y*CS,CS,CS); }
-  if(G.mode==='classic'){ g.strokeStyle='#ef4444'; g.lineWidth=3; g.strokeRect(1.5,OY+1.5,W-3,GH*CS-3); }
-  if(G.maze){ for(const k of G.maze.walls){ const [x,y]=k.split(',').map(Number); g.fillStyle='#475569'; rr(x*CS+1,OY+y*CS+1,CS-2,CS-2,5); g.fill(); g.fillStyle='#64748b'; rr(x*CS+3,OY+y*CS+2,CS-6,8,4); g.fill(); }
-    G.maze.por.forEach((pr,i)=>{ for(const [x,y] of pr){ const cx=x*CS+CS/2, cy=OY+y*CS+CS/2; g.save(); g.translate(cx,cy); g.rotate(G.t*3*(i?1:-1)); g.strokeStyle=i?'#c084fc':'#22d3ee'; g.lineWidth=3; for(let k=0;k<3;k++){ g.beginPath(); g.arc(0,0,4+k*3.5,k,k+4); g.stroke(); } g.restore(); } }); }
-  for(const f of G.food){ const x=f.x*CS+CS/2, y=OY+f.y*CS+CS/2, b=Math.sin(f.t*5)*1.5; if(f.life<3&&Math.floor(f.t*8)%2) continue;
-    if(f.k==='bits'){ g.fillStyle='#fde68a'; g.beginPath(); g.arc(x,y,4,0,7); g.fill(); continue; }
-    const c=f.k==='gold'?'#facc15':f.k==='slow'?'#22d3ee':'#ef4444'; g.shadowColor=c; g.shadowBlur=10; g.fillStyle=c; g.beginPath(); g.arc(x,y+1,CS*.38+b*.3,0,7); g.fill(); g.shadowBlur=0;
-    g.fillStyle='rgba(255,255,255,.45)'; g.beginPath(); g.arc(x-3,y-3,3,0,7); g.fill(); g.fillStyle='#16a34a'; g.beginPath(); g.ellipse(x+3,y-9,4,2,-.5,0,7); g.fill(); g.strokeStyle='#713f12'; g.lineWidth=2; g.beginPath(); g.moveTo(x,y-6); g.lineTo(x+1,y-10); g.stroke(); }
-  for(const s of G.snakes) if(!s.alive) drawSnake(g,s); for(const s of G.snakes) if(s.alive) drawSnake(g,s);
-  for(const f of G.fx){ g.globalAlpha=Math.min(1,f.t*2.5); g.fillStyle=f.c; g.beginPath(); g.arc(f.x,f.y,f.s,0,7); g.fill(); g.globalAlpha=1; }
-  for(const t of G.texts){ g.globalAlpha=Math.min(1,t.life*2); text(t.t,t.x,t.y,18,'#fff','center',700); g.globalAlpha=1; }
-  g.restore();
-  g.fillStyle='#0a1222'; g.fillRect(0,0,W,OY); const me=G.snakes[0];
+let V=null, M3=null;
+function build3d(){ V=view3d({unit:1/40,bg:0x060d1c,cam:[0,17.5,13],look:[0,0,.9],ground:0x0f1b33,groundPad:60,groundTint:0x0b1324});
+  const T=V.THREE, u=CS/40;
+  const tiles=new T.InstancedMesh(new T.BoxGeometry(u*.96,.06,u*.96),mat(0xffffff),GW*GH); let i=0; const m4=new T.Matrix4();
+  for(let y=0;y<GH;y++) for(let x=0;x<GW;x++){ m4.makeTranslation((x*CS+CS/2-W/2)/40,.0,(OY+y*CS+CS/2-H/2)/40); tiles.setMatrixAt(i,m4); tiles.setColorAt(i,new T.Color((x+y)%2?0x24406e:0x1c3459)); i++; } tiles.receiveShadow=true; V.board.add(tiles);
+  const border=new T.Group(); const bw=(w,d,x,y)=>{ const b=box(w,.5,d,0xef4444,{emissive:0x7f1d1d,emissiveIntensity:.5}); V.put(b,x,y,.25); border.add(b); };
+  bw(W/40+.3,.15,W/2,OY-2); bw(W/40+.3,.15,W/2,H+2); bw(.15,GH*u,-2,OY+GH*CS/2); bw(.15,GH*u,W+2,OY+GH*CS/2); V.board.add(border);
+  const wallG=new T.Group(), porG=new T.Group(); V.board.add(wallG); V.board.add(porG);
+  M3={border,wallG,porG,mazeKey:null,snakes:new Map(),food:pool(V.board,f=>foodMesh(f)),fx:pool(V.board,f=>{ const m=sph(.1,f.c,{emissive:f.c,emissiveIntensity:.5},6); m.castShadow=false; return m; })}; }
+function foodMesh(f){ const T=V.THREE, g=new T.Group(), u=CS/40;
+  if(f.k==='bits'){ const b=sph(u*.16,0xfde68a,{emissive:0xfbbf24,emissiveIntensity:.3},8); b.position.y=u*.16; g.add(b); return g; }
+  if(f.k==='slow'){ const c=new T.Mesh(new T.OctahedronGeometry(u*.36),mat(0x22d3ee,{emissive:0x0891b2,emissiveIntensity:.6,roughness:.1})); c.position.y=u*.45; c.castShadow=true; g.add(c); g.userData.spin=c; return g; }
+  const col=f.k==='gold'?0xfacc15:0xef4444, ap=sph(u*.38,col,{emissive:f.k==='gold'?0xca8a04:0x450a0a,emissiveIntensity:.35,roughness:.3,metalness:f.k==='gold'?.6:0},16); ap.position.y=u*.4;
+  const st=cyl(u*.04,u*.04,u*.22,0x713f12,{},6); st.position.y=u*.85; const lf=sph(u*.12,0x16a34a,{},8); lf.scale.set(1.6,.4,1); lf.position.set(u*.12,u*.86,0); g.add(ap,st,lf); return g; }
+function snakeMeshes(s){ let e=M3.snakes.get(s); if(!e){ e={segs:[],grp:new V.THREE.Group(),c1:SNAKE_COL[s.ci][0],c2:SNAKE_COL[s.ci][1]}; V.board.add(e.grp); M3.snakes.set(s,e);
+    const head=new V.THREE.Group(); const hb=sph(1,e.c2,{roughness:.35},18); head.add(hb); for(const k of [-1,1]){ const w=sph(.32,0xffffff,{},10); w.position.set(.55,.45,k*.42); const p=sph(.16,0x111827,{},8); p.position.set(.78,.5,k*.45); head.add(w,p); } const tg=box(.6,.05,.12,0xef4444); tg.position.set(1.2,-.1,0); tg.userData.tongue=1; head.add(tg); e.head=head; e.grp.add(head); }
+  return e; }
+function syncSnake(s){ const e=snakeMeshes(s), n=s.body.length, u=CS/40;
+  while(e.segs.length<n-1){ const i=e.segs.length; const m=sph(1,i%2?e.c1:e.c2,{roughness:.4},12); e.grp.add(m); e.segs.push(m); }
+  e.segs.forEach((m,i)=>{ m.visible=i<n-1; });
+  for(let i=0;i<n;i++){ const [x,y]=segPos(s,i), r=u*.46*(i===0?1.05:lerp(.95,.62,i/n)); const m=i===0?e.head:e.segs[i-1]; V.put(m,x,y,r); m.scale.setScalar(i===0?r:r); }
+  e.head.rotation.y=-Math.atan2(s.dir[1],s.dir[0]); e.head.children.forEach(c=>{ if(c.userData.tongue) c.visible=s.alive&&Math.floor(G.t*3)%4===0; });
+  e.grp.traverse(o=>{ if(o.material&&o.material.transparent!==!s.alive){ } }); e.grp.visible=s.alive||Math.floor(G.t*6)%2===0||G.over; }
+function syncMaze(){ const k=G&&G.maze?G.level:'none'; if(M3.mazeKey===k) return; M3.mazeKey=k; M3.wallG.clear(); M3.porG.clear(); if(!G||!G.maze) return; const u=CS/40;
+  for(const key of G.maze.walls){ const [x,y]=key.split(',').map(Number); const w=box(u*.94,u*.9,u*.94,0x475569,{roughness:.7}); V.put(w,x*CS+CS/2,OY+y*CS+CS/2,u*.45); M3.wallG.add(w); }
+  G.maze.por.forEach((pr,i)=>{ for(const [x,y] of pr){ const t=torus(u*.36,u*.08,i?0xc084fc:0x22d3ee,{emissive:i?0x9333ea:0x0891b2,emissiveIntensity:.9}); V.put(t,x*CS+CS/2,OY+y*CS+CS/2,u*.5); t.userData.spin=i?1:-1; M3.porG.add(t); } }); }
+function draw(g){ g.clearRect(0,0,W,H); if(!V) return; const dt=1/60;
+  M3.border.visible=!!G&&G.mode==='classic'; syncMaze(); M3.porG.children.forEach(t=>{ t.rotation.y+=dt*3*t.userData.spin; t.rotation.x=Math.PI/2+Math.sin(AK.t*2)*.3; });
+  for(const [s,e] of M3.snakes) if(!G||!G.snakes.includes(s)){ V.board.remove(e.grp); M3.snakes.delete(s); }
+  if(G) for(const s of G.snakes) syncSnake(s);
+  M3.food(G?G.food:[],(m,f)=>{ V.put(m,f.x*CS+CS/2,OY+f.y*CS+CS/2,Math.sin(f.t*5)*.05); m.visible=!(f.life<3&&Math.floor(f.t*8)%2); m.rotation.y=f.t*1.5; });
+  M3.fx(G?G.fx:[],(m,f)=>{ V.put(m,f.x,f.y,.3+f.t); m.scale.setScalar(f.s/4); });
+  if(G&&G.shake>.3) V.shake(G.shake);
+  V.render(dt); if(!G) return;
+  for(const t of G.texts){ const q=V.toScreen(t.x,t.y,1); g.globalAlpha=Math.min(1,t.life*2); text(t.t,q.x,q.y,18,'#fff','center',700); g.globalAlpha=1; }
+  if(G.mode==='arena') for(const s of G.snakes){ if(!s.alive) continue; const [hx,hy]=segPos(s,0), q=V.toScreen(hx,hy,1.2); text(s.name,q.x,q.y-10,13,SNAKE_COL[s.ci][0],'center',700); }
+  g.fillStyle='rgba(10,18,34,.85)'; g.fillRect(0,0,W,OY); const me=G.snakes[0];
   if(G.mode==='arena'){ const sorted=G.snakes.slice().sort((a,b)=>b.score-a.score); sorted.forEach((s,i)=>{ const x=14+i*236; g.fillStyle=SNAKE_COL[s.ci][0]; g.globalAlpha=s.alive?1:.4; g.beginPath(); g.arc(x+8,OY/2,7,0,7); g.fill(); text(`${i+1}. ${s.name}  ${s.score}`,x+22,OY/2,16,s.cpu?'#cbd5e1':'#fff','left',700,false); g.globalAlpha=1; }); }
   else { text('🍎 '+me.score,14,OY/2,20,'#fff','left',800,false); text('Length '+me.body.length,150,OY/2,16,'#94a3b8','left',600,false); text(G.mode==='maze'?`Maze ${G.level+1} · next in ${10-me.eaten%10}`:`Speed ${Math.round(.13/G.speed*100)}%`,W-14,OY/2,16,'#94a3b8','right',600,false); if(G.slowT>0) text('🐢 slow '+Math.ceil(G.slowT),W/2,OY/2,16,'#67e8f9','center',700,false); } }
 
-AK.init({ id:'snake', daily:'classic', title:'Snake Arena', icon:'🐍', sub:'The classic snake game, done smooth — plus a maze mode with portals, and an arena where you race three computer snakes for the most apples.', accent:'#4ade80', grad:'linear-gradient(90deg,#4ade80,#facc15)',
+AK.init({ id:'snake', daily:'classic', title:'Snake Arena 3D', icon:'🐍', sub:'The classic snake game, done smooth — plus a maze mode with portals, and an arena where you race three computer snakes for the most apples.', accent:'#4ade80', grad:'linear-gradient(90deg,#4ade80,#facc15)',
   modes:[{k:'classic',n:'Classic',d:'Solo · walls are deadly'},{k:'maze',n:'Maze',d:'Walls, portals, new maze every 10'},{k:'arena',n:'Arena',d:'vs 3 CPU snakes'}],
   how:'<b>Turn:</b> arrows or WASD (you can queue two quick turns). <b>Touch:</b> swipe.<br>🍎 +10 and grow · 🟡 golden +50 and grow 3 (disappears soon) · 🔵 slows time for 5 s.<br>In the Arena the edges wrap around, and when a snake crashes it turns into food for everyone.',
   boards:[{id:'classic',name:'Classic high score',mode:'max'},{id:'maze',name:'Maze high score',mode:'max'},{id:'arena',name:'Arena high score',mode:'max'}],
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
   onKey:(code,down)=>{ if(!down||!G) return; const d=DIRS[code]; if(!d) return; const s=G.snakes[0]; const last=s.q.length?s.q[s.q.length-1]:s.dir; if((d[0]===last[0]&&d[1]===last[1])||(d[0]===-last[0]&&d[1]===-last[1])) return; if(s.q.length<2) s.q.push(d); },
   onPointer:(type,pt)=>{ if(!G) return; if(type==='down') swipe=pt; else if(type==='up'||type==='move'&&swipe){ if(!swipe) return; const dx=pt.x-swipe.x, dy=pt.y-swipe.y; if(Math.hypot(dx,dy)<24) { if(type==='up') swipe=null; return; } const code=Math.abs(dx)>Math.abs(dy)?(dx>0?'ArrowRight':'ArrowLeft'):(dy>0?'ArrowDown':'ArrowUp'); const d=DIRS[code], s=G.snakes[0], last=s.q.length?s.q[s.q.length-1]:s.dir; if(!(d[0]===last[0]&&d[1]===last[1])&&!(d[0]===-last[0]&&d[1]===-last[1])&&s.q.length<2) s.q.push(d); swipe=type==='up'?null:pt; } } });
-AK.loop(dt=>{ if(G) update(dt); }, draw);
+build3d(); AK.loop(dt=>{ if(G) update(dt); }, draw);
 if(/[?&]test\b/.test(location.search)) window.__SN={ get G(){ return G; }, cpuThink };
 })();
 </script>

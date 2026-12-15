@@ -66,6 +66,9 @@ export function view3d(o = {}) {
   // screen (logical canvas px) -> board coords, by casting onto the plane y = h
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
   function toGame(pt, h = 0) { ndc.set(pt.x / W * 2 - 1, -(pt.y / H * 2 - 1)); ray.setFromCamera(ndc, cam); plane.constant = -h; if (!ray.ray.intersectPlane(plane, hit)) return { x: -1e4, y: -1e4 }; return { ...pt, x: hit.x / U + W / 2, y: hit.z / U + H / 2 }; }
+  // screen -> board x on the upright plane through board row gy (for paddles / buckets that slide sideways)
+  const vplane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+  function xAt(pt, gy) { ndc.set(pt.x / W * 2 - 1, -(pt.y / H * 2 - 1)); ray.setFromCamera(ndc, cam); vplane.constant = -(gy - H / 2) * U; if (!ray.ray.intersectPlane(vplane, hit)) return pt.x; return hit.x / U + W / 2; }
   // board coords -> logical screen px (to draw HUD text next to 3D things)
   const tmp = new THREE.Vector3();
   function toScreen(x, y, h = 0) { tmp.copy(P(x, y, h)).project(cam); return { x: (tmp.x + 1) / 2 * W, y: (1 - tmp.y) / 2 * H }; }
@@ -77,7 +80,7 @@ export function view3d(o = {}) {
     cam.position.copy(camPos); if (shake > 0) { shake = Math.max(0, shake - dt * 2.5); cam.position.x += (Math.random() - .5) * shake * .6; cam.position.y += (Math.random() - .5) * shake * .6; }
     cam.lookAt(look); R.render(scene, cam);
   }
-  return { THREE, R, scene, cam, sun, board, U, P, put, toGame, toScreen, render, camPos, look, shake: v => { shake = Math.max(shake, v); } };
+  return { THREE, R, scene, cam, sun, board, U, P, put, toGame, toScreen, xAt, render, camPos, look, shake: v => { shake = Math.max(shake, v); } };
 }
 
 // little particle bursts: fx.burst(x, y, color, n) in board coords; fx.update(dt) each frame
