@@ -8,7 +8,9 @@
 </head>
 <body>
 <script src="arcadekit.js"></script>
-<script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import {THREE,view3d,mat,box,sph,cyl,torus,group,pool} from './ak3d.js';
 /* Checkers: jumps are mandatory, chain jumps are allowed, and reaching the far row crowns a king. */
 (function(){
 const W=640, H=820, N=8, CS=70, OX=(W-N*CS)/2, OY=150;
@@ -55,39 +57,56 @@ function end(winner){ G.over=true; const me=count(1), them=count(-1); let sc, ti
 function update(dt){ if(!G) return; G.t+=dt; G.msgT+=dt; if(G.anim){ G.anim.t+=dt; if(G.anim.t>.26*(G.anim.m.path.length-1)+.15) G.anim=null; }
   if(G.over||G.anim) return; if(isCpu(G.turn)){ G.cpuT+=dt; if(G.cpuT>.45){ const m=cpuPick(G.b,-1,G.mode); if(m) doMove(m); } } }
 const cx=i=>OX+(i&7)*CS+CS/2, cy=i=>OY+(i>>3)*CS+CS/2;
-function piece(g,x,y,v,a){ g.save(); g.globalAlpha=a==null?1:a; g.fillStyle='rgba(0,0,0,.35)'; g.beginPath(); g.arc(x+2,y+5,CS*.38,0,7); g.fill();
-  const red=v>0; g.fillStyle=red?'#b91c1c':'#1f2937'; g.beginPath(); g.arc(x,y+3,CS*.38,0,7); g.fill(); g.fillStyle=red?'#ef4444':'#374151'; g.beginPath(); g.arc(x,y,CS*.38,0,7); g.fill();
-  g.strokeStyle=red?'#fca5a5':'#6b7280'; g.lineWidth=2.5; g.beginPath(); g.arc(x,y,CS*.27,0,7); g.stroke();
-  if(Math.abs(v)===2) T('👑',x,y+1,CS*.36,'#fde047','center',700); g.restore(); }
-function draw(g){ const bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#451a03'); bg.addColorStop(1,'#1c0a02'); g.fillStyle=bg; g.fillRect(0,0,W,H); if(!G) return;
+const U=1/40; let V, P3, HL, TG, LP; const K={}; const key=(k,o)=>K[k]||(K[k]=o);
+function pieceMesh(o){ const red=o.v>0, c1=red?0xdc2626:0x27272a, c2=red?0xef4444:0x3f3f46, R=CS*U*.4;
+  const g=group(); const a=cyl(R,R,.16,c1,{roughness:.4},28); a.position.y=.08; const r=torus(R*.68,.03,c2,{roughness:.4}); r.rotation.x=Math.PI/2; r.position.y=.17; g.add(a,r);
+  if(Math.abs(o.v)===2){ const b=cyl(R,R,.16,c1,{roughness:.4},28); b.position.y=.25; const cr=torus(R*.45,.06,0xfacc15,{metalness:.7,roughness:.25,emissive:0xa16207,emissiveIntensity:.3}); cr.rotation.x=Math.PI/2; cr.position.y=.36;
+    const gem=sph(.08,0xfde047,{emissive:0xfde047,emissiveIntensity:.5},10); gem.position.y=.42; g.add(b,cr,gem); }
+  return g; }
+function build3d(){ V=view3d({unit:U,bg:0x1c0a02,cam:[0,27,14.5],look:[0,0,1.3],fov:42,ground:null,groundTint:0x451a03});
+  V.sun.position.set(-6,16,8);
+  const tbl=cyl(14,14,.4,0x2a1607,{roughness:.8},48); V.put(tbl,W/2,OY+N*CS/2,-.45); V.board.add(tbl);
+  const base=box(N*CS*U+.7,.4,N*CS*U+.7,0x78350f,{roughness:.6}); V.put(base,W/2,OY+N*CS/2,-.2); V.board.add(base);
+  for(let i=0;i<64;i++){ const [r,c]=rc(i); const t=box(CS*U,.08,CS*U,(r+c)%2?0x7c4a24:0xf5deb3,{roughness:.75}); V.put(t,OX+(c+.5)*CS,OY+(r+.5)*CS,.04); t.castShadow=false; t.receiveShadow=true; V.board.add(t); }
+  P3=pool(V.board,pieceMesh);
+  const hg=new THREE.BoxGeometry(CS*U*.98,.02,CS*U*.98);
+  const rg=new THREE.TorusGeometry(CS*U*.44,.045,8,32); rg.rotateX(Math.PI/2); HL=pool(V.board,()=>new THREE.Mesh(rg,mat(0xfacc15,{emissive:0xfacc15,emissiveIntensity:.6})));
+  LP=pool(V.board,()=>new THREE.Mesh(hg,mat(0xfacc15,{transparent:true,opacity:.22})));
+  const tg=new THREE.SphereGeometry(CS*U*.15,14,10); TG=pool(V.board,()=>new THREE.Mesh(tg,mat(0x86efac,{emissive:0x22c55e,emissiveIntensity:.6})));
+}
+function draw(g){ g.clearRect(0,0,W,H); if(!G){ if(V){ P3([]); HL([]); TG([]); LP([]); V.render(1/60); } return; }
   const names=G.mode==='2p'?['Red','Black']:['You','CPU'];
-  for(let k=0;k<2;k++){ const p=k?-1:1, x=k?W-220:20, on=G.turn===p&&!G.over; rr(x,28,200,76,18); g.fillStyle=on?'#facc15':'#78350f'; g.fill(); piece(g,x+42,64,p); T(names[k]+'  '+count(p),x+122,66,26,on?'#422006':'#fde68a','center',700); }
   const L=G.over||G.anim?[]:legal(); const forced=L.length&&L[0].caps.length;
+  const A=G.anim; const hide=A?A.m.path[A.m.path.length-1]:-1, list=[];
+  for(let i=0;i<64;i++){ const v=G.b[i]; if(v&&i!==hide) list.push(key('p'+i+'_'+v,{i,v})); }
+  const extra=[];
+  if(A){ for(const c of A.caps){ const k=Math.max(0,1-A.t/(.26*(A.m.path.length-1)+.15)); const o=key('c'+c.i+'_'+c.v+'_'+G.moves,{i:c.i,v:c.v}); o.fade=k; extra.push(o); }
+    const seg=Math.min(A.m.path.length-2,Math.floor(A.t/.26)), k=Math.min(1,(A.t-seg*.26)/.26), a=A.m.path[seg], b=A.m.path[seg+1];
+    const v=A.t>.26*(A.m.path.length-1)?G.b[hide]:A.piece; const o=key('m'+G.moves+'_'+v,{v}); o.x=cx(a)+(cx(b)-cx(a))*k; o.y=cy(a)+(cy(b)-cy(a))*k; o.h=Math.sin(k*Math.PI)*(A.m.caps.length?1.1:.3); extra.push(o); }
+  P3(list.concat(extra),(m,o)=>{ if(o.x!=null) V.put(m,o.x,o.y,.08+o.h); else V.put(m,cx(o.i),cy(o.i),o.i===G.sel?.4+.05*Math.sin(G.t*6):.08); if(o.fade!=null){ m.scale.setScalar(Math.max(.01,o.fade)); m.position.y+= (1-o.fade)*.6; } });
+  const human=!G.over&&!isCpu(G.turn)&&!G.anim;
+  const hl=[], tg=[]; if(human){ const froms=new Set(L.map(m=>m.path[0])); for(const i of froms) hl.push(key('h'+i+(i===G.sel?'s':''),{i,s:i===G.sel}));
+    if(G.sel>=0) for(const m of L.filter(m=>m.path[0]===G.sel)) tg.push(key('t'+m.path[m.path.length-1],{i:m.path[m.path.length-1]})); }
+  HL(hl,(m,o)=>{ V.put(m,cx(o.i),cy(o.i),o.s?.14:.12); m.scale.setScalar(o.s?1.08:1+.04*Math.sin(G.t*5)); });
+  TG(tg,(m,o)=>V.put(m,cx(o.i),cy(o.i),.2+Math.sin(G.t*5)*.05));
+  LP(G.last?G.last.path.map(i=>key('l'+i,{i})):[],(m,o)=>V.put(m,cx(o.i),cy(o.i),.085));
+  V.render(1/60);
+  for(let k=0;k<2;k++){ const p=k?-1:1, x=k?W-220:20, on=G.turn===p&&!G.over; rr(x,28,200,76,18); g.fillStyle=on?'#facc15':'#78350f'; g.fill(); g.fillStyle=p>0?'#ef4444':'#3f3f46'; g.beginPath(); g.arc(x+42,64,26,0,7); g.fill(); T(names[k]+'  '+count(p),x+122,66,26,on?'#422006':'#fde68a','center',700); }
   const msg=G.over?'':G.msgT<1.4?G.msg:isCpu(G.turn)?'CPU is thinking…':forced?'You must jump!':(G.mode==='2p'?names[G.turn>0?0:1]+' to move':'Your move');
   T(msg,W/2,126,20,forced&&!isCpu(G.turn)?'#fca5a5':'#fde68a','center',700);
-  rr(OX-12,OY-12,N*CS+24,N*CS+24,16); g.fillStyle='#78350f'; g.fill();
-  for(let i=0;i<64;i++){ const [r,c]=rc(i); g.fillStyle=(r+c)%2?'#7c4a24':'#f5deb3'; g.fillRect(OX+c*CS,OY+r*CS,CS,CS); }
-  if(G.last){ g.fillStyle='rgba(250,204,21,.25)'; for(const i of G.last.path) g.fillRect(OX+(i&7)*CS,OY+(i>>3)*CS,CS,CS); }
-  const human=!G.over&&!isCpu(G.turn)&&!G.anim;
-  if(human){ const froms=new Set(L.map(m=>m.path[0])); for(const i of froms){ g.strokeStyle=i===G.sel?'#facc15':'rgba(250,204,21,.55)'; g.lineWidth=i===G.sel?5:3; g.strokeRect(OX+(i&7)*CS+3,OY+(i>>3)*CS+3,CS-6,CS-6); }
-    if(G.sel>=0) for(const m of L.filter(m=>m.path[0]===G.sel)){ const t=m.path[m.path.length-1]; g.fillStyle='rgba(134,239,172,.8)'; g.beginPath(); g.arc(cx(t),cy(t),CS*.16,0,7); g.fill(); } }
-  const A=G.anim; const hide=A?A.m.path[A.m.path.length-1]:-1;
-  for(let i=0;i<64;i++){ const v=G.b[i]; if(v&&i!==hide) piece(g,cx(i),cy(i),v); }
-  if(A){ for(const c of A.caps){ const k=Math.max(0,1-A.t/(.26*(A.m.path.length-1)+.15)); piece(g,cx(c.i),cy(c.i),c.v,k); }
-    const seg=Math.min(A.m.path.length-2,Math.floor(A.t/.26)), k=Math.min(1,(A.t-seg*.26)/.26); const a=A.m.path[seg], b=A.m.path[seg+1];
-    const x=cx(a)+(cx(b)-cx(a))*k, y=cy(a)+(cy(b)-cy(a))*k-Math.sin(k*Math.PI)*(A.m.caps.length?22:6); piece(g,x,y,A.t>.26*(A.m.path.length-1)?G.b[hide]:A.piece); }
 }
 AK.init({ id:'checkers', goals:[[800,'Beat the Easy CPU',100],[2000,'Beat the Hard CPU',400],[2500,'Beat Hard with 8+ pieces left',800]],
-  title:'Checkers', icon:'🔴', W, H, accent:'#ef4444', sub:'Jump, chain and crown your way to victory',
+  title:'Checkers 3D', icon:'🔴', W, H, accent:'#ef4444', sub:'Jump, chain and crown your way to victory',
   modes:[{k:'easy',n:'vs Easy CPU',d:'Friendly'},{k:'hard',n:'vs Hard CPU',d:'Thinks 7 moves ahead'},{k:'2p',n:'2 players',d:'Pass and play'}],
   how:'You play <b>red</b> and move first. Pieces move one square diagonally forward. Jump over a rival piece to capture it, and keep jumping if you can. <b>Jumps are a must</b>: if you can jump, you have to. Reach the far row to become a <b>👑 king</b>, which moves forward and backward. Take every rival piece, or leave them with no moves, to win. Tap a glowing piece, then tap a green dot.',
   boards:[{id:'best',name:'High score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
   onStart:m=>newGame(m), onQuit:()=>{ G=null; },
-  onPointer:(type,pt)=>{ if(!G||type!=='down'||G.over||G.anim||isCpu(G.turn)) return; const c=Math.floor((pt.x-OX)/CS), r=Math.floor((pt.y-OY)/CS); if(c<0||r<0||c>=N||r>=N) return; const i=r*8+c;
+  onPointer:(type,pt)=>{ if(V) pt=V.toGame(pt,.12); if(!G||type!=='down'||G.over||G.anim||isCpu(G.turn)) return; const c=Math.floor((pt.x-OX)/CS), r=Math.floor((pt.y-OY)/CS); if(c<0||r<0||c>=N||r>=N) return; const i=r*8+c;
     const L=legal(); if(G.sel>=0){ const m=L.find(m=>m.path[0]===G.sel&&m.path[m.path.length-1]===i); if(m){ doMove(m); return; } }
     if(L.some(m=>m.path[0]===i)){ G.sel=i; AK.sfx('click'); } else { G.sel=-1; if(G.b[i]&&Math.sign(G.b[i])===G.turn){ AK.tone(160,.05,'square',.03); if(L[0]&&L[0].caps.length){ G.msg='You must jump!'; G.msgT=0; } } } } });
+build3d();
 AK.loop(dt=>update(Math.min(dt,1/30)), draw);
-if(/[?&]test\b/.test(location.search)) window.__CK={ get G(){ return G; }, genMoves, apply, cpuPick, doMove, OX, OY, CS };
+if(/[?&]test\b/.test(location.search)) window.__CK={ get G(){ return G; }, get V(){ return V; }, genMoves, apply, cpuPick, doMove, OX, OY, CS };
 })();
 </script>
 <script src="online.js"></script>
