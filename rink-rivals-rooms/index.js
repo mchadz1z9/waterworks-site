@@ -317,9 +317,12 @@ const LN_TERMS={1:.05,3:.12,7:.25};
 const CL_PRIZE=[3000,2000,1000];
 /* clan levels: from all-time clan points (1 point = 1 minute a member plays). Higher levels hold more members and unlock clan colors */
 const CL_LV=[0,300,1000,2500,5000,10000,20000,40000,70000,120000], clLevel=p=>{ let l=1; for(let i=0;i<CL_LV.length;i++) if(p>=CL_LV[i]) l=i+1; return l; }, clCap=l=>20+(l-1)*2;
+const CL_SHOP=[{k:'mine',ic:'⛏️',n:'Mining boost',what:'+20% crypto mining speed for every member for 24 hours',cost:150000},{k:'gym',ic:'💪',n:'Gym boost',what:'+25% strength from every rep in Weightlifting for 24 hours',cost:150000},
+  {k:'war',ic:'⚔️',n:'War boost',what:'Clan war points count 1.5x for 24 hours',cost:200000},{k:'slots',ic:'👥',n:'+5 member slots',what:'Room for 5 more members, forever (up to 4 times)',cost:400000},{k:'emo',ic:'🎨',n:'New clan emoji',what:'Change your clan\'s emoji',cost:25000}];
 const CL_COL={blue:1,red:2,green:3,gold:4,pink:5,fire:6,ice:7,rainbow:8,galaxy:10};
 /* daily dividend per share (part of the share price): big payers first, everyone else 0.1% */
 const RS_DIV={KO:.004,BNS:.004,F:.004,MCD:.0035,PEP:.0035,RY:.0035,TD:.0035,SBUX:.003,HSY:.003,TGT:.003,YUM:.003,QSR:.003,DIS:.0025,NKE:.0025,WMT:.0025,DPZ:.0025,MSFT:.002,AAPL:.002,COST:.002,V:.002,MA:.002};
+const SPIN=[[50,30],[100,25],[250,20],[500,12],[1000,8],[2500,3.5],[5000,1.2],[25000,.3]];   /* [coins, chance] for the daily spin */
 const NOGIFT0=['maxbtheking','max home account'];   /* the owner turned off coin giving for these accounts (changeable in HQ → Clans) */
 /* mystery crates: base price, cards inside and rarity odds (Bronze, Silver, Gold, Elite, Icon, Legend) */
 const CRT={bronze:{e:'🥉',n:'Bronze Crate',b:300,cards:4,odds:[40,40,15,4,.8,.2]},silver:{e:'🥈',n:'Silver Crate',b:900,cards:5,odds:[10,35,38,13,3.4,.6]},gold:{e:'🥇',n:'Gold Crate',b:2500,cards:5,odds:[0,20,45,26,8,1]},legend:{e:'👑',n:'Legend Crate',b:8000,cards:3,odds:[0,0,40,35,22,3]}};
@@ -1006,8 +1009,16 @@ export class Site {
   clInit(){ if(this.clOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS cln(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, tag TEXT, emo TEXT, leader TEXT, bank INTEGER, ts INTEGER)'); this.sql.exec('CREATE TABLE IF NOT EXISTS clm(pid TEXT PRIMARY KEY, cid INTEGER, name TEXT, role TEXT, ts INTEGER)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS clmp(wk TEXT, pid TEXT, cid INTEGER, pts REAL, PRIMARY KEY(wk,pid))'); this.sql.exec('CREATE TABLE IF NOT EXISTS cll(id INTEGER PRIMARY KEY AUTOINCREMENT, cid INTEGER, ts INTEGER, txt TEXT)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS clc(id INTEGER PRIMARY KEY AUTOINCREMENT, cid INTEGER, ts INTEGER, pid TEXT, name TEXT, txt TEXT)');
-    this.sql.exec('CREATE TABLE IF NOT EXISTS clbh(id INTEGER PRIMARY KEY AUTOINCREMENT, cid INTEGER, ts INTEGER, who TEXT, kind TEXT, n INTEGER, after INTEGER)'); try{ this.sql.exec("ALTER TABLE cln ADD COLUMN color TEXT DEFAULT ''"); }catch(e){}
+    this.sql.exec('CREATE TABLE IF NOT EXISTS clbh(id INTEGER PRIMARY KEY AUTOINCREMENT, cid INTEGER, ts INTEGER, who TEXT, kind TEXT, n INTEGER, after INTEGER)'); try{ this.sql.exec("ALTER TABLE cln ADD COLUMN color TEXT DEFAULT ''"); }catch(e){} try{ this.sql.exec("ALTER TABLE cln ADD COLUMN bst TEXT DEFAULT '{}'"); }catch(e){} try{ this.sql.exec("ALTER TABLE cln ADD COLUMN pin TEXT DEFAULT ''"); }catch(e){}
+    this.sql.exec('CREATE TABLE IF NOT EXISTS clt(cid INTEGER, k TEXT, ts INTEGER, txt TEXT, PRIMARY KEY(cid,k))'); this.sql.exec('CREATE TABLE IF NOT EXISTS clci(pid TEXT, day INTEGER, cid INTEGER, PRIMARY KEY(pid,day))');
     this.sql.exec('CREATE TABLE IF NOT EXISTS clx(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, prize INTEGER, start INTEGER, ends INTEGER, base TEXT, fin TEXT, st TEXT, win TEXT, ts INTEGER)'); this.clOk=1; }
+  /* clan trophies: won once, kept forever */
+  clTro(cid,k,txt){ try{ const r=this.sql.exec('INSERT OR IGNORE INTO clt(cid,k,ts,txt) VALUES(?,?,?,?)',cid,k,Date.now(),txt); if(r.rowsWritten) this.sql.exec('INSERT INTO cll(cid,ts,txt) VALUES(?,?,?)',cid,Date.now(),'🏆 New trophy: '+txt); }catch(e){} }
+  clBst(cid){ try{ return JSON.parse((this.sql.exec('SELECT bst FROM cln WHERE id=?',cid).toArray()[0]||{}).bst||'{}')||{}; }catch(e){ return {}; } }
+  /* the clan a player is in, with its active shop boosts and mining-pool bonus (+2% for every other member who collected mining today, up to +20%) */
+  clOf(pid){ try{ this.clInit(); const r=this.sql.exec('SELECT cid FROM clm WHERE pid=?',pid).toArray()[0]; if(!r) return null; const b=this.clBst(r.cid), now=Date.now(), day=Math.floor((now-5*3600e3)/864e5);
+    let pool=0; for(const m of this.sql.exec('SELECT c.rigs FROM clm m JOIN crr c ON c.pid=m.pid WHERE m.cid=? AND m.pid<>?',r.cid,pid)){ try{ if((JSON.parse(m.rigs||'{}')._sd||0)>=day) pool++; }catch(e){} }
+    return {cid:r.cid,mine:(b.mine||0)>now,war:(b.war||0)>now,gym:(b.gym||0)>now,pool:Math.min(10,pool)}; }catch(e){ return null; } }
   /* clan bank history: every coin in or out (kind: in, out, bonus, prize, close) */
   clBH(cid,who,kind,n){ const b=(this.sql.exec('SELECT bank FROM cln WHERE id=?',cid).toArray()[0]||{bank:0}).bank; this.sql.exec('INSERT INTO clbh(cid,ts,who,kind,n,after) VALUES(?,?,?,?,?,?)',cid,Date.now(),String(who||'').slice(0,24),kind,Math.round(n),b);
     if(Math.random()<.03) this.sql.exec('DELETE FROM clbh WHERE id<(SELECT MAX(id)-30000 FROM clbh)'); if(Math.abs(n)>=100000&&kind!=='bonus') this.bigAlert('',who,`🏦 Clan bank ${kind==='in'?'deposit':kind==='out'?'payout':kind}: ${Math.round(n).toLocaleString()} (bank now ${b.toLocaleString()})`,n); }
@@ -1020,6 +1031,27 @@ export class Site {
     const cfg=await this.ptCfg(); if(!cfg.on) return; const top=this.ptTop(prev,3).filter(r=>r.secs>=600), win=[];
     top.forEach((r,i)=>{ const n=Math.max(0,Math.floor(+cfg.p[i]||0)); if(!n) return; win.push({name:r.name,min:Math.round(r.secs/60),prize:n}); this.queue(r.pid,'pay',{n,why:`⏱ You came #${i+1} in last week's play-time prize with ${Math.round(r.secs/60).toLocaleString()} minutes!`}); });
     await this.s.put('ptWin',{wk:prev,top:win}); }
+  /* weekly strongest lifter: the 3 players with the most strength this week win coins (same prizes setting style as play time) */
+  stInit(){ if(this.stOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS strw(wk TEXT, pid TEXT, name TEXT, st REAL, PRIMARY KEY(wk,pid))'); this.stOk=1; }
+  stAdd(pid,name,st){ try{ this.stInit(); this.sql.exec('INSERT INTO strw(wk,pid,name,st) VALUES(?,?,?,?) ON CONFLICT(wk,pid) DO UPDATE SET st=MAX(st,excluded.st),name=excluded.name',ftWeek(Date.now()),pid,name,st); }catch(e){} }
+  stTop(wk,n){ this.stInit(); const own=this.ownerPids||new Set(); return this.sql.exec('SELECT pid,name,st FROM strw WHERE wk=? ORDER BY st DESC LIMIT ?',wk,n+8).toArray().filter(r=>!own.has(r.pid)).slice(0,n); }
+  async stCfg(){ return (await this.s.get('stPrize'))||{on:true,p:[5000,3000,2000]}; }
+  async stSettle(){ const prev=ftWeek(Date.now()-7*864e5); if(this.stPaidWk===prev) return; this.stPaidWk=prev; if(await this.s.get('stPaid:'+prev)) return; await this.s.put('stPaid:'+prev,1);
+    const cfg=await this.stCfg(); if(!cfg.on) return; const win=[]; this.stTop(prev,3).forEach((r,i)=>{ const n=Math.max(0,Math.floor(+cfg.p[i]||0)); if(!n) return; win.push({name:r.name,st:r.st,prize:n}); this.queue(r.pid,'pay',{n,why:`💪 You were #${i+1} strongest lifter last week!`}); }); await this.s.put('stWin',{wk:prev,top:win}); }
+  /* hourly airdrop: once an hour, one random player who is on right now gets free coins */
+  async airdrop(){ const H=Math.floor(Date.now()/36e5); if(this.adH===H) return; this.adH=H; if((await this.s.get('adH'))===H) return; await this.s.put('adH',H);
+    const now=Date.now(), own=this.ownerPids||new Set(), on=[...(this.live||new Map()).entries()].filter(([p,t])=>now-t<60000&&!own.has(p)).map(([p])=>p); if(!on.length) return;
+    const p=on[Math.floor(Math.random()*on.length)], n=[200,300,500,750,1000][Math.floor(Math.random()*5)], nm=(this.sql.exec('SELECT name FROM pl WHERE pid=?',p).toArray()[0]||{}).name||'Someone';
+    this.queue(p,'pay',{n,why:`🎁 HOURLY AIRDROP! You were picked out of ${on.length} player${on.length>1?'s':''} online!`}); await this.s.put('adLast',{name:nm,n,ts:now,of:on.length}); }
+  /* player profile: public info anyone can see by tapping a name */
+  async profile(u){ const r=this.sql.exec('SELECT pid,name,first,last,secs FROM pl WHERE lower(name)=lower(?) ORDER BY last DESC LIMIT 1',String(u||'').slice(0,24)).toArray()[0]; if(!r) return null; const wk=ftWeek(Date.now()), own=this.ownerPids&&this.ownerPids.has(r.pid);
+    let clan=null; try{ this.clInit(); const m=this.sql.exec('SELECT m.cid,c.name,c.tag,c.emo,c.leader FROM clm m JOIN cln c ON c.id=m.cid WHERE m.pid=?',r.pid).toArray()[0]; if(m){ const ap=this.sql.exec('SELECT COALESCE(SUM(pts),0) p FROM clmp WHERE cid=?',m.cid).one().p; clan={id:m.cid,name:m.name,tag:m.tag,emo:m.emo,lv:clLevel(ap),lead:m.leader===r.pid}; } }catch(e){}
+    let wmin=0, st=0, mlv=0; try{ this.ptInit(); wmin=Math.round(((this.sql.exec('SELECT secs FROM ptw WHERE wk=? AND pid=?',wk,r.pid).toArray()[0]||{}).secs||0)/60); }catch(e){} try{ this.stInit(); st=(this.sql.exec('SELECT MAX(st) s FROM strw WHERE pid=?',r.pid).one().s)||0; }catch(e){}
+    try{ const c=this.sql.exec('SELECT rigs FROM crr WHERE pid=?',r.pid).toArray()[0]; if(c) mlv=Math.min(15,Math.floor(Math.log2((JSON.parse(c.rigs||'{}')._xp||0)/5000+1))); }catch(e){}
+    const pw=(await this.s.get('ptWin'))||{}, sw=(await this.s.get('stWin'))||{}, mins=Math.round((r.secs||0)/60), B=[];
+    if(own) B.push(['👑','Owner']); if(clan&&clan.lead) B.push(['🛡️','Clan leader']); if((pw.top||[]).some(x=>x.name===r.name)) B.push(['⏱','Play-time winner']); if((sw.top||[]).some(x=>x.name===r.name)) B.push(['💪','Strongest lifter']);
+    if(mlv>=5) B.push(['⛏️','Pro miner']); if(mins>=6000) B.push(['🔥','100+ hours played']); else if(mins>=600) B.push(['⏰','10+ hours played']); if(r.first&&Date.now()-r.first>30*864e5) B.push(['📅','Veteran (30+ days)']);
+    return {name:r.name,first:r.first,last:r.last,online:Date.now()-r.last<90000,mins,wmin,st,mlv,clan,badges:B.map(([i,t])=>({i,t}))}; }
   /* owner alert when coins move by 100,000 or more */
   bigAlert(pid,name,what,n){ try{ if(!this.baOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS balert(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, pid TEXT, name TEXT, what TEXT, n INTEGER)'); this.baOk=1; }
     this.sql.exec('INSERT INTO balert(ts,pid,name,what,n) VALUES(?,?,?,?,?)',Date.now(),pid||'',String(name||'').slice(0,24),String(what).slice(0,200),Math.round(n)); if(Math.random()<.03) this.sql.exec('DELETE FROM balert WHERE id<(SELECT MAX(id)-3000 FROM balert)');
@@ -1029,10 +1061,11 @@ export class Site {
   clBoard(x){ const base=JSON.parse(x.base||'{}'), fin=x.st!=='open'&&x.fin?JSON.parse(x.fin):null, now=fin||this.clTot(); return this.sql.exec('SELECT id,name,tag,emo FROM cln').toArray().map(c=>({id:c.id,name:c.name,tag:c.tag,emo:c.emo,pts:Math.max(0,Math.round((now[c.id]||0)-(base[c.id]||0)))})).sort((a,b)=>b.pts-a.pts).slice(0,30); }
   /* 1 clan point per minute a member plays a game (counted from the 15-second heartbeats of a visible tab) */
   clBeat(pid,game){ if(!game||game==='index'||game==='home') return; const now=Date.now(), mp=this.clB||(this.clB=new Map()), lt=mp.get(pid)||0; if(now-lt<12000) return; mp.set(pid,now); if(now-lt>40000) return;
-    this.clInit(); const r=this.sql.exec('SELECT cid FROM clm WHERE pid=?',pid).toArray()[0]; if(!r) return; this.sql.exec('INSERT INTO clmp(wk,pid,cid,pts) VALUES(?,?,?,?) ON CONFLICT(wk,pid) DO UPDATE SET pts=pts+excluded.pts,cid=excluded.cid',ftWeek(now),pid,r.cid,Math.min(.67,(now-lt)/60000)); }
+    this.clInit(); const r=this.sql.exec('SELECT cid FROM clm WHERE pid=?',pid).toArray()[0]; if(!r) return; this.sql.exec('INSERT INTO clmp(wk,pid,cid,pts) VALUES(?,?,?,?) ON CONFLICT(wk,pid) DO UPDATE SET pts=pts+excluded.pts,cid=excluded.cid',ftWeek(now),pid,r.cid,Math.min(.67,(now-lt)/60000)*((this.clBst(r.cid).war||0)>now?1.5:1)); }
   async clSettle(){ const prev=ftWeek(Date.now()-7*864e5); if(this.clPaidWk===prev) return; if(await this.s.get('clPaid:'+prev)){ this.clPaidWk=prev; return; } await this.s.put('clPaid:'+prev,1); this.clPaidWk=prev;
     const R=this.sql.exec('SELECT cid,SUM(pts) p FROM clmp WHERE wk=? GROUP BY cid ORDER BY p DESC LIMIT 3',prev).toArray(), win=[];
     R.forEach((r,i)=>{ const c=this.sql.exec('SELECT name,emo FROM cln WHERE id=?',r.cid).toArray()[0]; if(!c||r.p<1) return; win.push({name:c.emo+' '+c.name,pts:Math.round(r.p),prize:CL_PRIZE[i]});
+      this.clInit(); this.clTro(r.cid,'war:'+prev,`${['🥇','🥈','🥉'][i]} #${i+1} in the clan war (week of ${prev})`);
       for(const mb of this.sql.exec('SELECT pid FROM clm WHERE cid=?',r.cid).toArray()) this.queue(mb.pid,'pay',{n:CL_PRIZE[i],why:`🛡️ Your clan ${c.name} came #${i+1} in the clan war! +${CL_PRIZE[i].toLocaleString()} coins`}); });
     await this.s.put('clWin',{wk:prev,top:win}); }
   /* the owner can stop some players from giving coins to others (gifts, clan bank payouts, coins in trades) */
@@ -1418,7 +1451,7 @@ export class Site {
         const wasOwner=cur.qty>250; this.sql.exec('INSERT INTO mkh(pid,name,sym,qty,cost,dday) VALUES(?,?,?,?,?,?) ON CONFLICT(pid,sym) DO UPDATE SET qty=qty+excluded.qty,cost=cost+excluded.cost,name=excluded.name',pid,nm,sym,n,cost,day); payOwner(cost,nm); earn('Team shares: '+qt.name,nm,cost,pid);
         const nq=cur.qty+n; if(!wasOwner&&nq>250) news(`👑 ${nm} is now the majority owner of the ${qt.name}!`); else if(nq>=SH) news(`🏆 ${nm} owns 100% of the ${qt.name}!`); else if(n>=50) news(`📈 ${nm} bought ${n} shares of ${qt.ab}`);
         return J({ok:true,paid:cost}); }
-      if(url.pathname==='/mkt/sell'){ if(cur.qty<n) return J({err:'qty'},400); const gross=gotSell(qt.base,qt.held,n), fee=payOwner(gross,nm), got=gross-fee; const avg=cur.qty?cur.cost/cur.qty:0;
+      if(url.pathname==='/mkt/sell'){ if(cur.qty<n) return J({err:'qty'},400); const gross=gotSell(qt.base,qt.held,n), fee=0, got=gross;   /* no fee when you sell */ const avg=cur.qty?cur.cost/cur.qty:0;
         if(cur.qty===n) this.sql.exec('DELETE FROM mkh WHERE pid=? AND sym=?',pid,sym); else this.sql.exec('UPDATE mkh SET qty=qty-?,cost=? WHERE pid=? AND sym=?',n,Math.round(cur.cost-avg*n),pid,sym);
         if(cur.qty>250&&cur.qty-n<=250) news(`📉 ${nm} is no longer the owner of the ${qt.name}`); else if(n>=50) news(`📉 ${nm} sold ${n} shares of ${qt.ab}`);
         return J({ok:true,got}); }
@@ -1525,16 +1558,22 @@ export class Site {
     if(url.pathname.startsWith('/cl/')){ const now=Date.now(); this.clInit(); const wk=ftWeek(now); await this.clSettle();
       const pts=cid=>Math.round(this.sql.exec('SELECT COALESCE(SUM(pts),0) p FROM clmp WHERE wk=? AND cid=?',wk,cid).one().p);
       const allPts=cid=>Math.round(this.sql.exec('SELECT COALESCE(SUM(pts),0) p FROM clmp WHERE cid=?',cid).one().p);
-      const info=c=>{ const ap=allPts(c.id), lv=clLevel(ap); return {id:c.id,name:c.name,tag:c.tag,emo:c.emo,bank:c.bank,n:this.sql.exec('SELECT COUNT(*) n FROM clm WHERE cid=?',c.id).one().n,pts:pts(c.id),lv,all:ap,next:CL_LV[lv]||null,cur:CL_LV[lv-1],cap:clCap(lv),color:c.color||''}; };
+      const info=c=>{ const ap=allPts(c.id), lv=clLevel(ap); return {id:c.id,name:c.name,tag:c.tag,emo:c.emo,bank:c.bank,n:this.sql.exec('SELECT COUNT(*) n FROM clm WHERE cid=?',c.id).one().n,pts:pts(c.id),lv,all:ap,next:CL_LV[lv]||null,cur:CL_LV[lv-1],cap:clCap(lv)+Math.min(20,(JSON.parse(c.bst||'{}').slots||0)*5),color:c.color||''}; };
       const clog=(cid,t)=>{ this.sql.exec('INSERT INTO cll(cid,ts,txt) VALUES(?,?,?)',cid,now,String(t).slice(0,160)); if(Math.random()<.1) this.sql.exec('DELETE FROM cll WHERE id<(SELECT MAX(id)-500 FROM cll)'); };
       /* clan banks grow once a day (US Eastern midnight): under 1,000,000 they double (but doubling stops at 1,000,000); from 1,000,000 they grow 40% a day up to 10,000,000; at 10,000,000+ they only grow when members add coins */
       { const day=Math.floor((now-5*3600e3)/864e5), last=(await this.s.get('clDbl'))||0;
         if(day>last){ await this.s.put('clDbl',day); if(last) for(const c of this.sql.exec('SELECT id,bank FROM cln WHERE bank>0').toArray()){ const add=c.bank<1e6?Math.min(c.bank,1e6-c.bank):c.bank<1e7?Math.min(Math.floor(c.bank*.4),1e7-c.bank):0; if(add<=0) continue; this.sql.exec('UPDATE cln SET bank=bank+? WHERE id=?',add,c.id); this.clBH(c.id,'Daily bonus','bonus',add); clog(c.id,`📈 Daily bonus: the clan bank grew by ${add.toLocaleString()} coins!`); } } }
-      const full=c=>({...info(c),members:this.sql.exec('SELECT pid,name,role,ts FROM clm WHERE cid=? ORDER BY ts',c.id).toArray().map(r=>({name:r.name,lead:r.pid===c.leader,ts:r.ts,pts:Math.round((this.sql.exec('SELECT pts FROM clmp WHERE wk=? AND pid=? AND cid=?',wk,r.pid,c.id).toArray()[0]||{pts:0}).pts)})).sort((a,b)=>b.pts-a.pts),log:this.sql.exec('SELECT ts,txt FROM cll WHERE cid=? ORDER BY id DESC LIMIT 15',c.id).toArray(),bh:this.sql.exec('SELECT ts,who,kind,n,after FROM clbh WHERE cid=? ORDER BY id DESC LIMIT 30',c.id).toArray()});
+      const full=c=>{ clAward(c); return {...info(c),members:this.sql.exec('SELECT pid,name,role,ts FROM clm WHERE cid=? ORDER BY ts',c.id).toArray().map(r=>({name:r.name,lead:r.pid===c.leader,ts:r.ts,pts:Math.round((this.sql.exec('SELECT pts FROM clmp WHERE wk=? AND pid=? AND cid=?',wk,r.pid,c.id).toArray()[0]||{pts:0}).pts)})).sort((a,b)=>b.pts-a.pts),log:this.sql.exec('SELECT ts,txt FROM cll WHERE cid=? ORDER BY id DESC LIMIT 15',c.id).toArray(),bh:this.sql.exec('SELECT ts,who,kind,n,after FROM clbh WHERE cid=? ORDER BY id DESC LIMIT 30',c.id).toArray(),tro:this.sql.exec('SELECT k,ts,txt FROM clt WHERE cid=? ORDER BY ts DESC',c.id).toArray(),bst:JSON.parse(c.bst||'{}'),pin:c.pin||'',shop:CL_SHOP}; };
       /* contests the owner runs: when time is up the scores freeze and the owner decides who gets the prize */
       for(const x of this.sql.exec("SELECT id FROM clx WHERE st='open' AND ends<?",now).toArray()) this.sql.exec("UPDATE clx SET st='ended', fin=? WHERE id=?",JSON.stringify(this.clTot()),x.id);
       const cxView=x=>({id:x.id,title:x.title,prize:x.prize,start:x.start,ends:x.ends,st:x.st,win:x.win?JSON.parse(x.win):null,board:this.clBoard(x)});
       if(url.pathname==='/cl/contests') return J({now,list:this.sql.exec("SELECT * FROM clx WHERE st='open' OR ts>? ORDER BY id DESC LIMIT 6",now-14*864e5).toArray().map(cxView)});
+      /* automatic trophies: levels, bank size, members */
+      function clAward(c){ const ap=allPts(c.id), lv=clLevel(ap), n=this2.sql.exec('SELECT COUNT(*) n FROM clm WHERE cid=?',c.id).one().n;
+        for(const L of [2,3,5,7,10]) if(lv>=L) this2.clTro(c.id,'lv'+L,`⭐ Reached clan level ${L}`);
+        for(const [b,t] of [[1e6,'💰 Clan bank reached 1,000,000'],[1e7,'💎 Clan bank reached 10,000,000']]) if(c.bank>=b) this2.clTro(c.id,'bank'+b,t);
+        for(const k of [5,10,20]) if(n>=k) this2.clTro(c.id,'mem'+k,`👥 ${k} members`); }
+      const this2=this;
       if(url.pathname==='/cl/list') return J({wk,clans:this.sql.exec('SELECT * FROM cln').toArray().map(info).sort((a,b)=>b.pts-a.pts||b.n-a.n).slice(0,60),last:(await this.s.get('clWin'))||null,ends:Date.parse(wk+'T00:00:00Z')+7*864e5,prizes:CL_PRIZE});
       if(url.pathname==='/cl/get'){ const c=this.sql.exec('SELECT * FROM cln WHERE id=?',+url.searchParams.get('id')||0).toArray()[0]; if(!c) return J({err:'nf'},404); return J({clan:full(c)}); }
       let m={}; try{ m=await req.json(); }catch(e){} const pid=cleanPid(m.pid), nmP=cleanName(m.name); if(pid.length<8) return J({err:'bad'},400);
@@ -1546,7 +1585,7 @@ export class Site {
         if(this.sql.exec('SELECT 1 FROM cln WHERE lower(name)=lower(?) OR tag=?',nm,tag).toArray().length) return J({err:'taken',msg:'That name or tag is taken'},400);
         this.sql.exec('INSERT INTO cln(name,tag,emo,leader,bank,ts) VALUES(?,?,?,?,0,?)',nm,tag,emo,pid,now); const id=this.sql.exec('SELECT last_insert_rowid() id').one().id; this.sql.exec("INSERT INTO clm(pid,cid,name,role,ts) VALUES(?,?,?,'lead',?)",pid,id,nmP,now); clog(id,`${emo} ${nmP} started the clan!`); return J({ok:true,id}); }
       if(url.pathname==='/cl/join'){ if(my) return J({err:'in',msg:'Leave your clan first'},400); const c=this.sql.exec('SELECT * FROM cln WHERE id=?',+m.id||0).toArray()[0]; if(!c) return J({err:'nf',msg:'Clan not found'},400);
-        { const cap=clCap(clLevel(allPts(c.id))); if(this.sql.exec('SELECT COUNT(*) n FROM clm WHERE cid=?',c.id).one().n>=cap) return J({err:'full',msg:`That clan is full (${cap} members)`},400); } this.sql.exec("INSERT INTO clm(pid,cid,name,role,ts) VALUES(?,?,?,'mem',?)",pid,c.id,nmP,now); clog(c.id,`👋 ${nmP} joined`); return J({ok:true}); }
+        { const cap=clCap(clLevel(allPts(c.id)))+Math.min(20,(this.clBst(c.id).slots||0)*5); if(this.sql.exec('SELECT COUNT(*) n FROM clm WHERE cid=?',c.id).one().n>=cap) return J({err:'full',msg:`That clan is full (${cap} members)`},400); } this.sql.exec("INSERT INTO clm(pid,cid,name,role,ts) VALUES(?,?,?,'mem',?)",pid,c.id,nmP,now); clog(c.id,`👋 ${nmP} joined`); return J({ok:true}); }
       if(!my) return J({err:'none',msg:"You're not in a clan"},400);
       if(url.pathname==='/cl/leave'){ this.sql.exec('DELETE FROM clm WHERE pid=?',pid); clog(my.id,`🚪 ${nmP} left`);
         if(my.leader===pid){ const nx=this.sql.exec('SELECT pid,name FROM clm WHERE cid=? ORDER BY ts LIMIT 1',my.id).toArray()[0]; if(nx){ this.sql.exec('UPDATE cln SET leader=? WHERE id=?',nx.pid,my.id); this.sql.exec("UPDATE clm SET role='lead' WHERE pid=?",nx.pid); clog(my.id,`👑 ${nx.name} is the new leader`); }
@@ -1558,9 +1597,17 @@ export class Site {
         this.sql.exec('INSERT INTO clc(cid,ts,pid,name,txt) VALUES(?,?,?,?,?)',my.id,now,pid,nmP,txt); if(Math.random()<.05) this.sql.exec('DELETE FROM clc WHERE id<(SELECT MAX(id)-20000 FROM clc)');
         const own=this.ownerPids||new Set(); if(!own.has(pid)) for(const op of own) this.queue(op,'clchat',{clan:my.emo+' '+my.name,tag:my.tag,name:nmP,txt});
         return J({ok:true,chat:chat(my.id)}); }
+      /* daily check-in: every member can check in once a day and the clan bank gets 500 coins */
+      if(url.pathname==='/cl/checkin'){ const day=Math.floor((now-5*3600e3)/864e5); const r=this.sql.exec('INSERT OR IGNORE INTO clci(pid,day,cid) VALUES(?,?,?)',pid,day,my.id); if(!r.rowsWritten) return J({err:'done',msg:'You already checked in today. Come back tomorrow!'},400);
+        this.sql.exec('UPDATE cln SET bank=bank+500 WHERE id=?',my.id); this.clBH(my.id,nmP+' (check-in)','in',500); const tot=this.sql.exec('SELECT COUNT(*) n FROM clci WHERE cid=?',my.id).one().n; for(const k of [25,100,500]) if(tot>=k) this.clTro(my.id,'ci'+k,`✅ ${k} member check-ins`); return J({ok:true,today:this.sql.exec('SELECT COUNT(*) n FROM clci WHERE cid=? AND day=?',my.id,day).one().n}); }
       if(url.pathname==='/cl/donate'){ const n=Math.floor(+m.n||0); if(n<1||n>1000000) return J({err:'bad'},400); this.sql.exec('UPDATE cln SET bank=bank+? WHERE id=?',n,my.id); this.clBH(my.id,nmP,'in',n); clog(my.id,`🪙 ${nmP} put ${n.toLocaleString()} in the clan bank`); return J({ok:true}); }
       if(my.leader!==pid) return J({err:'lead',msg:'Only the clan leader can do that'},400);
       const tgt=this.sql.exec('SELECT pid,name FROM clm WHERE cid=? AND name=?',my.id,cleanName(m.who)).toArray()[0];
+      /* clan shop: the leader spends the clan bank on boosts for the whole clan */
+      if(url.pathname==='/cl/buy'){ const it=CL_SHOP.find(x=>x.k===m.k); if(!it) return J({err:'bad'},400); if(my.bank<it.cost) return J({err:'bank',msg:`The clan bank needs ${it.cost.toLocaleString()} coins`},400);
+        const b=this.clBst(my.id); if(it.k==='slots'){ if((b.slots||0)>=4) return J({err:'max',msg:'Your clan already has all the extra slots'},400); b.slots=(b.slots||0)+1; } else if(it.k==='emo'){ const e=[...String(m.emo||'')].slice(0,2).join(''); if(!e) return J({err:'bad'},400); this.sql.exec('UPDATE cln SET emo=? WHERE id=?',e,my.id); } else b[it.k]=Math.max(now,b[it.k]||0)+864e5;
+        this.sql.exec('UPDATE cln SET bank=bank-?, bst=? WHERE id=?',it.cost,JSON.stringify(b),my.id); this.clBH(my.id,nmP+' bought '+it.n,'out',-it.cost); clog(my.id,`🛒 ${nmP} bought ${it.ic} ${it.n}`); this.clTro(my.id,'shop','🛒 First clan shop purchase'); return J({ok:true}); }
+      if(url.pathname==='/cl/pin'){ let t=String(m.txt||'').replace(/[\u0000-\u001f<>]/g,'').replace(/\s+/g,' ').trim().slice(0,140); for(const r of CHAT_BAD){ r.lastIndex=0; t=t.replace(r,w=>'*'.repeat(w.length)); } this.sql.exec('UPDATE cln SET pin=? WHERE id=?',t,my.id); clog(my.id,t?`📌 ${nmP} pinned a message`:`📌 ${nmP} removed the pinned message`); return J({ok:true}); }
       if(url.pathname==='/cl/color'){ const col=String(m.color||''); const need=CL_COL[col]; if(!need) return J({err:'bad'},400); const lv=clLevel(allPts(my.id)); if(lv<need) return J({err:'lv',msg:`Your clan needs level ${need} for that color`},400); this.sql.exec('UPDATE cln SET color=? WHERE id=?',col,my.id); clog(my.id,`🎨 ${nmP} changed the clan color`); return J({ok:true}); }
       if(url.pathname==='/cl/kick'){ if(!tgt||tgt.pid===pid) return J({err:'nf',msg:'Member not found'},400); this.sql.exec('DELETE FROM clm WHERE pid=?',tgt.pid); clog(my.id,`👢 ${tgt.name} was removed`); return J({ok:true}); }
       if(url.pathname==='/cl/give'){ const n=Math.floor(+m.n||0); if(await this.noGift(pid,nmP)) return J({err:'nogift',msg:'The owner turned off giving coins for your account.'},403); if(!tgt) return J({err:'nf',msg:'Member not found'},400); if(n<1||n>my.bank) return J({err:'bank',msg:'The clan bank only has '+my.bank.toLocaleString()},400);
@@ -1675,13 +1722,14 @@ export class Site {
       const addH=(s,q,c)=>this.sql.exec('INSERT INTO crh(pid,name,sym,qty,cost) VALUES(?,?,?,?,?) ON CONFLICT(pid,sym) DO UPDATE SET qty=qty+excluded.qty,cost=cost+excluded.cost,name=excluded.name',pid,nmP,s,q,c);
       const logT=(s,q,p,side)=>this.sql.exec('INSERT INTO crlog(ts,pid,name,sym,qty,px,side) VALUES(?,?,?,?,?,?,?)',now,pid,nmP,s,q,p,side);
       /* mining: rigs mine Bitcorn value every hour, even while you're away, until their storage is full (8 hours) */
+      const CLB=this.clOf(pid);
       const rig=()=>{ const r=this.sql.exec('SELECT rigs,last,acc,oc,ocn,off FROM crr WHERE pid=?',pid).toArray()[0]; let R={}; try{ R=JSON.parse((r&&r.rigs)||'{}'); }catch(e){}
-        const U=R._u||{}, lv=mLvl(R._xp), dayN=Math.floor((now-5*3600e3)/864e5), st=(R._sd||0)>=dayN-1?Math.min(30,R._st||0):0, rate=Math.round(RIGS.reduce((a,x)=>a+(R[x[0]]||0)*x[4],0)*(EVS.mine2x?2:1)*(1+(U.chips?.25:0)+(U.solar?.5:0)+(U.diamond?1:0)+lv*.02+st*.01)), o={R,U,lv,st,dayN,rate,last:r?r.last:now,acc:r?r.acc:0,oc:r?r.oc||0:0,ocn:r?r.ocn||0:0,off:r?r.off||0:0};
+        const U=R._u||{}, lv=mLvl(R._xp), dayN=Math.floor((now-5*3600e3)/864e5), st=(R._sd||0)>=dayN-1?Math.min(30,R._st||0):0, rate=Math.round(RIGS.reduce((a,x)=>a+(R[x[0]]||0)*x[4],0)*(EVS.mine2x?2:1)*(1+(U.chips?.25:0)+(U.solar?.5:0)+(U.diamond?1:0)+lv*.02+st*.01+(CLB&&CLB.mine?.2:0)+(CLB?CLB.pool*.02:0))), o={R,U,lv,st,dayN,rate,clb:CLB,last:r?r.last:now,acc:r?r.acc:0,oc:r?r.oc||0:0,ocn:r?r.ocn||0:0,off:r?r.off||0:0};
         /* seconds of mining since last time: none while overheated, double while overclocked */
         const seg=(a,b)=>Math.max(0,Math.min(b,now)-Math.max(a,o.last)); const span=now-o.last, offMs=seg(o.off-2700000,o.off), ocMs=seg(o.oc-1200000,o.oc);
         const hrs=U.battery?24:U.drive?16:8; o.acc=Math.min(rate*hrs,o.acc+rate*Math.max(0,span-offMs+ocMs*(U.turbo?2:1))/3600000); o.last=now; o.cap=rate*hrs; return o; };
       const saveRig=o=>this.sql.exec('INSERT INTO crr(pid,name,rigs,last,acc,oc,ocn,off) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(pid) DO UPDATE SET name=excluded.name,rigs=excluded.rigs,last=excluded.last,acc=excluded.acc,oc=excluded.oc,ocn=excluded.ocn,off=excluded.off',pid,nmP,JSON.stringify(o.R),o.last,o.acc,o.oc,o.ocn,o.off);
-      const rigOut=o=>({rigs:o.R,up:o.U,lv:o.lv,st:o.st,hrs:o.U.battery?24:o.U.drive?16:8,luck:o.U.lucky?15:7,ocCd:o.U.cryo?1:2,xp:Math.floor(o.R._xp||0),nx:5000*(2**(o.lv+1)-1),coin:o.R._c||'BTC',ocx:o.U.turbo?3:2,rate:o.rate,acc:Math.floor(o.acc),cap:o.cap,oc:o.oc>now?o.oc:0,ocn:o.ocn,off:o.off>now?o.off:0,cost:Object.fromEntries(RIGS.map(x=>[x[0],rigCost(x[0],o.R[x[0]])]))});
+      const rigOut=o=>({clb:o.clb,rigs:o.R,up:o.U,lv:o.lv,st:o.st,hrs:o.U.battery?24:o.U.drive?16:8,luck:o.U.lucky?15:7,ocCd:o.U.cryo?1:2,xp:Math.floor(o.R._xp||0),nx:5000*(2**(o.lv+1)-1),coin:o.R._c||'BTC',ocx:o.U.turbo?3:2,rate:o.rate,acc:Math.floor(o.acc),cap:o.cap,oc:o.oc>now?o.oc:0,ocn:o.ocn,off:o.off>now?o.off:0,cost:Object.fromEntries(RIGS.map(x=>[x[0],rigCost(x[0],o.R[x[0]])]))});
       /* staking: lock coins for 1, 3 or 7 days and get bonus coins of the same kind back */
       if(!this.csOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS crs(id INTEGER PRIMARY KEY AUTOINCREMENT, pid TEXT, sym TEXT, qty REAL, cost REAL, start INTEGER, ends INTEGER, rate REAL, st TEXT)'); this.csOk=1; }
       const STK={1:.005,3:.02,7:.06}, stakes=()=>this.sql.exec("SELECT id,sym,qty,start,ends,rate FROM crs WHERE pid=? AND st='on' ORDER BY ends",pid).toArray();
@@ -1695,7 +1743,7 @@ export class Site {
       if(url.pathname==='/cr/buy'){ const s=String(m.s||'').toUpperCase(), c=Math.floor(+m.c||0), p=px(s); if(!p) return J({err:'bad'},400); if(c<10||c>500000) return J({err:'amt',msg:'Spend between 10 and 500,000 coins'},400);
         const q=+(c/(p*(1+FEE))).toFixed(8); addH(s,q,c); logT(s,q,p,'buy'); return J({ok:true,qty:q,px:p,cost:c}); }
       if(url.pathname==='/cr/sell'){ if(this.lnOpen(pid)) return J({err:'loan',msg:'🏦 You have a Rival Bank loan. Pay it back before selling stocks or crypto.'},400); const s=String(m.s||'').toUpperCase(), p=px(s), h=hold(s); if(!p) return J({err:'bad'},400); let q=m.all?h.qty:+m.q||0; if(q>h.qty&&q<=h.qty*1.000001) q=h.qty; if(!(q>0)||q>h.qty) return J({err:'have',have:h.qty,msg:"You don't have that much"},400);
-        const got=Math.floor(q*p*(1-FEE)), left=h.qty-q; this.sql.exec('UPDATE crh SET qty=?,cost=? WHERE pid=? AND sym=?',left<1e-8?0:left,left<1e-8?0:h.cost*left/h.qty,pid,s); logT(s,q,p,'sell'); return J({ok:true,got,px:p,qty:q}); }
+        const got=Math.floor(q*p), left=h.qty-q;   /* no fee when you sell */ this.sql.exec('UPDATE crh SET qty=?,cost=? WHERE pid=? AND sym=?',left<1e-8?0:left,left<1e-8?0:h.cost*left/h.qty,pid,s); logT(s,q,p,'sell'); return J({ok:true,got,px:p,qty:q}); }
       if(url.pathname==='/cr/swap'){ if(this.lnOpen(pid)) return J({err:'loan',msg:'🏦 You have a Rival Bank loan. Pay it back before selling stocks or crypto.'},400); const a=String(m.a||'').toUpperCase(), b=String(m.b||'').toUpperCase(), pa=px(a), pb=px(b), h=hold(a); if(!pa||!pb||a===b) return J({err:'bad'},400); let q=m.all?h.qty:+m.q||0; if(q>h.qty&&q<=h.qty*1.000001) q=h.qty; if(!(q>0)||q>h.qty) return J({err:'have',msg:"You don't have that much"},400);
         const val=q*pa, qb=+(val*(1-FEE)/pb).toFixed(8), left=h.qty-q, moved=h.cost*q/h.qty; this.sql.exec('UPDATE crh SET qty=?,cost=? WHERE pid=? AND sym=?',left<1e-8?0:left,left<1e-8?0:h.cost-moved,pid,a); addH(b,qb,moved); logT(a,q,pa,'swap'); return J({ok:true,got:qb,sym:b}); }
       if(url.pathname==='/cr/rigbuy'){ const k=String(m.k||''), o=rig(); if(!RIGS.some(x=>x[0]===k)) return J({err:'bad'},400); if((o.R[k]||0)>=5) return J({err:'max',msg:'You can own 5 of each rig'},400); const c=rigCost(k,o.R[k]); if(c>(+m.max||0)) return J({err:'price',cost:c},409);
@@ -1786,7 +1834,7 @@ export class Site {
       if(url.pathname==='/rs/buy'){ const cost=Math.ceil(q.px*n*(1+FEE)); if(cost>(+m.max||0)) return J({err:'price',px:q.px},409); if(row.qty+n>20000) return J({err:'cap',msg:'You can own at most 20,000 shares of one company'},400);
         this.sql.exec('INSERT INTO rsh(pid,name,sym,qty,cost) VALUES(?,?,?,?,?) ON CONFLICT(pid,sym) DO UPDATE SET qty=qty+excluded.qty,cost=cost+excluded.cost,name=excluded.name',pid,cleanName(m.name),sym,n,cost);
         this.sql.exec('INSERT INTO rslog(ts,pid,name,sym,qty,px,side) VALUES(?,?,?,?,?,?,?)',now,pid,cleanName(m.name),sym,n,q.px,'buy'); return J({ok:true,cost,px:q.px}); }
-      if(url.pathname==='/rs/sell'){ if(this.lnOpen(pid)) return J({err:'loan',msg:'🏦 You have a Rival Bank loan. Pay it back before selling stocks or crypto.'},400); if(row.qty<n) return J({err:'have',have:row.qty},400); const got=Math.max(0,Math.floor(q.px*n*(1-FEE)));
+      if(url.pathname==='/rs/sell'){ if(this.lnOpen(pid)) return J({err:'loan',msg:'🏦 You have a Rival Bank loan. Pay it back before selling stocks or crypto.'},400); if(row.qty<n) return J({err:'have',have:row.qty},400); const got=Math.max(0,Math.floor(q.px*n));   /* no fee when you sell */
         this.sql.exec('UPDATE rsh SET qty=qty-?,cost=? WHERE pid=? AND sym=?',n,Math.round(row.cost*(row.qty-n)/row.qty),pid,sym);
         this.sql.exec('INSERT INTO rslog(ts,pid,name,sym,qty,px,side) VALUES(?,?,?,?,?,?,?)',now,pid,cleanName(m.name),sym,n,q.px,'sell'); return J({ok:true,got,px:q.px}); }
       return J({err:'nf'},404); }
@@ -1799,15 +1847,17 @@ export class Site {
       const hsh=(s,k)=>{ let h=2166136261^k; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); } return ((h>>>0)%10000)/10000*Math.PI*2; };
       const wave=(s,t)=>1+.10*Math.sin(t/(7*3600e3)+hsh(s,1))+.06*Math.sin(t/(2.3*3600e3)+hsh(s,2))+.03*Math.sin(t/(37*60e3)+hsh(s,3))+.015*Math.sin(t/(6*60e3)+hsh(s,4));
       const GSK=4000, FEE=.03, area=(bw,h,n)=>bw*(n+(2*h*n+n*n)/(2*GSK)); /* total cost of n shares when h are already owned: the price climbs share by share */
+      /* IPO of the week: one game stock starts the week 20% cheaper and climbs back to normal over 2 days */
+      const IPO=(()=>{ const wk=ftWeek(now), ws=Date.parse(wk+'T00:00:00Z'); let h=0; for(const c of wk) h=(h*31+c.charCodeAt(0))>>>0; const it=GS_LIST[h%GS_LIST.length]; return {id:it[0],n:it[1],ic:it[2],until:ws+2*864e5,f:1-.2*Math.max(0,1-(now-ws)/(2*864e5))}; })();
       const quotes=()=>{ const P=players(), held={}; for(const r of this.sql.exec('SELECT sym,SUM(qty) h FROM gsh WHERE qty>0 GROUP BY sym')) held[r.sym]=r.h;
         const q={}; for(const [id,n,ic] of GS_LIST){ const p14=P.d14[id]||0, p1=P.d1[id]||0, base=8+6*Math.sqrt(p14)+14*Math.sqrt(p1), h=held[id]||0;
           const PSg=this.gsPS&&this.gsPS[id]; if(PSg){ this.gsOv[id]=PSg/(base*wave(id,TK)*(1+h/GSK)); delete this.gsPS[id]; this.gsDirty=1; }
-          const bw=base*wave(id,TK)*(this.gsOv[id]||1); q[id]={id,n,ic,p1,p14,held:h,base,bw:+bw.toFixed(4),price:Math.max(1,Math.round(bw*(1+h/GSK)))}; }
+          const bw=base*wave(id,TK)*(this.gsOv[id]||1)*(id===IPO.id?IPO.f:1); q[id]={id,n,ic,p1,p14,held:h,base,bw:+bw.toFixed(4),price:Math.max(1,Math.round(bw*(1+h/GSK)))}; }
         if(this.gsDirty){ this.gsDirty=0; this.s.put('gsOv',this.gsOv).catch(()=>{}); }
         if(this.gsH!==H){ this.gsH=H; for(const k in q) this.sql.exec('INSERT OR REPLACE INTO gsp(sym,h,price) VALUES(?,?,?)',k,H,q[k].price); if(Math.random()<.2) this.sql.exec('DELETE FROM gsp WHERE h<?',H-24*14); }
         const prev={}; for(const r of this.sql.exec('SELECT sym,price FROM gsp WHERE h=?',H-24)) prev[r.sym]=r.price;
         for(const k in q){ const pv=prev[k]!=null?prev[k]:Math.max(1,Math.round(q[k].base*wave(k,now-864e5))); q[k].chg=+((q[k].price-pv)/pv*100).toFixed(1); } return q; };
-      if(url.pathname==='/gs/quotes'){ const q=quotes(); return J({q:Object.values(q).map(({base,...x})=>x),k:GSK,fee:FEE,ts:now,next:TK+20000}); }
+      if(url.pathname==='/gs/quotes'){ const q=quotes(); return J({q:Object.values(q).map(({base,...x})=>x),k:GSK,fee:FEE,ts:now,next:TK+20000,ipo:{id:IPO.id,n:IPO.n,ic:IPO.ic,until:IPO.until,off:Math.round((1-IPO.f)*100)}}); }
       if(url.pathname==='/gs/hist'){ const id=String(url.searchParams.get('s')||'').slice(0,24), q=quotes()[id]; if(!q) return J({err:'nf'},404);
         const have={}; for(const r of this.sql.exec('SELECT h,price FROM gsp WHERE sym=? AND h>?',id,H-72)) have[r.h]=r.price;
         const pts=[]; for(let h=H-71;h<=H;h++) pts.push(h===H?q.price:have[h]!=null?have[h]:Math.max(1,Math.round(q.base*wave(id,h*3600000))));
@@ -1820,7 +1870,7 @@ export class Site {
       const row=this.sql.exec('SELECT qty,cost FROM gsh WHERE pid=? AND sym=?',pid,id).toArray()[0]||{qty:0,cost:0};
       if(url.pathname==='/gs/buy'){ /* caps stop anyone pumping a price to the moon (the Dec 11 glitch) */ if(n>1000) return J({err:'cap',msg:'Max 1,000 shares per order'},400); if(row.qty+n>3000) return J({err:'cap',msg:'You can own at most 3,000 shares of one game'},400); if(q.held+n>2*GSK) return J({err:'cap',msg:'This stock is sold out right now'},400); const cost=Math.max(n,Math.ceil(area(q.bw,q.held,n))); if(cost>(+m.max||0)) return J({err:'price',price:q.price},409);
         this.sql.exec('INSERT INTO gsh(pid,name,sym,qty,cost) VALUES(?,?,?,?,?) ON CONFLICT(pid,sym) DO UPDATE SET qty=qty+excluded.qty,cost=cost+excluded.cost,name=excluded.name',pid,cleanName(m.name),id,n,cost); earn('Game stock: '+q.n,cleanName(m.name),cost,pid); return J({ok:true,cost,price:q.price}); }
-      if(url.pathname==='/gs/sell'){ if(this.lnOpen(pid)) return J({err:'loan',msg:'🏦 You have a Rival Bank loan. Pay it back before selling stocks or crypto.'},400); if(row.qty<n) return J({err:'have',have:row.qty},400); const got=Math.max(0,Math.floor(area(q.bw,Math.max(0,q.held-n),n)*(1-FEE)));
+      if(url.pathname==='/gs/sell'){ if(this.lnOpen(pid)) return J({err:'loan',msg:'🏦 You have a Rival Bank loan. Pay it back before selling stocks or crypto.'},400); if(row.qty<n) return J({err:'have',have:row.qty},400); const got=Math.max(0,Math.floor(area(q.bw,Math.max(0,q.held-n),n)));   /* no fee when you sell */
         this.sql.exec('UPDATE gsh SET qty=qty-?,cost=? WHERE pid=? AND sym=?',n,Math.round(row.cost*(row.qty-n)/row.qty),pid,id); return J({ok:true,got,price:q.price}); }
       return J({err:'nf'},404); }
     /* Rival Sportsbook: bet coins on real games, paid out from the real final score */
@@ -1905,6 +1955,15 @@ export class Site {
       return new Response(JSON.stringify({ok:true,days:14,g:this.popC.g}),{headers:{...CORS,'content-type':'application/json','cache-control':'public, max-age=300'}}); }
     if(url.pathname==='/play'&&!this.fixAid1){ this.fixAid1=1; if(!(await this.s.get('fixAid1'))){ /* owner asked: max out the Gym on "Aiden home account" */ this.queue('hvhvaului2iiztqb3n9d','setstr',{n:1e100,reb:1000,gym:'w100'}); await this.s.put('fixAid1',{ts:Date.now()}); } }
     if(url.pathname==='/play'){ try{ this.auSettle(); }catch(e){} try{ await this.ptSettle(); }catch(e){} }
+    if(url.pathname==='/play'){ try{ await this.stSettle(); }catch(e){} }
+    if(url.pathname==='/ptw/str'){ const wk=ftWeek(Date.now()), cfg=await this.stCfg(); return J({on:cfg.on,prizes:cfg.p,ends:Date.parse(wk+'T00:00:00Z')+7*864e5,top:this.stTop(wk,10).map(r=>({name:r.name,st:r.st})),last:(await this.s.get('stWin'))||null}); }
+    if(url.pathname==='/ptw/drop') return J((await this.s.get('adLast'))||{});
+    if(url.pathname==='/ptw/pf'){ const p=await this.profile(url.searchParams.get('u')); return p?J(p):J({err:'nf'},404); }
+    /* daily spin: one free spin a day (US Eastern day) */
+    if(url.pathname==='/ptw/spin'){ let m={}; try{ m=await req.json(); }catch(e){} const pid=cleanPid(m.pid); if(pid.length<8) return J({err:'bad'},400); this.sql.exec('CREATE TABLE IF NOT EXISTS spin(pid TEXT, day INTEGER, n INTEGER, PRIMARY KEY(pid,day))');
+      const day=Math.floor((Date.now()-5*3600e3)/864e5), had=this.sql.exec('SELECT n FROM spin WHERE pid=? AND day=?',pid,day).toArray()[0]; if(m.check) return J({done:!!had,n:had?had.n:0,prizes:SPIN});
+      if(had) return J({err:'done',msg:'You already spun today. Come back tomorrow!',n:had.n});
+      let x=Math.random()*SPIN.reduce((a,p)=>a+p[1],0), i=0; for(;i<SPIN.length-1;i++){ x-=SPIN[i][1]; if(x<0) break; } this.sql.exec('INSERT INTO spin(pid,day,n) VALUES(?,?,?)',pid,day,SPIN[i][0]); return J({ok:true,i,n:SPIN[i][0],prizes:SPIN}); }
     if(url.pathname==='/ptw/board'){ const wk=ftWeek(Date.now()), cfg=await this.ptCfg(); return J({on:cfg.on,prizes:cfg.p,ends:Date.parse(wk+'T00:00:00Z')+7*864e5,top:this.ptTop(wk,10).map(r=>({name:r.name,min:Math.round(r.secs/60)})),last:(await this.s.get('ptWin'))||null}); }
     if(url.pathname==='/play'){ let m={}; try{ m=await req.json(); }catch(e){}
       const pid=cleanPid(m.pid), name=cleanName(m.name); if(pid.length<8) return J({err:'bad'},400);
@@ -1931,8 +1990,10 @@ export class Site {
       else if(ex&&ex.beats>=2&&/^(player|guest|you|anonymous|user|unknown|name|me)\s*\d*$/i.test(name2)){ this.genT=this.genT||{}; if(now0-(this.genT[pid]||0)>90000){ this.genT[pid]=now0; this.queue(pid,'rename',{name:name2,why:'generic'}); } }
       const asn=req.headers.get('x-rr-asn')||'', aso=req.headers.get('x-rr-aso')||'', onPx=isProxyNet(asn,aso), dev0=devOf(req.headers.get('user-agent')), aso2=(onPx?'⚠️ ':'')+aso, cc0=req.headers.get('x-rr-cc')||'';
       if(ex) this.sql.exec('UPDATE pl SET name=?,last=?,beats=beats+1,game=?,iph=?,fp=?,secs=secs+?,dev=?,aso=?,cc=? WHERE pid=?',name2,now0,game,iph,fp,gap>0&&gap<=90000?gap/1000:0,dev0,aso2,cc0,pid);
-      if(ex&&gap>0&&gap<=90000) this.ptAdd(pid,name2,gap/1000);
       else this.sql.exec('INSERT INTO pl(pid,name,first,last,beats,game,iph,secs,fp,dev,aso,cc) VALUES(?,?,?,?,1,?,?,0,?,?,?,?)',pid,name2,now0,now0,game,iph,fp,dev0,aso2,cc0);
+      if(ex&&gap>0&&gap<=90000) this.ptAdd(pid,name2,gap/1000);
+      if(m.st!=null&&isFinite(+m.st)&&+m.st>0&&+m.st<1e300&&!(this.ownerPids&&this.ownerPids.has(pid))) this.stAdd(pid,name2,+m.st);
+      try{ await this.airdrop(); }catch(e){}
       this.live=this.live||new Map(); this.live.set(pid,now0);
       const set=set0;
       /* a reserved name used by anyone else is swapped for a random one on the spot */ if(reservedFor(name,pid,set.reserved)){ const nn='Player'+Math.floor(1000+Math.random()*9000); this.queue(pid,'rename',{name:nn,why:'reserved',was:name}); this.sql.exec('UPDATE pl SET name=? WHERE pid=?',nn,pid); }
@@ -2041,7 +2102,7 @@ export class Site {
           for(const pid of ok) this.queue(pid,kind,data); this.sql.exec('INSERT INTO slog(ts,op,detail) VALUES(?,?,?)',now,'arcade:'+kind,JSON.stringify({n:ok.length,...data}).slice(0,300)); return J({ok:true,n:ok.length}); }
         return J({err:'forbidden'},403); }
       if(!full&&!(role==='news'&&(m.op==='ann'||m.op==='annClear'))) return J({err:'forbidden'},403);
-      if(!['players','pinfo','sbans','reserved','namereqs','activity','answers','slog','feedAll','visits','playtime','clAdmin','ptAdmin','balerts','pxList','stats','liveStats','daily','export','polls','list'].includes(m.op)&&!(m.op==='notes'&&typeof m.text!=='string')&&!(m.op==='sched'&&!m.add&&!m.del)){ const d={...m}; delete d.op; if(d.patch&&d.patch.reserved) delete d.patch.reserved; this.sql.exec('INSERT INTO slog(ts,op,detail) VALUES(?,?,?)',Date.now(),String(m.op).slice(0,24),JSON.stringify(d).slice(0,300)); if(Math.random()<.02) this.sql.exec('DELETE FROM slog WHERE id<(SELECT MAX(id)-3000 FROM slog)'); }
+      if(!['players','pinfo','sbans','reserved','namereqs','activity','answers','slog','feedAll','visits','playtime','clAdmin','ptAdmin','balerts','stAdmin','pxList','stats','liveStats','daily','export','polls','list'].includes(m.op)&&!(m.op==='notes'&&typeof m.text!=='string')&&!(m.op==='sched'&&!m.add&&!m.del)){ const d={...m}; delete d.op; if(d.patch&&d.patch.reserved) delete d.patch.reserved; this.sql.exec('INSERT INTO slog(ts,op,detail) VALUES(?,?,?)',Date.now(),String(m.op).slice(0,24),JSON.stringify(d).slice(0,300)); if(Math.random()<.02) this.sql.exec('DELETE FROM slog WHERE id<(SELECT MAX(id)-3000 FROM slog)'); }
       if(m.op==='ann'){ const title=String(m.title||'').slice(0,120), body=String(m.body||'').slice(0,2000); if(!title&&!body) return J({err:'empty'},400);
         const icon=String(m.icon||'').slice(0,6), theme=String(m.theme||'').replace(/[^a-z]/g,'').slice(0,12);
         const btn=String(m.btn||'').slice(0,40), link=String(m.link||'').trim().slice(0,300);
@@ -2184,7 +2245,7 @@ export class Site {
           members:this.sql.exec('SELECT pid,name,ts FROM clm WHERE cid=? ORDER BY ts',c.id).toArray().map(r=>({name:r.name,pid:r.pid,lead:r.pid===c.leader,ts:r.ts,pts:Math.round((this.sql.exec('SELECT pts FROM clmp WHERE wk=? AND pid=?',wk,r.pid).toArray()[0]||{pts:0}).pts)})),
           log:this.sql.exec('SELECT ts,txt FROM cll WHERE cid=? ORDER BY id DESC LIMIT 25',c.id).toArray(),
           chat:this.sql.exec('SELECT ts,name,txt FROM clc WHERE cid=? ORDER BY id DESC LIMIT 60',c.id).toArray().reverse(),
-          bh:this.sql.exec('SELECT ts,who,kind,n,after FROM clbh WHERE cid=? ORDER BY id DESC LIMIT 60',c.id).toArray(), lv:clLevel(this.sql.exec('SELECT COALESCE(SUM(pts),0) p FROM clmp WHERE cid=?',c.id).one().p)}));
+          bh:this.sql.exec('SELECT ts,who,kind,n,after FROM clbh WHERE cid=? ORDER BY id DESC LIMIT 60',c.id).toArray(), lv:clLevel(this.sql.exec('SELECT COALESCE(SUM(pts),0) p FROM clmp WHERE cid=?',c.id).one().p), tro:this.sql.exec('SELECT txt,ts FROM clt WHERE cid=? ORDER BY ts DESC',c.id).toArray(), pin:c.pin||''}));
         for(const x of this.sql.exec("SELECT id FROM clx WHERE st='open' AND ends<?",Date.now()).toArray()) this.sql.exec("UPDATE clx SET st='ended', fin=? WHERE id=?",JSON.stringify(this.clTot()),x.id);
         const contests=this.sql.exec('SELECT * FROM clx ORDER BY id DESC LIMIT 12').toArray().map(x=>({id:x.id,title:x.title,prize:x.prize,start:x.start,ends:x.ends,st:x.st,win:x.win?JSON.parse(x.win):null,board:this.clBoard(x)}));
         return J({clans,contests,noGift:(await this.s.get('noGift'))??NOGIFT0,now:Date.now()}); }
@@ -2195,10 +2256,12 @@ export class Site {
       if(m.op==='clxNo'){ this.clInit(); this.sql.exec("UPDATE clx SET st='nopay', win=? WHERE id=? AND st='ended'",JSON.stringify({none:1}),Math.floor(+m.id||0)); return J({ok:true}); }
       if(m.op==='clxPay'){ this.clInit(); const x=this.sql.exec("SELECT * FROM clx WHERE id=? AND st='ended'",Math.floor(+m.id||0)).toArray()[0]; if(!x) return J({err:'st',msg:'End the contest first (or it was already decided).'});
         const c=this.sql.exec('SELECT * FROM cln WHERE id=?',Math.floor(+m.cid||0)).toArray()[0]; if(!c) return J({err:'nf',msg:'Clan not found'}); const n=Math.max(0,Math.min(1e9,Math.floor(m.n!=null?+m.n:x.prize)));
-        this.sql.exec('UPDATE cln SET bank=bank+? WHERE id=?',n,c.id); this.clBH(c.id,'Owner (contest prize)','prize',n); this.sql.exec("UPDATE clx SET st='paid', win=? WHERE id=?",JSON.stringify({cid:c.id,name:c.emo+' '+c.name,n}),x.id);
+        this.sql.exec('UPDATE cln SET bank=bank+? WHERE id=?',n,c.id); this.clBH(c.id,'Owner (contest prize)','prize',n); this.clTro(c.id,'cx:'+x.id,`🏆 Won the contest "${x.title}"`); this.sql.exec("UPDATE clx SET st='paid', win=? WHERE id=?",JSON.stringify({cid:c.id,name:c.emo+' '+c.name,n}),x.id);
         this.sql.exec('INSERT INTO cll(cid,ts,txt) VALUES(?,?,?)',c.id,Date.now(),`🏆 Won "${x.title}"! The owner put ${n.toLocaleString()} coins in the clan bank`);
         for(const mb of this.sql.exec('SELECT pid FROM clm WHERE cid=?',c.id).toArray()) this.queue(mb.pid,'note',{title:'🏆 Your clan won!',text:`${c.emo} ${c.name} won "${x.title}"! The owner put ${n.toLocaleString()} coins in your clan bank.`}); return J({ok:true}); }
       if(m.op==='ptAdmin'){ const wk=ftWeek(Date.now()); return J({cfg:await this.ptCfg(),top:this.ptTop(wk,20).map(r=>({name:r.name,min:Math.round(r.secs/60)})),last:(await this.s.get('ptWin'))||null,ends:Date.parse(wk+'T00:00:00Z')+7*864e5}); }
+      if(m.op==='stAdmin'){ const wk=ftWeek(Date.now()); return J({cfg:await this.stCfg(),top:this.stTop(wk,20).map(r=>({name:r.name,st:r.st})),last:(await this.s.get('stWin'))||null}); }
+      if(m.op==='stSet'){ const p=(Array.isArray(m.p)?m.p:[]).slice(0,3).map(x=>Math.max(0,Math.min(1e8,Math.floor(+x||0)))); while(p.length<3) p.push(0); await this.s.put('stPrize',{on:!!m.on,p}); return J({ok:true}); }
       if(m.op==='ptSet'){ const p=(Array.isArray(m.p)?m.p:[]).slice(0,3).map(x=>Math.max(0,Math.min(1e8,Math.floor(+x||0)))); while(p.length<3) p.push(0); await this.s.put('ptPrize',{on:!!m.on,p}); return J({ok:true}); }
       if(m.op==='balerts'){ try{ return J({rows:this.sql.exec('SELECT * FROM balert ORDER BY id DESC LIMIT 150').toArray()}); }catch(e){ return J({rows:[]}); } }
       if(m.op==='noGiftSet'){ const L=[...new Set((Array.isArray(m.list)?m.list:[]).map(x=>String(x).trim().toLowerCase().slice(0,24)).filter(Boolean))].slice(0,100); await this.s.put('noGift',L); return J({ok:true,noGift:L}); }
