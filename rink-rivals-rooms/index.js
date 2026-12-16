@@ -1032,7 +1032,7 @@ export class Site {
     top.forEach((r,i)=>{ const n=Math.max(0,Math.floor(+cfg.p[i]||0)); if(!n) return; win.push({name:r.name,min:Math.round(r.secs/60),prize:n}); this.queue(r.pid,'pay',{n,why:`⏱ You came #${i+1} in last week's play-time prize with ${Math.round(r.secs/60).toLocaleString()} minutes!`}); });
     await this.s.put('ptWin',{wk:prev,top:win}); }
   /* PREMIUM: the owner hands it out in HQ after a player pays in person. tier 1 = ⭐ Star (25¢), tier 2 = 💎 Diamond (50¢) */
-  prInit(){ if(this.prOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS prem(pid TEXT PRIMARY KEY, name TEXT, tier INTEGER, until INTEGER, ts INTEGER, days INTEGER DEFAULT 0)'); this.sql.exec('CREATE TABLE IF NOT EXISTS pchest(pid TEXT, day INTEGER, n INTEGER, PRIMARY KEY(pid,day))'); this.prOk=1; }
+  prInit(){ if(this.prOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS prem(pid TEXT PRIMARY KEY, name TEXT, tier INTEGER, until INTEGER, ts INTEGER, days INTEGER DEFAULT 0)'); this.sql.exec('CREATE TABLE IF NOT EXISTS pchest(pid TEXT, day INTEGER, n INTEGER, PRIMARY KEY(pid,day))'); this.sql.exec('CREATE TABLE IF NOT EXISTS preq(pid TEXT PRIMARY KEY, name TEXT, tier INTEGER, note TEXT, ts INTEGER, st TEXT)'); this.prOk=1; }
   premOf(pid){ try{ this.prInit(); const r=this.sql.exec('SELECT tier,until,ts,days FROM prem WHERE pid=?',pid).toArray()[0]; if(!r||!r.tier) return null; if(r.until&&r.until<Date.now()) return null; return {t:r.tier,until:r.until||0,since:r.ts,days:this.sql.exec('SELECT COUNT(*) n FROM pchest WHERE pid=?',pid).toArray()[0]?.n||0}; }catch(e){ return null; } }
   /* weekly strongest lifter: the 3 players with the most strength this week win coins (same prizes setting style as play time) */
   stInit(){ if(this.stOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS strw(wk TEXT, pid TEXT, name TEXT, st REAL, PRIMARY KEY(wk,pid))'); this.stOk=1; }
@@ -1978,6 +1978,18 @@ export class Site {
       if(m.check) return J({done:!!had,left:Math.max(0,tot-used),tot,prizes:SPIN});
       if(had) return J({err:'done',msg:tot>1?`You used all ${tot} spins today. Come back tomorrow!`:'You already spun today. Come back tomorrow!'});
       let x=Math.random()*SPIN.reduce((a,p)=>a+p[1],0), i=0; for(;i<SPIN.length-1;i++){ x-=SPIN[i][1]; if(x<0) break; } this.sql.exec('INSERT INTO spin(pid,day,n) VALUES(?,?,?)',pid,used?day*10+used:day,SPIN[i][0]); return J({ok:true,i,n:SPIN[i][0],prizes:SPIN,left:tot-used-1}); }
+    /* premium request: a player asks the owner for premium (they pay in person); the owner approves or says no in HQ */
+    if(url.pathname==='/ptw/preq'){ let m={}; try{ m=await req.json(); }catch(e){} const pid=cleanPid(m.pid); if(pid.length<8) return J({err:'bad'},400); this.prInit();
+      const cur=this.sql.exec('SELECT tier,ts,st FROM preq WHERE pid=?',pid).toArray()[0];
+      if(m.check) return J({req:cur&&cur.st==='wait'?{tier:cur.tier,ts:cur.ts}:null,last:cur&&cur.st!=='wait'?cur.st:null});
+      if(m.cancel){ this.sql.exec("DELETE FROM preq WHERE pid=? AND st='wait'",pid); return J({ok:true}); }
+      const tier=+m.tier===2?2:1, pr=this.premOf(pid); if(pr&&pr.t>=tier) return J({err:'have',msg:'You already have that premium'},400);
+      if(cur&&cur.st==='no'&&Date.now()-cur.ts<864e5) return J({err:'wait',msg:'The owner said no. You can ask again tomorrow.'},400);
+      const pl=this.sql.exec('SELECT name FROM pl WHERE pid=?',pid).toArray()[0]; if(!pl) return J({err:'nouser',msg:'Play a game first so the owner can find you'},400);
+      let note=String(m.note||'').replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,120); for(const r of CHAT_BAD){ r.lastIndex=0; note=note.replace(r,w=>'*'.repeat(w.length)); }
+      this.sql.exec("INSERT OR REPLACE INTO preq(pid,name,tier,note,ts,st) VALUES(?,?,?,?,?,'wait')",pid,pl.name,tier,note,Date.now());
+      for(const o of (this.ownerPids||[])) this.queue(o,'clchat',{hdr:'⭐ Premium request',name:pl.name,txt:`wants ${tier>=2?'💎 Diamond (50¢)':'⭐ Star (25¢)'}${note?' · "'+note+'"':''}`});
+      return J({ok:true}); }
     /* premium daily chest: Star 1,000 · Diamond 3,000, +10% for every day in a row you open it (up to double) */
     if(url.pathname==='/ptw/chest'){ let m={}; try{ m=await req.json(); }catch(e){} const pid=cleanPid(m.pid); if(pid.length<8) return J({err:'bad'},400); const pr=this.premOf(pid); if(!pr) return J({err:'noprem',msg:'Premium only'},400);
       this.sql.exec('CREATE TABLE IF NOT EXISTS pchest(pid TEXT, day INTEGER, n INTEGER, PRIMARY KEY(pid,day))'); const day=Math.floor((Date.now()-5*3600e3)/864e5);
@@ -2281,14 +2293,15 @@ export class Site {
         this.sql.exec('INSERT INTO cll(cid,ts,txt) VALUES(?,?,?)',c.id,Date.now(),`🏆 Won "${x.title}"! The owner put ${n.toLocaleString()} coins in the clan bank`);
         for(const mb of this.sql.exec('SELECT pid FROM clm WHERE cid=?',c.id).toArray()) this.queue(mb.pid,'note',{title:'🏆 Your clan won!',text:`${c.emo} ${c.name} won "${x.title}"! The owner put ${n.toLocaleString()} coins in your clan bank.`}); return J({ok:true}); }
       if(m.op==='ptAdmin'){ const wk=ftWeek(Date.now()); return J({cfg:await this.ptCfg(),top:this.ptTop(wk,20).map(r=>({name:r.name,min:Math.round(r.secs/60)})),last:(await this.s.get('ptWin'))||null,ends:Date.parse(wk+'T00:00:00Z')+7*864e5}); }
-      if(m.op==='premList'){ this.prInit(); return J({rows:this.sql.exec('SELECT pid,name,tier,until,ts FROM prem WHERE tier>0 ORDER BY ts DESC').toArray()}); }
+      if(m.op==='premList'){ this.prInit(); return J({reqs:this.sql.exec("SELECT pid,name,tier,note,ts FROM preq WHERE st='wait' ORDER BY ts DESC").toArray(),rows:this.sql.exec('SELECT pid,name,tier,until,ts FROM prem WHERE tier>0 ORDER BY ts DESC').toArray()}); }
       if(m.op==='premSet'){ this.prInit(); const nm=String(m.name||'').trim().toLowerCase(), tier=Math.max(0,Math.min(2,Math.floor(+m.tier||0))), days=Math.max(0,Math.min(3650,Math.floor(+m.days||0)));
         const who=m.pid?this.sql.exec('SELECT pid,name FROM pl WHERE pid=?',String(m.pid)).toArray()[0]:this.sql.exec('SELECT pid,name FROM pl WHERE lower(name)=? ORDER BY last DESC LIMIT 1',nm).toArray()[0];
         if(!who) return J({err:'nouser',msg:'Nobody by that name has played'},404);
         if(!tier){ this.sql.exec('DELETE FROM prem WHERE pid=?',who.pid); this.queue(who.pid,'prem',{t:0}); return J({ok:true,name:who.name}); }
         const now=Date.now(); this.sql.exec('INSERT OR REPLACE INTO prem(pid,name,tier,until,ts) VALUES(?,?,?,?,?)',who.pid,who.name,tier,days?now+days*864e5:0,now);
         if(tier>=2){ try{ this.pkInit(); this.sql.exec('INSERT OR REPLACE INTO pkok(pid,name,ts) VALUES(?,?,?)',who.pid,who.name,now); }catch(e){} }
-        this.queue(who.pid,'prem',{t:tier,until:days?now+days*864e5:0,news:1}); return J({ok:true,name:who.name}); }
+        this.sql.exec("UPDATE preq SET st='yes',ts=? WHERE pid=?",now,who.pid); this.queue(who.pid,'prem',{t:tier,until:days?now+days*864e5:0,news:1}); return J({ok:true,name:who.name}); }
+      if(m.op==='premDeny'){ this.prInit(); const r=this.sql.exec('SELECT pid,name FROM preq WHERE pid=?',String(m.pid||'')).toArray()[0]; if(!r) return J({err:'nf'},404); this.sql.exec("UPDATE preq SET st='no',ts=? WHERE pid=?",Date.now(),r.pid); this.queue(r.pid,'msg',{title:'⭐ Premium request',text:'The owner said no to your premium request this time.'}); return J({ok:true}); }
       if(m.op==='stAdmin'){ const wk=ftWeek(Date.now()); return J({cfg:await this.stCfg(),top:this.stTop(wk,20).map(r=>({name:r.name,st:r.st})),last:(await this.s.get('stWin'))||null}); }
       if(m.op==='stSet'){ const p=(Array.isArray(m.p)?m.p:[]).slice(0,3).map(x=>Math.max(0,Math.min(1e8,Math.floor(+x||0)))); while(p.length<3) p.push(0); await this.s.put('stPrize',{on:!!m.on,p}); return J({ok:true}); }
       if(m.op==='ptSet'){ const p=(Array.isArray(m.p)?m.p:[]).slice(0,3).map(x=>Math.max(0,Math.min(1e8,Math.floor(+x||0)))); while(p.length<3) p.push(0); await this.s.put('ptPrize',{on:!!m.on,p}); return J({ok:true}); }

@@ -42,7 +42,8 @@ main{max-width:960px;margin:0 auto;padding:16px 16px 60px}
     <div class="tier dia" id="tDia"><h2 class="shiny">💎 Diamond</h2><div class="pr">50¢</div>
       <ul><li>🪙 <b>2× coins</b> from every game</li><li>🎡 <b>3 daily spins</b></li><li>🎁 <b>Daily Diamond chest</b>: 3,000+ coins every day</li><li>😂 <b>Prank access</b> (the owner still OKs each prank)</li><li>💎 <b>Diamond Dragon</b> gym pet (×6 strength)</li><li>💎 <b>Diamond</b> hero in Sky Hopper 3D</li><li>💎 Diamond badge on your profile</li><li>📈 Premium levels with bigger chests</li></ul></div>
   </div>
-  <div class="card"><h3>🙋 How do I get it?</h3><p class="note">Pay the owner in person: <b>25¢ for ⭐ Star</b> or <b>50¢ for 💎 Diamond</b>. Tell them your player name (<b id="myN">…</b>) and they'll turn it on for you. It shows up within about a minute. Always ask a parent before you spend real money.</p></div>
+  <div class="card" id="reqCard" style="border-color:#facc15"><h3>🙋 Request Premium</h3><div id="reqBody"><p class="note">Loading…</p></div></div>
+  <div class="card"><h3>🙋 How do I get it?</h3><p class="note">Pay the owner in person: <b>25¢ for ⭐ Star</b> or <b>50¢ for 💎 Diamond</b>. Send a request above, or tell them your player name (<b id="myN">…</b>), and they'll turn it on for you. It shows up within about a minute. Always ask a parent before you spend real money.</p></div>
 </main>
 <script>
 const SRV='https://rink-rivals-rooms.mitchellchad2026.workers.dev', $=id=>document.getElementById(id);
@@ -62,7 +63,20 @@ async function draw(){ $('myN').textContent=ls.get('rrOnlineName')||'Player'; co
     <div class="card"><h3>✨ Your perks</h3><p class="note">🪙 ${p.t>=2?'2×':'1.5×'} coins are on automatically · 🎡 ${p.t>=2?3:2} spins a day on the <a href="./" style="text-decoration:underline">home page</a> · 🐾 your ${p.t>=2?'Diamond Dragon':'Star Fox'} is in <a href="weightlifting" style="text-decoration:underline">the Gym</a> pets · ☁️ your hero is in <a href="skyhop3d" style="text-decoration:underline">Sky Hopper 3D</a>${p.t>=2?' · 😂 <a href="pranks" style="text-decoration:underline">Pranks</a>':''}</p></div>`;
   const b=$('chestGo'); if(b) b.onclick=async()=>{ b.disabled=true; let r={}; try{ r=await (await fetch(SRV+'/ptw/chest',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pid:pid()})})).json(); }catch(e){}
     if(!r.ok){ $('chestOut').textContent=r.msg||'Try again later'; return; } try{ window.RRCOIN&&RRCOIN.gift&&RRCOIN.gift(r.n,'🎁 Premium chest'); }catch(e){} $('chestOut').textContent=`+${r.n.toLocaleString()} 🪙!`; }; }
-draw(); addEventListener('rr-prem',draw);
+const post=(u,b)=>fetch(SRV+u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.assign({pid:pid()},b||{}))}).then(r=>r.json()).catch(()=>({}));
+let want=2;
+async function reqDraw(msg){ const p=prem(), el=$('reqBody'); if(p&&p.t>=2){ $('reqCard').style.display='none'; return; } $('reqCard').style.display='';
+  const d=await post('/ptw/preq',{check:1});
+  if(d.req){ el.innerHTML=`<p class="note">⏳ You asked for <b>${d.req.tier>=2?'💎 Diamond (50¢)':'⭐ Star (25¢)'}</b> ${new Date(d.req.ts).toLocaleString()}. Pay the owner in person and they'll approve it in their HQ.</p><button class="btn" id="reqX" style="background:#334155">Cancel request</button>${msg?`<p style="font-weight:800;color:#4ade80">${msg}</p>`:''}`; $('reqX').onclick=async()=>{ await post('/ptw/preq',{cancel:1}); reqDraw(); }; return; }
+  if(p&&p.t===1) want=2;
+  el.innerHTML=`<p class="note">Pick one and send it to the owner. They'll see it right away. Then pay them in person (ask a parent first!) and they'll turn it on.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">${p?'':`<button class="btn" data-want="1" style="background:${want===1?'linear-gradient(135deg,#f59e0b,#facc15)':'#1e293b'};color:${want===1?'#111':'#fff'}">⭐ Star · 25¢</button>`}<button class="btn" data-want="2" style="background:${want===2?'linear-gradient(135deg,#06b6d4,#a855f7)':'#1e293b'}">💎 Diamond · 50¢${p?' (upgrade)':''}</button></div>
+    <input id="reqNote" maxlength="120" placeholder="Note for the owner (optional), like when you'll pay" style="width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:#090d1a;color:var(--tx);font-size:15px;margin-bottom:8px">
+    <button class="btn" id="reqGo">📨 Send request</button>${d.last==='no'?'<p class="note" style="color:#fca5a5">Your last request was turned down.</p>':''}${msg?`<p style="font-weight:800;color:#fca5a5">${msg}</p>`:''}`;
+  el.querySelectorAll('[data-want]').forEach(b=>b.onclick=()=>{ want=+b.dataset.want; reqDraw(); });
+  $('reqGo').onclick=async()=>{ $('reqGo').disabled=true; const r=await post('/ptw/preq',{tier:want,note:$('reqNote').value}); if(r.ok) reqDraw('📨 Sent! The owner got your request.'); else reqDraw(r.msg||'Could not send it, try again'); }; }
+draw(); reqDraw(); addEventListener('rr-prem',()=>{ draw(); reqDraw(); });
+if(/[?&]req=1/.test(location.search)) setTimeout(()=>$('reqCard').scrollIntoView({behavior:'smooth',block:'center'}),400);
 </script>
 <script src="strength.js"></script>
 <script src="online.js"></script>
