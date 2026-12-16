@@ -52,6 +52,7 @@ input[type=range]{width:100%;accent-color:#3b82f6}
 <i id="arena" hidden></i>
 <header id="hd"><a class="bk" href="./" title="Back" onclick="if(document.referrer.indexOf(location.origin)===0&&history.length>1){history.back();return false}">←</a><a id="logo" href="bank"><i>🏦</i>Rival Bank</a><span class="sp"></span><span id="bal">🪙 …</span></header>
 <main id="main"><p class="note">Loading…</p></main>
+<main id="sav" style="padding-top:0"></main>
 <script>
 (function(){
   const $=id=>document.getElementById(id), esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -91,7 +92,21 @@ input[type=range]{width:100%;accent-color:#3b82f6}
       busy=true; try{ const r=await post('/ln/take',{amt,days}); if(!r.ok) return toast(r.msg||'The bank said no.'); C().gift(r.amt,'Rival Bank loan'); toast(`🏦 +${fmt(r.amt)} coins! Pay back ${fmt(r.owe)} on time.`); amt=0; await load(); } finally{ busy=false; } return; }
     if(e.target.id==='repay'){ const n=D.loan.owe; if(bal()<n) return toast(`You need ${fmt(n)} coins. You have ${fmt(bal())}.`); busy=true; try{ if(!C().tradeTake([],n)) return toast('Not enough coins.');
       const r=await post('/ln/repay',{n}); if(!r.ok){ C().tradeGive([],n); return toast(r.msg||'Could not pay. Try again.'); } toast('✅ Loan paid back! Your credit score went up.'); await load(); } finally{ busy=false; } return; } });
-  const w=setInterval(()=>{ if(window.RRCOIN&&RRCOIN.tradeTake){ clearInterval(w); load(); setInterval(load,60000); } },100);
+  /* savings account: lock coins away for 3 days (+5%) or 7 days (+15%) */
+  let SV=null, sDays=7;
+  async function savLoad(){ const d=await post('/ptw/sav',{op:'list'}); if(d&&d.ok) SV=d.list; savDraw(); }
+  function savDraw(){ const el=$('sav'); if(!el) return; const L=SV||[];
+    el.innerHTML=`<div class="card" style="border-color:#22c55e"><h3>🐖 Savings account</h3><p class="note" style="margin-top:0">Lock coins away and they grow! You can't touch them until the time is up. <b>3 days = +5%</b> · <b>7 days = +15%</b>. Up to 3 savings at once.</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><input id="savAmt" type="number" min="100" max="1000000" placeholder="Coins to save" style="width:150px">
+      <button class="btn g" data-sd="3" style="${sDays===3?'outline:3px solid #22c55e':''}">3 days +5%</button><button class="btn g" data-sd="7" style="${sDays===7?'outline:3px solid #22c55e':''}">7 days +15%</button>
+      <button class="btn" id="savGo">🐖 Save</button></div><p class="note" id="savMsg" style="min-height:18px"></p>
+      ${L.length?L.map(v=>`<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)"><span><b>${fmt(v.amt)} 🪙</b> → <b style="color:#4ade80">${fmt(v.get)} 🪙</b> <small class="note">(+${Math.round(v.rate*100)}%)</small></span>${v.ready?`<button class="btn" data-sc="${v.id}">✅ Collect ${fmt(v.get)}</button>`:`<span class="note">ready in ${left(v.until)}</span>`}</div>`).join(''):'<p class="note">No savings yet.</p>'}</div>`; }
+  document.addEventListener('click',async e=>{ const sd=e.target.closest('[data-sd]'); if(sd){ const v=$('savAmt').value; sDays=+sd.dataset.sd; savDraw(); $('savAmt').value=v; return; }
+    if(e.target.id==='savGo'){ const n=Math.floor(+$('savAmt').value||0); if(n<100) return toast('Save at least 100 coins.'); if(n>1000000) return toast('Up to 1,000,000 at a time.'); if(bal()<n||!C().tradeTake([],n)) return toast('Not enough coins.');
+      const r=await post('/ptw/sav',{op:'dep',amt:n,days:sDays}); if(!r.ok){ C().tradeGive([],n); return toast(r.msg||'Could not save. Your coins were given back.'); } SV=r.list; toast(`🐖 Saved ${fmt(n)} coins for ${sDays} days!`); savDraw(); return; }
+    const sc=e.target.closest('[data-sc]'); if(sc){ sc.disabled=true; const r=await post('/ptw/sav',{op:'claim',id:+sc.dataset.sc}); if(!r.ok){ sc.disabled=false; return toast(r.msg||'Not ready yet.'); } C().gift(r.n,'🐖 Savings + interest'); try{ RRSITE.coinPop(r.n); }catch(e2){} SV=r.list; toast(`✅ +${fmt(r.n)} coins!`); savDraw(); } });
+  setInterval(()=>{ if(SV&&SV.length&&!document.hidden&&!document.activeElement.matches('#savAmt')) savDraw(); },30000);
+  const w=setInterval(()=>{ if(window.RRCOIN&&RRCOIN.tradeTake){ clearInterval(w); load(); savLoad(); setInterval(load,60000); } },100);
 })();
 </script>
 <script src="online.js"></script>
