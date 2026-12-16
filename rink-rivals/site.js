@@ -143,6 +143,7 @@
     b.onclick=()=>{ o.remove(); try{ fetch(SERVER+'/play',{method:'POST',headers:{'content-type':'application/json'},keepalive:true,body:JSON.stringify({pid:pid(),wack:+d.id||0})}); }catch(e){} };
     document.body.appendChild(o); }
   function runCmds(cmds){ for(const c of cmds||[]){ const d=c.data||{};
+      if(c.kind==='prem'){ savePrem(d.t?d:0,d.news); }
       if(c.kind==='msg') popup(d.title||'Message from the admin',d.text||'');
       if(c.kind==='warn'){ warnBox(d); continue; }
       if(c.kind==='reload') setTimeout(()=>location.reload(),300);
@@ -342,10 +343,21 @@ body.rrHasBanner #rrTourBtn{top:48px}
     daily(op,extra){ if(OFF) return Promise.resolve(null); return fetch(SERVER+'/daily',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.assign({op,pid:pid(),name:ls.get('rrOnlineName')||'Player'},extra||{}))}).then(r=>r.json()).catch(()=>null); },
     pid };
   window.RRSITE=RRSITE;
+  /* PREMIUM (⭐ Star / 💎 Diamond), given by the owner in HQ */
+  function savePrem(p,news){ const old=(()=>{ try{ return JSON.parse(ls.get('rrPrem')||'0'); }catch(e){ return 0; } })(); ls.set('rrPrem',JSON.stringify(p&&p.t?{t:p.t,until:p.until||0,days:p.days||0}:0));
+    if(news&&p&&p.t) popup(p.t>=2?'💎 You got DIAMOND PREMIUM!':'⭐ You got STAR PREMIUM!',`Thanks for supporting Arcade Rivals! You now get ${p.t>=2?'2×':'1.5×'} coins from games, ${p.t>=2?'3':'2'} daily spins, a daily premium chest${p.t>=2?', prank access, a Diamond pet and hero':', a Star pet and hero'} and a badge on your profile. Open the Premium page to see everything!`);
+    else if(news&&p&&!p.t&&old) popup('Premium ended','Your premium has ended. Ask the owner if you want it again.');
+    try{ dispatchEvent(new CustomEvent('rr-prem')); }catch(e){} premChip(); }
+  window.RRPREM={ tier:()=>{ try{ const p=JSON.parse(ls.get('rrPrem')||'0'); return p&&p.t&&(!p.until||p.until>Date.now())?p.t:0; }catch(e){ return 0; } } };
+  function premChip(){ if(PAGE&&PAGE!=='index') return; if(!document.body) return void addEventListener('DOMContentLoaded',premChip); let c=document.getElementById('rrPremC'); const t=RRPREM.tier();
+    if(!c){ c=document.createElement('a'); c.id='rrPremC'; c.href='premium'; c.style.cssText='position:fixed;left:12px;bottom:62px;z-index:2147483400;font:900 13px system-ui;padding:7px 13px;border-radius:999px;text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.35)'; document.body.appendChild(c); }
+    c.textContent=t>=2?'💎 Diamond Premium':t?'⭐ Star Premium':'⭐ Get Premium';
+    c.style.background=t>=2?'linear-gradient(135deg,#06b6d4,#a855f7,#ec4899)':t?'linear-gradient(135deg,#f59e0b,#facc15)':'rgba(15,23,42,.8)'; c.style.color=t===1?'#111':'#fff'; c.style.border=t?'0':'1px solid #facc15'; }
+  setTimeout(premChip,2000);
   /* DAILY SPIN: a small wheel button on the home page, one free spin a day */
   function spinBtn(){ if(PAGE&&PAGE!=='index') return; if(!document.body) return void addEventListener('DOMContentLoaded',spinBtn);
     fetch(SERVER+'/ptw/spin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pid:pid(),check:1})}).then(r=>r.json()).then(d=>{ if(!d||d.done||!d.prizes) return;
-      const b=document.createElement('button'); b.id='rrSpinB'; b.textContent='🎡 Free daily spin!'; b.style.cssText='position:fixed;left:12px;bottom:12px;z-index:2147483400;font:800 15px system-ui;padding:10px 16px;border-radius:999px;border:2px solid #facc15;background:linear-gradient(135deg,#7c3aed,#db2777);color:#fff;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4);animation:rrSpinP 1.6s infinite';
+      const b=document.createElement('button'); b.id='rrSpinB'; b.textContent=d.left>1?`🎡 ${d.left} free spins!`:'🎡 Free daily spin!'; b.style.cssText='position:fixed;left:12px;bottom:12px;z-index:2147483400;font:800 15px system-ui;padding:10px 16px;border-radius:999px;border:2px solid #facc15;background:linear-gradient(135deg,#7c3aed,#db2777);color:#fff;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4);animation:rrSpinP 1.6s infinite';
       const st=document.createElement('style'); st.textContent='@keyframes rrSpinP{50%{transform:scale(1.07)}}'; document.head.appendChild(st); document.body.appendChild(b); b.onclick=()=>spinOpen(d.prizes); }).catch(()=>{}); }
   function spinOpen(P){ const C=['#ef4444','#f97316','#eab308','#22c55e','#06b6d4','#3b82f6','#a855f7','#ec4899'], n=P.length, seg=360/n;
     const grad=P.map((p,i)=>`${C[i%8]} ${i*seg}deg ${(i+1)*seg}deg`).join(','), labels=P.map((p,i)=>`<div style="position:absolute;left:50%;top:50%;transform:rotate(${i*seg+seg/2}deg) translateY(-112px) translateX(-50%);transform-origin:0 0;font:900 13px system-ui;color:#fff;text-shadow:0 1px 2px #000;white-space:nowrap">${p[0]>=1000?(p[0]/1000)+'K':p[0]}</div>`).join('');
@@ -355,7 +367,7 @@ body.rrHasBanner #rrTourBtn{top:48px}
     o.querySelector('#rrSpGo').onclick=function(){ this.disabled=true; this.style.opacity=.5; fetch(SERVER+'/ptw/spin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pid:pid()})}).then(r=>r.json()).then(r=>{ const t=o.querySelector('#rrSpT');
       if(!r.ok){ t.textContent=r.msg||'Try again later'; const b=document.getElementById('rrSpinB'); b&&b.remove(); return; }
       const deg=360*6+(360-(r.i*seg+seg/2)); o.querySelector('#rrWh').style.transform=`rotate(${deg}deg)`;
-      setTimeout(()=>{ t.innerHTML=`🎉 You won <b style="color:#facc15">${r.n.toLocaleString()} coins!</b>`; try{ window.RRCOIN&&RRCOIN.gift&&RRCOIN.gift(r.n,'🎡 Daily spin'); }catch(e){} const b=document.getElementById('rrSpinB'); b&&b.remove(); },4100); }).catch(()=>{ o.querySelector('#rrSpT').textContent='Could not reach the server, try again'; }); }; }
+      setTimeout(()=>{ t.innerHTML=`🎉 You won <b style="color:#facc15">${r.n.toLocaleString()} coins!</b>${r.left>0?` · ${r.left} spin${r.left>1?'s':''} left today`:''}`; try{ window.RRCOIN&&RRCOIN.gift&&RRCOIN.gift(r.n,'🎡 Daily spin'); }catch(e){} const b=document.getElementById('rrSpinB'); if(b){ if(r.left>0) b.textContent=`🎡 ${r.left} free spin${r.left>1?'s':''}!`; else b.remove(); } if(r.left>0){ const g=o.querySelector('#rrSpGo'); g.disabled=false; g.style.opacity=1; o.querySelector('#rrWh').style.transition='none'; o.querySelector('#rrWh').style.transform='rotate(0deg)'; setTimeout(()=>{ o.querySelector('#rrWh').style.transition='transform 4s cubic-bezier(.15,.85,.2,1)'; },50); } },4100); }).catch(()=>{ o.querySelector('#rrSpT').textContent='Could not reach the server, try again'; }); }; }
   setTimeout(spinBtn,2500);
 
   /* game pages get the arcade lobby behind them (a still picture, so it costs the game nothing) and dark colors */
@@ -424,7 +436,7 @@ body.rrHasBanner #rrTourBtn{top:48px}
   /* a fingerprint of this device (browser, screen, time zone…) so a ban survives clearing the browser's data */
   function devFp(){ try{ const n=navigator, s=screen, str=[n.userAgent,n.language,n.hardwareConcurrency,n.deviceMemory,s.width+'x'+s.height,s.colorDepth,(Intl.DateTimeFormat().resolvedOptions()||{}).timeZone,n.platform,n.maxTouchPoints].join('|'); let h1=0xdeadbeef, h2=0x41c6ce57; for(let i=0;i<str.length;i++){ const c=str.charCodeAt(i); h1=Math.imul(h1^c,2654435761); h2=Math.imul(h2^c,1597334677); } h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909); h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909); return (h2>>>0).toString(36)+(h1>>>0).toString(36); }catch(e){ return ''; } }
   function beat(){ if(OFF||PAGE==='admin'||document.visibilityState!=='visible') return;
-    fetch(SERVER+'/play',{method:'POST',headers:{'content-type':'application/json'},keepalive:true,body:JSON.stringify({pid:pid(),name:ls.get('rrOnlineName')||'Player',game:PAGE||'home',fp:devFp(),st:(()=>{ const v=Math.round(window.RRSTR&&isFinite(RRSTR.level)?RRSTR.level:+ls.get('rrStrength')||0); return ls.get('rrOwner')==='1'||!(v>0)?undefined:v; })(),cb:(()=>{ try{ const b=JSON.parse(ls.get('rrCoinBank')||'{}'); return ls.get('rrOwner')==='1'?undefined:[+ls.get('rrCoins')||0,+b.a||0]; }catch(e){ return undefined; } })(),ans:(()=>{ try{ return JSON.parse(ls.get('rrAns')||'[]'); }catch(e){ return []; } })()})}).then(r=>r.json()).then(d=>{ if(!d) return; if(d.ok) ls.set('rrAns','[]'); banScreen(d.ban||null); runCmds(d.cmds); }).catch(()=>{}); }
+    fetch(SERVER+'/play',{method:'POST',headers:{'content-type':'application/json'},keepalive:true,body:JSON.stringify({pid:pid(),name:ls.get('rrOnlineName')||'Player',game:PAGE||'home',fp:devFp(),st:(()=>{ const v=Math.round(window.RRSTR&&isFinite(RRSTR.level)?RRSTR.level:+ls.get('rrStrength')||0); return ls.get('rrOwner')==='1'||!(v>0)?undefined:v; })(),cb:(()=>{ try{ const b=JSON.parse(ls.get('rrCoinBank')||'{}'); return ls.get('rrOwner')==='1'?undefined:[+ls.get('rrCoins')||0,+b.a||0]; }catch(e){ return undefined; } })(),ans:(()=>{ try{ return JSON.parse(ls.get('rrAns')||'[]'); }catch(e){ return []; } })()})}).then(r=>r.json()).then(d=>{ if(!d) return; if(d.ok) ls.set('rrAns','[]'); if('prem' in d) savePrem(d.prem,0); banScreen(d.ban||null); runCmds(d.cmds); }).catch(()=>{}); }
   if(!OFF&&PAGE!=='admin'){ setTimeout(beat,2500); let lastB=Date.now(); setInterval(()=>{ const hid=document.visibilityState==='hidden'; if(Date.now()-lastB>=(hid?80000:15000)-500){ lastB=Date.now(); beat(); } },5000);
     /* presence: check in right away when the tab comes back, and say goodbye when it closes so you show offline at once */
     document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&Date.now()-lastB>4000){ lastB=Date.now(); beat(); } });
