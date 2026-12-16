@@ -3,7 +3,7 @@
 Mostly features and upgrades, not new full games, so the site stays fast and stable.
 Built in batches. Each batch is tested and deployed before the next one starts.
 
-## A. Achievements (1–20)
+## A. Achievements (1–20) ✅ done
 1. 🤑 Millionaire: earn 1,000,000 coins
 2. 💎 Mega rich: earn 10,000,000 coins
 3. 🌠 Arcade Level 50
@@ -25,7 +25,7 @@ Built in batches. Each batch is tested and deployed before the next one starts.
 19. 🗺️ World traveler: play every Sky Hopper map
 20. 🏛️ Grand museum: own 50 exclusive items
 
-## B. Profiles (21–45)
+## B. Profiles (21–45) ✅ done
 21. "About me" line (checked for bad words)
 22. Favorite game on your profile
 23–32. Ten profile frames you buy with coins: Gold, Neon, Fire, Ice, Rainbow, Galaxy, Candy, Forest, Royal, Pixel
@@ -39,7 +39,7 @@ Built in batches. Each batch is tested and deployed before the next one starts.
 44. "Following" list with online dots
 45. Name search with suggestions on the profile page
 
-## C. Premium extras (46–55)
+## C. Premium extras (46–55) ✅ done
 46. HQ income tracker (how many quarters you've made)
 47. Gift Premium to a friend (request it for someone else)
 48. Weekly premium bonus every Monday (5,000 ⭐ / 10,000 💎)

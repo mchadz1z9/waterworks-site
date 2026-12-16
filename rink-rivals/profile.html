@@ -21,13 +21,17 @@ main{max-width:900px;margin:0 auto;padding:16px 16px 60px}
 input{border:1px solid var(--line);background:#090d1a;color:var(--tx);border-radius:10px;padding:10px 12px;font-size:15px;min-width:0;flex:1}
 .btn{border:0;border-radius:11px;padding:10px 16px;font:900 14px system-ui;background:var(--acc);color:#fff}
 .note{color:var(--mut);font-size:14px}
+.pill{background:var(--p2);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-weight:700;font-size:14px}
+.shop{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.it{background:var(--p2);border:1px solid var(--line);border-radius:12px;padding:10px;color:var(--tx);font-weight:800;display:flex;flex-direction:column;align-items:center;gap:6px}.it small{color:var(--mut);font-weight:600}
+.sw{width:44px;height:44px;border-radius:12px;background:var(--p1);display:block}
 #btnKeys,#rrEmoB,#rrPhotoB,#rrGC,#rrTourBtn{display:none!important}
 </style>
 </head>
 <body>
 <header id="hd"><a class="bk" href="./" title="Back" onclick="if(document.referrer.indexOf(location.origin)===0&&history.length>1){history.back();return false}">←</a><a id="logo" href="profile"><i>👤</i>Player Profile</a></header>
 <main>
-  <div class="card"><form id="f" style="display:flex;gap:8px"><input id="q" placeholder="Type a player's name" maxlength="24"><button class="btn">Look up</button></form></div>
+  <div class="card"><form id="f" style="display:flex;gap:8px"><input id="q" placeholder="Type a player's name" maxlength="24"><button class="btn">Look up</button></form><div id="sug"></div></div>
   <div id="out"><div class="note">Loading…</div></div>
 </main>
 <script>
@@ -35,25 +39,74 @@ const SRV='https://rink-rivals-rooms.mitchellchad2026.workers.dev', $=id=>docume
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>{ n=+n||0; if(n>=1e12) return (n/1e12).toFixed(1)+'T'; if(n>=1e9) return (n/1e9).toFixed(1)+'B'; if(n>=1e6) return (n/1e6).toFixed(1)+'M'; return Math.round(n).toLocaleString(); };
 const ago=t=>{ const s=(Date.now()-t)/1000; if(s<120) return 'just now'; if(s<3600) return Math.round(s/60)+' min ago'; if(s<86400) return Math.round(s/3600)+' hours ago'; return Math.round(s/86400)+' days ago'; };
-const myName=()=>{ try{ return localStorage.getItem('rrOnlineName')||''; }catch(e){ return ''; } };
+const ls=k=>{ try{ return localStorage.getItem(k)||''; }catch(e){ return ''; } };
+const myName=()=>ls('rrOnlineName'), myPid=()=>ls('rrPid');
+const FR={gold:['Gold','#facc15',5000],neon:['Neon','#22d3ee',8000],fire:['Fire','#f97316',10000],ice:['Ice','#7dd3fc',10000],rainbow:['Rainbow','rainbow',25000],galaxy:['Galaxy','#a855f7',20000],candy:['Candy','#f472b6',8000],forest:['Forest','#22c55e',6000],royal:['Royal','#7c3aed',15000],pixel:['Pixel','#84cc16',7000],pstar:['⭐ Star','#fde047',0,1],pdia:['💎 Diamond','#67e8f9',0,2]};
+const BN={sunset:['Sunset','linear-gradient(135deg,#f97316,#db2777,#7c3aed)',6000],ocean:['Ocean','linear-gradient(135deg,#0ea5e9,#1e3a8a)',6000],space:['Space','radial-gradient(circle at 30% 40%,#6d28d9,#0b1023 70%)',12000],lava:['Lava','linear-gradient(135deg,#7f1d1d,#ea580c,#facc15)',10000],aurora:['Aurora','linear-gradient(135deg,#064e3b,#10b981,#6366f1,#a855f7)',15000]};
+const GAMES=[['skyhop3d','Sky Hopper 3D'],['towerstack3d','Tower Stack 3D'],['weightlifting','Weightlifting Gym'],['mining','Crypto Mining'],['stocks','Stocks'],['clans','Clans']];
+const frameCss=k=>{ const f=FR[k]; if(!f) return ''; return f[1]==='rainbow'?'border:4px solid transparent;background:linear-gradient(var(--p1),var(--p1)) padding-box,linear-gradient(90deg,#ef4444,#f59e0b,#22c55e,#3b82f6,#a855f7) border-box;':`border:4px solid ${f[1]};box-shadow:0 0 18px ${f[1]}88;`; };
+let D=null;
+async function post(p,b){ try{ return await (await fetch(SRV+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.assign({pid:myPid()},b))})).json(); }catch(e){ return {err:'net'}; } }
+function toast(t){ const d=document.createElement('div'); d.textContent=t; d.style.cssText='position:fixed;left:50%;top:18px;transform:translateX(-50%);background:#16a34a;color:#fff;padding:10px 18px;border-radius:12px;font-weight:800;z-index:9999'; document.body.appendChild(d); setTimeout(()=>d.remove(),2200); }
 async function show(u){ u=String(u||'').trim(); if(!u){ $('out').innerHTML='<div class="note">Type a name above to see their profile.</div>'; return; }
   $('q').value=u; history.replaceState(null,'','?u='+encodeURIComponent(u)); $('out').innerHTML='<div class="note">Loading…</div>';
-  let d=null; try{ d=await (await fetch(SRV+'/ptw/pf?u='+encodeURIComponent(u))).json(); }catch(e){}
-  if(!d||d.err){ $('out').innerHTML=`<div class="card note">Nobody called <b>${esc(u)}</b> has played yet. Check the spelling.</div>`; return; }
-  const h=Math.floor(d.mins/60), c=d.clan;
-  $('out').innerHTML=`<div class="card"><div class="top"><div class="av">${esc((d.name||'?')[0].toUpperCase())}</div><div><div class="nm">${esc(d.name)}</div>
-    <div class="${d.online?'on':'off'}">${d.online?'🟢 Online now':'Last seen '+ago(d.last)}</div>
-    ${c?`<div style="margin-top:6px"><a href="clans" style="background:var(--p2);border-radius:999px;padding:4px 10px;font-weight:800">${esc(c.emo||'🛡️')} [${esc(c.tag)}] ${esc(c.name)} · Lv ${c.lv}${c.lead?' · 👑 Leader':''}</a></div>`:''}</div></div></div>
-  <div class="card"><h3>🏅 Badges</h3><div class="bd">${(d.badges||[]).length?d.badges.map(b=>`<span>${b.i} ${esc(b.t)}</span>`).join(''):'<span class="note" style="border:0;background:none">No badges yet — play more to earn some!</span>'}</div></div>
+  let d=null; try{ d=await (await fetch(SRV+'/ptw/pf?u='+encodeURIComponent(u)+'&me='+encodeURIComponent(myPid()))).json(); }catch(e){}
+  if(!d||d.err||!d.name){ $('out').innerHTML=`<div class="card note">Nobody called <b>${esc(u)}</b> has played yet. Check the spelling.</div>`; return; }
+  D=d; render(); }
+function render(){ const d=D, h=Math.floor((d.mins||0)/60), c=d.clan, days=d.first?Math.max(0,Math.floor((Date.now()-d.first)/864e5)):0, bn=BN[d.banner], fav=GAMES.find(g=>g[0]===d.fav);
+  const pins=(d.pins||[]).map(p=>(d.badges||[]).find(b=>b.t===p)).filter(Boolean);
+  const glow=d.prem>=2?'background:linear-gradient(90deg,#67e8f9,#a855f7,#67e8f9);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 18px #67e8f955':d.prem?'color:#fde047;text-shadow:0 0 14px #fde04788':'';
+  let html=`<div class="card" style="padding:0;overflow:hidden"><div style="height:${bn?90:0}px;background:${bn?bn[1]:'none'}"></div><div style="padding:16px"><div class="top"><div class="av" style="${frameCss(d.frame)}${bn?'margin-top:-56px;':''}">${esc((d.name||'?')[0].toUpperCase())}</div><div style="flex:1;min-width:180px"><div class="nm" style="${glow}">${d.prem>=2?'💎 ':d.prem?'⭐ ':''}${esc(d.name)}${c?` <span style="font-size:15px;color:var(--mut)">[${esc(c.tag)}]</span>`:''}</div>
+    <div class="${d.online?'on':'off'}">${d.online?'🟢 Online now'+(d.playing?' · playing <b>'+esc(d.playing)+'</b>':''):'Last seen '+ago(d.last)} · joined ${days?days+' days ago':'today'}</div>
+    ${c?`<div style="margin-top:6px"><a href="clans" style="background:var(--p2);border-radius:999px;padding:4px 10px;font-weight:800">${esc(c.emo||'🛡️')} [${esc(c.tag)}] ${esc(c.name)} · Lv ${c.lv}${c.lead?' · 👑 Leader':''}</a></div>`:''}
+    ${d.about?`<div style="margin-top:8px;font-size:15px">“${esc(d.about)}”</div>`:''}
+    ${fav?`<div style="margin-top:6px" class="note">❤️ Favorite game: <a href="${fav[0]}" style="text-decoration:underline">${esc(fav[1])}</a></div>`:''}
+    ${pins.length?`<div class="bd" style="margin-top:8px">${pins.map(b=>`<span style="border-color:#facc15">📌 ${b.i} ${esc(b.t)}</span>`).join('')}</div>`:''}
+    </div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center"><span class="pill">👁 ${fmt(d.views)} views</span><span class="pill">❤️ <b id="lkN">${fmt(d.likes)}</b> likes</span><span class="pill">⭐ ${fmt(d.fols)} followers</span>
+    ${!d.mine&&myPid()?`<button class="btn" id="lkB" ${d.liked?'disabled style="opacity:.6"':''}>${d.liked?'❤️ Liked today':'❤️ Like'}</button><button class="btn" id="flB" style="background:${d.following?'#334155':''}">${d.following?'✓ Following':'⭐ Follow'}</button>`:''}
+    <button class="btn" id="shB" style="background:#334155">🔗 Share</button></div></div></div>`;
+  if(d.mine) html+=editor();
+  html+=`<div class="card"><h3>🏅 Badges</h3><div class="bd">${(d.badges||[]).length?d.badges.map(b=>`<span>${b.i} ${esc(b.t)}</span>`).join(''):'<span class="note" style="border:0;background:none">No badges yet — play more to earn some!</span>'}</div></div>
   <div class="card"><h3>📊 Stats</h3><div class="stats">
-    <div class="st"><small>⏱ Total play time</small><b>${h?h+' h ':''}${d.mins%60} min</b></div>
-    <div class="st"><small>📅 This week</small><b>${d.wmin} min</b></div>
+    <div class="st"><small>⏱ Total play time</small><b>${h?h+' h ':''}${(d.mins||0)%60} min</b></div>
+    <div class="st"><small>📅 This week</small><b>${d.wmin||0} min</b></div>
     <div class="st"><small>💪 Gym strength</small><b>${fmt(d.st)}</b></div>
-    <div class="st"><small>⛏️ Miner level</small><b>${d.mlv}</b></div>
+    <div class="st"><small>⛏️ Miner level</small><b>${d.mlv||0}</b></div>
     <div class="st"><small>🗓️ Joined</small><b style="font-size:16px">${d.first?new Date(d.first).toLocaleDateString():'—'}</b></div>
   </div></div>
-  <div class="card"><a class="btn" href="trophy?u=${encodeURIComponent(d.name)}" style="display:inline-block">🏆 See their Trophy Room</a></div>`; }
-$('f').onsubmit=e=>{ e.preventDefault(); show($('q').value); };
+  <div class="card"><a class="btn" href="trophy?u=${encodeURIComponent(d.name)}" style="display:inline-block">🏆 See their Trophy Room</a></div>`;
+  if(d.mine) html+=`<div class="card"><h3>⭐ Players I follow</h3><div id="folL" class="note">Loading…</div></div>`;
+  $('out').innerHTML=html; wire(); }
+function editor(){ const d=D, own=d.own||[], tier=d.prem||0;
+  const fr=Object.entries(FR).map(([k,f])=>{ const has=own.includes(k)||(f[3]&&tier>=f[3]), on=d.frame===k; return `<button class="it" data-fr="${k}" style="${on?'outline:3px solid #4ade80;':''}"><span class="sw" style="${frameCss(k)}"></span>${esc(f[0])}<small>${on?'Using':has?'Use':f[3]?(f[3]>=2?'💎 Diamond only':'⭐ Premium only'):'🪙 '+fmt(f[2])}</small></button>`; }).join('');
+  const bn=Object.entries(BN).map(([k,b])=>{ const has=own.includes(k), on=d.banner===k; return `<button class="it" data-bn="${k}" style="${on?'outline:3px solid #4ade80;':''}"><span class="sw" style="background:${b[1]};border-radius:6px"></span>${esc(b[0])}<small>${on?'Using':has?'Use':'🪙 '+fmt(b[2])}</small></button>`; }).join('');
+  const pinOpts=(d.badges||[]).map(b=>`<label style="display:inline-flex;gap:4px;align-items:center;margin:3px 8px 3px 0"><input type="checkbox" class="pinC" value="${esc(b.t)}" ${(d.pins||[]).includes(b.t)?'checked':''} style="flex:none">${b.i} ${esc(b.t)}</label>`).join('');
+  return `<div class="card"><h3>✏️ Edit my profile</h3>
+   <div class="note">About me (100 letters, be nice!)</div><div style="display:flex;gap:8px;margin:6px 0 10px"><input id="abI" maxlength="100" value="${esc(d.about||'')}" placeholder="Say something about yourself"></div>
+   <div class="note">Favorite game</div><select id="fvS" style="margin:6px 0 10px;padding:8px;border-radius:10px;background:#090d1a;color:var(--tx);border:1px solid var(--line)"><option value="">— none —</option>${GAMES.map(g=>`<option value="${g[0]}" ${d.fav===g[0]?'selected':''}>${esc(g[1])}</option>`).join('')}</select>
+   <div class="note">📌 Pin up to 3 badges</div><div style="margin:6px 0 10px;font-size:14px">${pinOpts||'<span class="note">Earn badges first!</span>'}</div>
+   <button class="btn" id="svB">💾 Save</button>
+   <h3 style="margin-top:16px">🖼️ Avatar frames</h3><div class="shop">${fr}${d.frame?'<button class="it" data-fr="">✕ No frame<small>Remove</small></button>':''}</div>
+   <h3 style="margin-top:16px">🌄 Banners</h3><div class="shop">${bn}${d.banner?'<button class="it" data-bn="">✕ No banner<small>Remove</small></button>':''}</div></div>`; }
+async function setItem(kind,k){ const d=D, isFr=kind==='frame', it=isFr?FR[k]:BN[k], own=d.own||[];
+  if(k&&!own.includes(k)&&!(isFr&&it[3]&&(d.prem||0)>=it[3])){
+    if(isFr&&it[3]){ if(window.RRSITE&&RRSITE.upsell) RRSITE.upsell('pet'); else location.href='premium'; return; }
+    if(!confirm(`Buy the ${it[0]} ${kind} for ${fmt(it[2])} coins?`)) return;
+    if(!window.RRCOIN||!RRCOIN.tradeTake([],it[2])){ alert('Not enough coins!'); return; }
+    const r=await post('/ptw/pfbuy',{k}); if(!r.ok){ RRCOIN.tradeGive([],it[2]); alert('Could not buy right now. Your coins were given back.'); return; } d.own=r.own; }
+  const r=await post('/ptw/pfset',{[kind]:k}); if(r.ok){ d[kind]=k; toast('✓ Saved!'); render(); } }
+function wire(){ const d=D;
+  const sh=$('shB'); if(sh) sh.onclick=async()=>{ const link=location.origin+location.pathname+'?u='+encodeURIComponent(d.name); try{ if(navigator.share) await navigator.share({title:d.name+' on Arcade Rivals',url:link}); else { await navigator.clipboard.writeText(link); toast('🔗 Link copied!'); } }catch(e){} };
+  const lk=$('lkB'); if(lk&&!d.liked) lk.onclick=async()=>{ const r=await post('/ptw/like',{u:d.name}); if(r.ok){ d.liked=true; if(r.new) d.likes++; render(); } };
+  const fl=$('flB'); if(fl) fl.onclick=async()=>{ const on=!d.following, r=await post('/ptw/follow',{u:d.name,on}); if(r.ok){ d.following=on; d.fols+=on?1:-1; render(); } else if(r.msg) alert(r.msg); };
+  const sv=$('svB'); if(sv) sv.onclick=async()=>{ const pins=[...document.querySelectorAll('.pinC:checked')].map(x=>x.value).slice(0,3); const r=await post('/ptw/pfset',{about:$('abI').value,fav:$('fvS').value,pins}); if(r.ok){ d.about=r.about; d.fav=$('fvS').value; d.pins=pins; try{ if(r.about) localStorage.setItem('rrAbout','1'); }catch(e){} toast('✓ Profile saved!'); render(); } else alert('Could not save. Try again.'); };
+  document.querySelectorAll('.pinC').forEach(c=>c.onchange=()=>{ if(document.querySelectorAll('.pinC:checked').length>3){ c.checked=false; alert('You can pin 3 badges.'); } });
+  document.querySelectorAll('[data-fr]').forEach(b=>b.onclick=()=>setItem('frame',b.dataset.fr));
+  document.querySelectorAll('[data-bn]').forEach(b=>b.onclick=()=>setItem('banner',b.dataset.bn));
+  if($('folL')) post('/ptw/following',{}).then(r=>{ const L=(r&&r.list)||[]; $('folL').innerHTML=L.length?L.map(f=>`<a href="?u=${encodeURIComponent(f.name)}" class="pill" style="display:inline-block;margin:3px">${f.on?'🟢':'⚪'} ${esc(f.name)}${f.on&&f.game?' · '+esc(f.game):''}</a>`).join(''):'You aren\'t following anyone yet. Visit a profile and tap ⭐ Follow!'; }); }
+$('f').onsubmit=e=>{ e.preventDefault(); $('sug').innerHTML=''; show($('q').value); };
+let sT=0; $('q').oninput=()=>{ clearTimeout(sT); const v=$('q').value.trim(); if(v.length<2){ $('sug').innerHTML=''; return; } sT=setTimeout(async()=>{ let r={}; try{ r=await (await fetch(SRV+'/ptw/pfs?q='+encodeURIComponent(v))).json(); }catch(e){} $('sug').innerHTML=(r.list||[]).map(n=>`<button class="pill" data-n="${esc(n)}" style="margin:3px;border:0;color:var(--tx)">${esc(n)}</button>`).join(''); document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{ $('sug').innerHTML=''; show(b.dataset.n); }); },250); };
 show(new URLSearchParams(location.search).get('u')||myName());
 </script>
 <script src="strength.js"></script>
