@@ -68,7 +68,7 @@ Built in batches. Each batch is tested and deployed before the next one starts.
 69. See who's following who (most followed players)
 70. Most-liked profiles
 
-## E. Economy and rewards (71–85)
+## E. Economy and rewards (71–85) ✅ done
 71. 🎟️ Weekly coin lottery (buy tickets, one winner takes the pot)
 72. Lottery card with your tickets and the pot
 73. Past lottery winners
@@ -102,7 +102,7 @@ Built in batches. Each batch is tested and deployed before the next one starts.
 99. "Last seen" for each member
 100. Leader can pass leadership to another member
 
-## G. Gym (101–112)
+## G. Gym (101–112) ✅ done
 101–106. Six new pets: Kraken, Griffin, Sun Lion, Moon Wolf, Pixel Cat, Thunder Bird
 107. Boss trophy wall (bosses you've beaten)
 108. Boss rush: fight every boss you've beaten for a big prize
@@ -111,7 +111,7 @@ Built in batches. Each batch is tested and deployed before the next one starts.
 111. Damage per punch shown in boss fights
 112. Strength milestone pop-ups (every ×10)
 
-## H. Tower Stack 3D and Sky Hopper 3D (113–122)
+## H. Tower Stack 3D and Sky Hopper 3D (113–122) ✅ done
 113. Tower Stack slow-motion power-up (once a game)
 114. Tower Stack color themes: Candy, Ice, Neon, Lava
 115. Gold blocks for Premium
@@ -123,7 +123,7 @@ Built in batches. Each batch is tested and deployed before the next one starts.
 121. Tower Stack leaderboard boards
 122. Sky Hopper "new map" badges
 
-## I. Pranks (123–130)
+## I. Pranks (123–130) ✅ done
 123. 🙃 Upside down
 124. 🌈 Rainbow
 125. 🎉 Confetti
@@ -133,7 +133,7 @@ Built in batches. Each batch is tested and deployed before the next one starts.
 129. 😂 Emoji rain
 130. 🌫️ Foggy
 
-## J. Site and quality of life (131–150)
+## J. Site and quality of life (131–150) ✅ done
 131. ⬆️ Back-to-top button on long pages
 132. ❓ Keyboard shortcuts help (press ?)
 133. "Continue playing" row (your last 3 games)

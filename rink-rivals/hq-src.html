@@ -644,6 +644,18 @@ body{background:radial-gradient(1200px 600px at 10% -10%,#1e1b4b 0,transparent 6
     <div id="prList" class="list" style="font-size:14px;margin-top:8px"></div>
     <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:800" id="prInc">💰 Money earned</summary><div id="prPays" class="list" style="font-size:14px;margin-top:6px;max-height:260px;overflow:auto"></div></details>
   </div>
+  <div class="card full" data-grp="dash" id="lotCard">
+    <h2>🎟️ Weekly lottery</h2>
+    <p class="mut">Players buy tickets with coins. Every Monday one ticket wins the whole pot (your starting coins + all the tickets).</p>
+    <div class="row"><label style="display:flex;gap:6px;align-items:center;font-weight:800"><input type="checkbox" id="lotOn"> Open</label><input id="lotPrice" type="number" placeholder="Ticket price" style="flex:1"><input id="lotSeed" type="number" placeholder="Starting pot" style="flex:1"><input id="lotMax" type="number" placeholder="Max tickets each" style="flex:1"><button class="go sm" id="lotSave" style="flex:0 0 auto">Save</button></div>
+    <div id="lotOut" style="font-size:14px;margin-top:8px"><span class="mut">Loading…</span></div>
+  </div>
+  <div class="card full" data-grp="dash" id="hisCard">
+    <h2>🎁 Airdrops and big spins</h2>
+    <p class="mut">Who won the hourly airdrop, and every spin of 2,500 coins or more.</p>
+    <div class="row"><button class="go sm" id="dropNow" style="flex:0 0 auto">🎁 Do an airdrop right now</button><button class="go sm" id="hisRef" style="flex:0 0 auto">↻</button></div>
+    <div id="hisOut" style="font-size:14px;margin-top:8px;max-height:340px;overflow:auto"><span class="mut">Loading…</span></div>
+  </div>
   <div class="card full" data-grp="dash" id="pfCard">
     <h2>👤 Profiles</h2>
     <p class="mut">Most liked and most followed players, and the newest "About me" texts. If an about text isn't nice, clear it.</p>
@@ -1355,6 +1367,13 @@ setTimeout(()=>{ if(!$('prGive')) return; loadPR();
     if(d){ if(!confirm('Say no to '+d.dataset.prn+'?')) return; const r=await api('/admin/site','premDeny',{pid:d.dataset.prd}); alert(r&&r.ok?'Done':'Could not do it'); loadPR(); } });
   setInterval(()=>{ if(!document.hidden&&$('prCard').offsetParent) loadPR(); },30000);
   $('prList').addEventListener('click',async e=>{ const b=e.target.closest('[data-prx]'); if(!b) return; if(!confirm('Remove premium from '+b.dataset.prn+'?')) return; const r=await api('/admin/site','premSet',{pid:b.dataset.prx,tier:0}); alert(r&&r.ok?'Removed ✓':'Could not remove'); loadPR(); }); },1600);
+async function loadLot(){ try{ const d=await api('/admin/site','lotAdmin'); const c=d.cfg||{}; $('lotOn').checked=!!c.on; $('lotPrice').value=c.price; $('lotSeed').value=c.seed; $('lotMax').value=c.max; const tix=(d.rows||[]).reduce((a,r)=>a+r.n,0);
+  $('lotOut').innerHTML=`<div style="font-weight:800;margin:4px 0">This week: ${tix} tickets · pot ${((c.seed||0)+tix*(c.price||0)).toLocaleString()} 🪙</div>`+((d.rows||[]).map(r=>`<span style="display:inline-block;background:#1e293b;border-radius:999px;padding:3px 10px;margin:2px">${esc(r.name)} 🎟️${r.n}</span>`).join('')||'<span class="mut">No tickets yet.</span>')+`<div style="font-weight:800;margin:10px 0 4px">🏆 Past winners</div>`+((d.hist||[]).map(h=>`<div class="urow"><span class="nm">${esc(h.wk)} · <b>${esc(h.name)}</b> <span class="mut" style="font-weight:400">${h.n} of ${h.tix} tickets, ${h.players} players</span></span><b>${(h.pot||0).toLocaleString()} 🪙</b></div>`).join('')||'<span class="mut">No draws yet.</span>'); }catch(e){ $('lotOut').innerHTML='<span class="mut">Could not load.</span>'; } }
+async function loadHis(){ try{ const d=await api('/admin/site','histAdmin'), T=t=>new Date(t).toLocaleString();
+  $('hisOut').innerHTML=`<div style="font-weight:800;margin:4px 0">🎁 Airdrops</div>`+((d.drops||[]).map(x=>`<div class="urow"><span class="nm"><b>${esc(x.name)}</b> <span class="mut" style="font-weight:400">${x.n} coins · picked from ${x.of} · ${T(x.ts)}</span></span></div>`).join('')||'<span class="mut">None yet.</span>')+`<div style="font-weight:800;margin:10px 0 4px">🎡 Big spins</div>`+((d.spins||[]).map(x=>`<div class="urow"><span class="nm"><b>${esc(x.name)}</b> <span class="mut" style="font-weight:400">${x.n.toLocaleString()} coins · ${T(x.ts)}</span></span></div>`).join('')||'<span class="mut">None yet.</span>'); }catch(e){ $('hisOut').innerHTML='<span class="mut">Could not load.</span>'; } }
+setTimeout(()=>{ if(!$('lotCard')) return; loadLot(); loadHis();
+  $('lotSave').onclick=async()=>{ const r=await api('/admin/site','lotSet',{on:$('lotOn').checked,price:+$('lotPrice').value,seed:+$('lotSeed').value,max:+$('lotMax').value}); alert(r&&r.ok?'Saved ✓':'Could not save'); loadLot(); };
+  $('hisRef').onclick=loadHis; $('dropNow').onclick=async()=>{ if(!confirm('Give a random online player an airdrop now?')) return; const r=await api('/admin/site','dropNow'); alert(r&&r.ok?(r.last&&r.last.name?`🎁 ${r.last.name} got ${r.last.n} coins!`:'Nobody is online right now.'):'Could not do it'); loadHis(); }; },2000);
 async function loadPF(){ try{ const d=await api('/admin/site','pfAdmin'); const L=(a,ic)=>(a||[]).map(r=>`<span style="display:inline-block;background:#1e293b;border-radius:999px;padding:3px 10px;margin:2px">${esc(r.name)} ${ic}${r.n}</span>`).join('')||'<span class="mut">None yet.</span>';
   $('pfOut').innerHTML=`<div style="font-weight:800;margin:4px 0">❤️ Most liked</div>${L(d.liked,'❤️')}<div style="font-weight:800;margin:8px 0 4px">⭐ Most followed</div>${L(d.followed,'⭐')}<div style="font-weight:800;margin:8px 0 4px">💬 About me texts</div>`+((d.abouts||[]).map(r=>`<div class="urow"><span class="nm"><b>${esc(r.name)}</b> <span class="mut" style="font-weight:400">“${esc(r.about)}”</span></span><button class="go sm" data-pfc="${esc(r.name)}" style="flex:0 0 auto;background:#7f1d1d">Clear</button></div>`).join('')||'<span class="mut">None yet.</span>'); }catch(e){ $('pfOut').innerHTML='<span class="mut">Could not load.</span>'; } }
 async function pfClr(name){ if(!name) return alert('Type a player name'); if(!confirm('Clear the About me of '+name+'?')) return; const r=await api('/admin/site','pfClear',{name}); alert(r&&r.ok?'Cleared ✓':'Could not find them'); loadPF(); }
