@@ -1953,6 +1953,16 @@ export class Site {
     if(url.pathname==='/popular'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS});
       const now=Date.now(); if(!this.popIx){ try{ this.sql.exec('CREATE INDEX IF NOT EXISTS visit_last ON visit(last)'); }catch(e){} this.popIx=1; } if(!this.popC||now-this.popC.t>600000){ const cnt={}; for(const r of this.sql.exec('SELECT games FROM visit WHERE last>?',now-14*86400000)) for(const g of String(r.games||'').split(',')){ if(g&&g!=='home'&&/^[a-z0-9-]{1,24}$/.test(g)) cnt[g]=(cnt[g]||0)+1; } this.popC={t:now,g:cnt}; }
       return new Response(JSON.stringify({ok:true,days:14,g:this.popC.g}),{headers:{...CORS,'content-type':'application/json','cache-control':'public, max-age=300'}}); }
+    /* owner asked (Dec 16): give Max back every coin he put into a clan bank (taken out of that clan's bank) */
+    if(url.pathname==='/play'&&!this.fixMax1){ this.fixMax1=1; if(!(await this.s.get('fixMax1'))){ await this.s.put('fixMax1',{ts:Date.now()}); try{ this.clInit(); const NM=['maxbtheking','max home account'], out=[];
+      for(const c of this.sql.exec('SELECT id,name,bank FROM cln').toArray()){ let bank=c.bank;
+        for(const nm of NM){ let a=0, b=0; for(const r of this.sql.exec('SELECT txt FROM cll WHERE cid=?',c.id).toArray()){ const mm=String(r.txt).match(/^🪙 (.+) put ([\d,]+) in the clan bank$/); if(mm&&mm[1].toLowerCase()===nm) a+=+mm[2].replace(/,/g,''); }
+          for(const r of this.sql.exec("SELECT who,n FROM clbh WHERE cid=? AND kind='in'",c.id).toArray()) if(String(r.who).toLowerCase()===nm&&r.n>0) b+=r.n;
+          const n=Math.min(Math.max(a,b),bank); if(n<1) continue; const who=this.sql.exec('SELECT pid,name FROM pl WHERE lower(name)=? ORDER BY last DESC LIMIT 1',nm).toArray()[0]; if(!who) continue;
+          bank-=n; this.sql.exec('UPDATE cln SET bank=? WHERE id=?',bank,c.id); this.clBH(c.id,who.name+' (refund)','out',-n); this.sql.exec('INSERT INTO cll(cid,ts,txt) VALUES(?,?,?)',c.id,Date.now(),`💸 The owner gave ${who.name} back the ${n.toLocaleString()} coins they put in the clan bank`);
+          this.queue(who.pid,'pay',{n,why:`💸 You got back the ${n.toLocaleString()} coins you put in the ${c.name} clan bank`}); out.push({clan:c.name,who:who.name,n}); } }
+      await this.s.put('fixMax1',{ts:Date.now(),out}); for(const o of (this.ownerPids||[])) this.queue(o,'note',{title:'💸 Max refund',text:(out.length?out.map(x=>`${x.who} got ${x.n.toLocaleString()} from ${x.clan}`).join(', '):'no clan deposits found')}); }catch(e){} } }
+
     if(url.pathname==='/play'&&!this.fixAid1){ this.fixAid1=1; if(!(await this.s.get('fixAid1'))){ /* owner asked: max out the Gym on "Aiden home account" */ this.queue('hvhvaului2iiztqb3n9d','setstr',{n:1e100,reb:1000,gym:'w100'}); await this.s.put('fixAid1',{ts:Date.now()}); } }
     if(url.pathname==='/play'){ try{ this.auSettle(); }catch(e){} try{ await this.ptSettle(); }catch(e){} }
     if(url.pathname==='/play'){ try{ await this.stSettle(); }catch(e){} }

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Tower Stack 3D</title>
+<link rel="stylesheet" href="g3d.css">
+<style>body{background:#1e1b4b;--acc:#7c3aed;--m1:#c4b5fdcc;--m2:#1e1b4bee;--b1:#a855f7;--b2:#ec4899}
+#tap{position:fixed;inset:0;z-index:3}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="tap"></div>
+<a class="bk" href="./" title="Back">←</a>
+<div id="hud"><span class="pill">Height <b id="hs">0</b></span><span class="pill">✨ Perfect <b id="ps">0</b></span><span class="pill" id="cbP" style="display:none">🔥 Combo <b id="cb">0</b></span></div>
+<div id="msg"></div>
+<div id="menu"><div class="box">
+  <h1>TOWER STACK 3D</h1>
+  <p>Blocks slide in from the side. <b>Tap</b> (or press <b>Space</b>) to drop each one on the tower. Whatever hangs over the edge gets sliced off, so your blocks get smaller. Land <b>perfectly</b> to keep the full size — get a combo of perfects and the block grows back!</p>
+  <div class="row"><button class="btn" data-m="classic">🏗️ Classic</button><button class="btn" data-m="speed" style="--b1:#f97316;--b2:#ef4444">⚡ Speed Mode<small>starts fast, gets faster</small></button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys">Tap anywhere / Space / click to drop</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {$,LS,TEST,tone,noise,setup3d,show,pay,boards,post,result,showBoards} from './g3d.js';
+const {scene,cam,run}=setup3d({bg:0x1e1b4b,fov:45,portraitFov:62,far:300});
+scene.add(new THREE.HemisphereLight(0xffffff,0x312e81,1.0)); const sun=new THREE.DirectionalLight(0xffffff,1.4); sun.position.set(8,20,6); scene.add(sun);
+const H=1, START=6, TOL=.12;
+const geo=new THREE.BoxGeometry(1,1,1);
+const col=i=>new THREE.Color().setHSL(((i*.035)+.62)%1,.75,.58);
+const tower=[], debris=[]; let G=null, cur=null, camY=4, bgHue=.68;
+// base pillar
+const base=new THREE.Mesh(new THREE.BoxGeometry(START,12,START),new THREE.MeshStandardMaterial({color:0x312e81,roughness:.7})); base.position.y=-6.5; scene.add(base);
+// stars
+{ const n=500, p=new Float32Array(n*3); for(let i=0;i<n;i++){ const a=Math.random()*6.28, r=60+Math.random()*60; p[i*3]=Math.cos(a)*r; p[i*3+1]=Math.random()*400-20; p[i*3+2]=Math.sin(a)*r; } const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(p,3)); scene.add(new THREE.Points(g,new THREE.PointsMaterial({color:0xffffff,size:.5}))); }
+function box(w,d,y,x,z,c){ const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:c,roughness:.45})); m.scale.set(w,H,d); m.position.set(x,y,z); scene.add(m); return m; }
+function clearAll(){ for(const t of tower) scene.remove(t.m); for(const d of debris) scene.remove(d.m); tower.length=0; debris.length=0; if(cur){ scene.remove(cur.m); cur=null; } }
+function start(mode){ $('menu').style.display='none'; clearAll(); G={mode,n:0,perf:0,combo:0,over:false,sp:mode==='speed'?9:5};
+  tower.push({w:START,d:START,x:0,z:0,m:box(START,START,-.5+H/2-.5+.5,0,0,col(0))}); tower[0].m.position.y=0; camY=4; spawn(); hud(); show('TAP!',.7); tone(520,.15,'triangle',.06,880); }
+function spawn(){ const top=tower[tower.length-1], axis=G.n%2?'z':'x', y=(tower.length)*H; const m=box(top.w,top.d,y,axis==='x'?-10:top.x,axis==='z'?-10:top.z,col(tower.length));
+  cur={m,axis,w:top.w,d:top.d,t:0,dir:1,pos:-10}; }
+function drop(){ if(!G||G.over||!cur) return; const top=tower[tower.length-1], ax=cur.axis, size=ax==='x'?cur.w:cur.d, p=cur.m.position[ax], tp=ax==='x'?top.x:top.z, diff=p-tp;
+  if(Math.abs(diff)>=size){ // missed completely
+    debris.push({m:cur.m,vy:0,vr:(Math.random()-.5)*3}); cur=null; noise(.4,.1); end('The block missed!'); return; }
+  let w=cur.w, d=cur.d, cx=cur.m.position.x, cz=cur.m.position.z;
+  if(Math.abs(diff)<=TOL){ // perfect
+    if(ax==='x') cx=tp; else cz=tp; G.perf++; G.combo++; if(G.combo>=3){ if(ax==='x') w=Math.min(START,w+.3); else d=Math.min(START,d+.3); }
+    tone(600+Math.min(12,G.combo)*60,.12,'triangle',.07,900+G.combo*60); show(G.combo>=3?`PERFECT ×${G.combo}`:'PERFECT!',.5); ring(cx,tower.length*H,cz,w,d);
+  } else { G.combo=0; const keep=size-Math.abs(diff), cut=Math.abs(diff), sgn=Math.sign(diff);
+    if(ax==='x'){ w=keep; cx=tp+diff/2; const dx=tp+sgn*(keep/2+cut/2); const dm=box(cut,d,tower.length*H,dx,cz,cur.m.material.color); debris.push({m:dm,vy:0,vr:(Math.random()-.5)*3}); }
+    else { d=keep; cz=tp+diff/2; const dz=tp+sgn*(keep/2+cut/2); const dm=box(w,cut,tower.length*H,cx,dz,cur.m.material.color); debris.push({m:dm,vy:0,vr:(Math.random()-.5)*3}); }
+    tone(300+tower.length*4,.08,'square',.04); }
+  cur.m.scale.set(w,H,d); cur.m.position.set(cx,tower.length*H,cz); tower.push({w,d,x:cx,z:cz,m:cur.m}); cur=null; G.n++; G.sp+=G.mode==='speed'?.25:.12; hud(); spawn(); }
+const rings=[]; function ring(x,y,z,w,d){ const m=new THREE.Mesh(new THREE.BoxGeometry(w+.2,.06,d+.2),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.9})); m.position.set(x,y-.5,z); scene.add(m); rings.push({m,t:0}); }
+function score(){ return G?G.n:0; }
+function hud(){ $('hs').textContent=score(); $('ps').textContent=G.perf; $('cbP').style.display=G.combo>=2?'':'none'; $('cb').textContent=G.combo; }
+function end(why){ G.over=true; const sc=score(), key=G.mode==='speed'?'ts3BestS':'ts3Best', best=LS.get(key,0), nb=sc>best; if(nb) LS.set(key,sc);
+  const coins=Math.min(250,sc*2+G.perf*2); pay(coins,'Tower Stack 3D'); post(G.mode,sc,sc+' blocks'); result('towerstack3d',{score:sc,perfect:G.perf,mode:G.mode});
+  show(`${nb?'NEW BEST!<br>':''}${sc} blocks<small>${why} · ✨ ${G.perf} perfect · +${coins} coins</small>`,0); const g0=G; setTimeout(()=>{ if(G!==g0) return; show('',0); menu(); },3200); }
+function menu(){ $('menu').style.display='flex'; const a=LS.get('ts3Best',0), b=LS.get('ts3BestS',0); $('rec').textContent=(a||b)?`Best: Classic ${a} · Speed ${b}`:''; }
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); start(b.dataset.m); }); $('lb').onclick=e=>{ e.stopPropagation(); showBoards(); };
+$('tap').addEventListener('pointerdown',e=>{ e.preventDefault(); drop(); });
+addEventListener('keydown',e=>{ if((e.code==='Space'||e.code==='Enter')&&!e.repeat&&G&&!G.over) drop(); });
+boards('towerstack3d',[{id:'classic',name:'🏗️ Classic',mode:'max'},{id:'speed',name:'⚡ Speed',mode:'max'}]);
+let T=0;
+run(dt=>{ T+=dt;
+  if(cur&&G&&!G.over){ cur.pos+=cur.dir*G.sp*dt; if(cur.pos>10){ cur.pos=10; cur.dir=-1; } if(cur.pos<-10){ cur.pos=-10; cur.dir=1; } const top=tower[tower.length-1]; cur.m.position[cur.axis]=(cur.axis==='x'?top.x:top.z)+cur.pos; }
+  for(let i=debris.length-1;i>=0;i--){ const d=debris[i]; d.vy-=25*dt; d.m.position.y+=d.vy*dt; d.m.rotation.x+=d.vr*dt; d.m.rotation.z+=d.vr*.7*dt; if(d.m.position.y<camY-40){ scene.remove(d.m); debris.splice(i,1); } }
+  for(let i=rings.length-1;i>=0;i--){ const r=rings[i]; r.t+=dt; r.m.scale.setScalar(1+r.t*.8); r.m.material.opacity=Math.max(0,.9-r.t*1.8); if(r.t>.5){ scene.remove(r.m); rings.splice(i,1); } }
+  const ty=(tower.length||1)*H+3; camY+=(ty-camY)*Math.min(1,dt*3); const a=G?0.78:T*.25+.78;
+  cam.position.set(Math.sin(a)*16,camY+9,Math.cos(a)*16); cam.lookAt(0,camY-2,0);
+  const h=(.68+(tower.length*.004))%1; scene.background.setHSL(h,.55,.13); });
+// idle demo tower on the menu
+for(let i=0;i<6;i++){ tower.push({w:START,d:START,x:0,z:0,m:box(START-i*.3,START-i*.3,i*H,0,0,col(i))}); }
+menu();
+if(TEST) window.__TS={ get G(){ return G; }, start, drop, get cur(){ return cur; } };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
