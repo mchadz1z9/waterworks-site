@@ -106,6 +106,8 @@ function burst(x,y,z,col,n,spd,size,life,grav){ for(let i=0;i<n;i++){ const a=Ma
 function stepParticles(dt){ for(let i=0;i<PN;i++){ const p=PA[i]; if(p.l>0){ p.l-=dt; p.vy-=p.g*dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.z+=p.vz*dt; const k=Math.max(0,p.l/p.m)*p.s; tmpM.makeScale(k,k,k).setPosition(p.x,p.y,p.z); } else tmpM.makeScale(0,0,0); pMesh.setMatrixAt(i,tmpM); } pMesh.instanceMatrix.needsUpdate=true; if(pMesh.instanceColor) pMesh.instanceColor.needsUpdate=true; }
 // ---------- hero ----------
 const hero=new THREE.Group(); scene.add(hero);
+const TRN=40, trGeo=new THREE.BufferGeometry(), trPos=new Float32Array(TRN*3); trGeo.setAttribute('position',new THREE.BufferAttribute(trPos,3)); const trail=new THREE.Points(trGeo,new THREE.PointsMaterial({color:0xfde047,size:.22,transparent:true,opacity:.85,blending:THREE.AdditiveBlending,depthWrite:false})); trail.frustumCulled=false; scene.add(trail); let trI=0;
+function trailTick(){ const id=LS.get('sh3Hero','hopper'), on=(id==='goldstar'||id==='diamond'); trail.visible=on; if(!on) return; trail.material.color.setHex(id==='diamond'?0x67e8f9:0xfde047); trPos[trI*3]=hero.position.x+(Math.random()-.5)*.5; trPos[trI*3+1]=hero.position.y+.3+(Math.random()-.5)*.5; trPos[trI*3+2]=hero.position.z+(Math.random()-.5)*.5; trI=(trI+1)%TRN; trGeo.attributes.position.needsUpdate=true; }
 const bodyMat=new THREE.MeshStandardMaterial({color:0x22d3ee,roughness:.4}); const body=new THREE.Mesh(new THREE.SphereGeometry(.55,24,18),bodyMat); body.position.y=.55; hero.add(body);
 const white=new THREE.MeshStandardMaterial({color:0xffffff}), black=new THREE.MeshStandardMaterial({color:0x111111});
 for(const s of [-1,1]){ const e=new THREE.Mesh(new THREE.SphereGeometry(.14,12,10),white); e.position.set(s*.2,.17,-.46); body.add(e); const p=new THREE.Mesh(new THREE.SphereGeometry(.07,10,8),black); p.position.set(0,0,-.1); e.add(p); }
@@ -350,13 +352,13 @@ function gameOver(){ if(S.over) return; S.over=true; S.paused=false; $('pz').sty
   if(!S.zen&&Math.floor(S.maxY)>LS.get(K('sh3BestH'),0)) LS.set(K('sh3BestH'),Math.floor(S.maxY));
   LS.set('sh3Bank',LS.get('sh3Bank',0)+S.stars); checkMissions();
   try{ if(window.RRL) RRL.post(S.zen?'calm':MAP==='sky'?'best':MAP,sc,sc.toLocaleString()); }catch(e){}
-  try{ dispatchEvent(new CustomEvent('rr-3d',{detail:{game:'skyhop3d',score:sc,height:Math.floor(S.maxY)}})); }catch(e){} const pay=Math.min(500,Math.floor(sc/40)+S.stars*2);
+  try{ dispatchEvent(new CustomEvent('rr-3d',{detail:{game:'skyhop3d',score:sc,height:Math.floor(S.maxY)}})); }catch(e){} const MOTD=['sky','neon','candy','ice','lava'][Math.floor((Date.now()-5*3600e3)/864e5)%5], pay=Math.min(1000,(Math.floor(sc/40)+S.stars*2)*(MAP===MOTD&&!S.zen?2:1));
   show((nb?'NEW BEST!<br>':'')+sc.toLocaleString()+'<br><span style="font-size:.35em">'+Math.floor(S.maxY)+' m · ⭐ '+S.stars+' · best combo x'+S.bestCombo+(pay>0?' · +'+pay+' coins':'')+'</span>',0); tone(400,.6,'sine',.06,120);
   try{ if(window.RRCOIN&&pay>0) RRCOIN.add(pay,'Sky Hopper 3D run'); }catch(e){}
   setTimeout(()=>{ show('',0); menu(); },2600); }
 function score(){ return Math.floor(S.maxY*10)+S.stars*50+S.bonus; }
 function menu(){ $('menu').style.display='flex'; $('bar').style.display='none'; const b=bestAll(), mb=LS.get(K('sh3Best'),0); $('rec').textContent=mb?('Your best on this map: '+mb.toLocaleString()+' · highest: '+LS.get(K('sh3BestH'),0)+' m'):'';
-  $('maps').innerHTML=[['sky','☁️ Sky','clouds, rainbows, space'],['neon','🌃 Neon City','glowing pads, skyscrapers, drones'],['candy','🍭 Candy Land','cakes, lollipops, bees'],['ice','❄️ Ice Peaks','ice floes, snow, northern lights'],['lava','🌋 Lava Land','volcanoes, embers, fire birds']].map(([k,n,d])=>`<button class="map${MAP===k?' on':''}" data-map="${k}">${n}<small>${d}</small></button>`).join('');
+  $('maps').innerHTML=[['sky','☁️ Sky','clouds, rainbows, space'],['neon','🌃 Neon City','glowing pads, skyscrapers, drones'],['candy','🍭 Candy Land','cakes, lollipops, bees'],['ice','❄️ Ice Peaks','ice floes, snow, northern lights'],['lava','🌋 Lava Land','volcanoes, embers, fire birds']].map(([k,n,d])=>{ const motd=['sky','neon','candy','ice','lava'][Math.floor((Date.now()-5*3600e3)/864e5)%5]; return `<button class="map${MAP===k?' on':''}" data-map="${k}">${n}${k==='lava'?' <b style="background:#ef4444;border-radius:6px;padding:0 5px;font-size:11px">NEW</b>':''}${k===motd?' <b style="background:#facc15;color:#111;border-radius:6px;padding:0 5px;font-size:11px">2× COINS TODAY</b>':''}<small>${d}</small></button>`; }).join('');
   $('maps').querySelectorAll('[data-map]').forEach(el=>el.onclick=()=>{ MAP=el.dataset.map; LS.set('sh3Map',MAP); tone(600,.12,'triangle',.05,900); menu(); });
   document.querySelector('#menu h1').textContent={sky:'SKY HOPPER 3D',neon:'NEON HOPPER',candy:'CANDY HOPPER',ice:'ICE HOPPER',lava:'LAVA HOPPER'}[MAP]; const cur=LS.get('sh3Hero','hopper');
   $('heroes').innerHTML=HEROES.map(h=>{ const lock=b<h.need||!!(h.prem&&!((window.RRPREM&&RRPREM.tier())>=h.prem)); return `<button class="hero${h.id===cur?' on':''}${lock?' lock':''}" data-h="${h.id}"><b>${lock?'🔒':h.ico}</b>${h.name}${lock?'<br>'+(h.prem?(h.prem>=2?'💎 Premium':'⭐ Premium'):h.need.toLocaleString()):''}</button>`; }).join('');
@@ -463,6 +465,7 @@ function frame(now){ requestAnimationFrame(frame); const dt=Math.min(.033,(now-l
   else { cam.position.set(Math.sin(T*.2)*14,6+Math.sin(T*.3),Math.cos(T*.2)*14); cam.lookAt(0,2,0); hero.position.set(0,Math.abs(Math.sin(T*3))*2,0); }
   if(popT>0){ popT-=dt; if(popT<=0) $('pop').style.opacity=0; }
   bestRing.rotation.y+=dt*.2;
+  try{ trailTick(); }catch(e){}
   const h=S?S.camY:0; const neon=MAP==='neon', candy=MAP==='candy', ice=MAP==='ice', lava=MAP==='lava', NSKY=MSKY[MAP]; let col=skyAt(h);
   if(NSKY){ let a=NSKY[0],b=NSKY[1]; for(let i=0;i<NSKY.length-1;i++) if(h>=NSKY[i][0]){ a=NSKY[i]; b=NSKY[i+1]; } col=h>=NSKY[NSKY.length-1][0]?new THREE.Color(b[1]):new THREE.Color(a[1]).lerp(new THREE.Color(b[1]),clamp((h-a[0])/(b[0]-a[0]),0,1)); }
   neonW.visible=neon; candyW.visible=candy; iceW.visible=ice; lavaW.visible=lava; bgClouds.visible=!neon&&!lava; puffMat.color.setHex(candy?0xfbcfe8:0xffffff);

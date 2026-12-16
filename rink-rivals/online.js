@@ -133,7 +133,7 @@
   const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let game=null, defs=[], panel=null, tab=0, toastEl=null;
   /* weekly tournament: one featured game per week (weeks start Monday), its own leaderboard board */
-  const WK_GAMES=[['bowling3d','🎳 Bowling 3D','best','max'],['skyhop3d','☁️ Sky Hopper 3D','best','max'],['minigolf3d','⛳ Mini Golf 3D','best','min'],['penguinslide3d','🐧 Penguin Slide 3D','endless','max'],['blockbuilder3d','🏗️ Block Builder 3D','classic','max'],['skymarble','🔮 Sky Marble 3D','smBest','max'],['skyflyer3d','✈️ Sky Flyer 3D','pop','max']];
+  const WK_GAMES=[['bowling3d','🎳 Bowling 3D','best','max'],['skyhop3d','☁️ Sky Hopper 3D','best','max'],['minigolf3d','⛳ Mini Golf 3D','best','min'],['penguinslide3d','🐧 Penguin Slide 3D','endless','max'],['blockbuilder3d','🏗️ Block Builder 3D','classic','max'],['skymarble','🔮 Sky Marble 3D','smBest','max'],['skyflyer3d','✈️ Sky Flyer 3D','pop','max'],['towerstack3d','🏗️ Tower Stack 3D','classic','max']];
   function weekly(off){ const W=Math.floor((Date.now()/864e5+3)/7)+(off||0), g=WK_GAMES[((W%WK_GAMES.length)+WK_GAMES.length)%WK_GAMES.length]; return {W,game:g[0],name:g[1],base:g[2],mode:g[3],id:'wk'+W,ends:((W+1)*7-3)*864e5}; }
   const pid=(()=>{ try{ let p=localStorage.getItem('rrPid'); if(!p){ p=(Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2)).slice(0,20); localStorage.setItem('rrPid',p); } return p; }catch(e){ return 'anon'+Math.floor(Math.random()*1e9); } })();
   const name=()=>{ try{ return localStorage.getItem('rrOnlineName')||''; }catch(e){ return ''; } };
