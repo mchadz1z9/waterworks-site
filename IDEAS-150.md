@@ -51,7 +51,7 @@ Built in batches. Each batch is tested and deployed before the next one starts.
 54. Premium players are twice as likely to win the hourly airdrop
 55. Premium gives 2× gym pet XP
 
-## D. HQ tools (56–70)
+## D. HQ tools (56–70) ✅ done
 56. Weekly strongest-lifter prize settings card
 57. Quick stats card (players today, premium count, requests, clans)
 58. Hourly airdrop history
@@ -85,7 +85,7 @@ Built in batches. Each batch is tested and deployed before the next one starts.
 84. Home ticker: last big spin win
 85. Trophy Room tab: strongest-lifter prize
 
-## F. Clans (86–100)
+## F. Clans (86–100) ✅ done
 86. Weekly clan quest (shared minutes goal)
 87. Clan quest progress bar
 88. Clan shop: 🌧️ Coin rain (every online member gets coins)
