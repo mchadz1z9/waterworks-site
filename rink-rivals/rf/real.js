@@ -1,0 +1,177 @@
+/* Rival Studios "real" engine: photo-scanned CC0 city pieces (Poly Haven), HDR night lighting,
+   and skinned human characters on the standard Mixamo skeleton with motion-capture clips.
+   Like engine.js, everything is a pure function of movie time T. */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { clamp, lerp, hash, ease } from './engine.js';
+export { THREE };
+const D2R = Math.PI / 180, A = 'rf/a/';
+
+/* ---------------- loading ---------------- */
+const gl = new GLTFLoader(), texL = new THREE.TextureLoader();
+const load = (u) => new Promise((ok, no) => gl.load(A + u, ok, undefined, no));
+export async function loadKit(onProgress = () => {}) {
+  const list = { soldier: 'Soldier.glb', michelle: 'Michelle.glb', xbot: 'Xbot.glb',
+    facade: 'modular_urban_apartments_facade/modular_urban_apartments_facade.gltf', lamp: 'street_lamp_01/street_lamp_01.gltf',
+    hydrant: 'fire_hydrant/fire_hydrant.gltf', can: 'metal_trash_can/metal_trash_can.gltf', barrier: 'concrete_road_barrier/concrete_road_barrier.gltf',
+    car: 'covered_car/covered_car.gltf', bench: 'modular_street_seating/modular_street_seating.gltf' };
+  const kit = {}; let n = 0; const keys = Object.keys(list);
+  await Promise.all(keys.map(async k => { kit[k] = await load(list[k]); onProgress(++n / (keys.length + 1)); }));
+  kit.hdr = await new Promise((ok, no) => new RGBELoader().load(A + 'night.hdr', ok, undefined, no)); onProgress(1);
+  // every Mixamo clip we have, keyed by name (they all share the mixamorig skeleton)
+  kit.clips = {};
+  for (const k of ['soldier', 'xbot', 'michelle']) for (const c of kit[k].animations) kit.clips[c.name.toLowerCase()] = c;
+  return kit;
+}
+function pbr(name, rep) {
+  const t = (s, srgb) => { const x = texL.load(A + 'tex/' + name + '_' + s + '.jpg'); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.repeat.set(rep[0], rep[1]); x.anisotropy = 8; if (srgb) x.colorSpace = THREE.SRGBColorSpace; return x; };
+  return new THREE.MeshStandardMaterial({ map: t('Diffuse', 1), normalMap: t('nor_gl'), roughnessMap: t('Rough'), aoMap: t('AO'), roughness: 1, metalness: 0 });
+}
+
+/* ---------------- stage lighting from the HDR ---------------- */
+export function lightStage(st, kit, { envI = .55, exposure = .9 } = {}) {
+  const pm = new THREE.PMREMGenerator(st.renderer); kit.hdr.mapping = THREE.EquirectangularReflectionMapping;
+  st.scene.environment = pm.fromEquirectangular(kit.hdr).texture; st.scene.environmentIntensity = envI;
+  st.renderer.toneMappingExposure = exposure;
+}
+
+/* ---------------- a real street ---------------- */
+function piece(kit, name) { let o = null; kit.facade.scene.traverse(c => { if (c.name === name && c.isMesh) o = c; }); return o; }
+function instanced(scene, src, mats) {
+  const im = new THREE.InstancedMesh(src.geometry, src.material, mats.length); mats.forEach((m, i) => im.setMatrixAt(i, m));
+  im.castShadow = true; im.receiveShadow = true; im.instanceMatrix.needsUpdate = true; scene.add(im); return im;
+}
+function cloneAt(scene, gltf, p, ry = 0, s = 1) { const o = gltf.scene.clone(true); o.position.set(p[0], p[1], p[2]); o.rotation.y = ry; o.scale.setScalar(s); o.traverse(c => { if (c.isMesh) { c.castShadow = c.receiveShadow = true; } }); scene.add(o); return o; }
+
+/* buildStreet: a street running along z from z0 to z1, facades on both sides at |x| = half */
+export function buildStreet(scene, kit, { z0 = -90, z1 = 40, half = 11, floors = 5 } = {}) {
+  const S = { lights: [], winMats: [], lampBulbs: [] };
+  const len = z1 - z0;
+  // road + sidewalks
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(2 * (half - 3.2), len + 40), pbr('asphalt_02', [3, (len + 40) / 6]));
+  road.rotation.x = -Math.PI / 2; road.position.set(0, 0, (z0 + z1) / 2); road.receiveShadow = true; scene.add(road);
+  road.geometry.setAttribute('uv2', road.geometry.attributes.uv);
+  const lineM = new THREE.MeshStandardMaterial({ color: '#d9b43a', roughness: .7 });
+  for (const x of [-.12, .12]) { const l = new THREE.Mesh(new THREE.PlaneGeometry(.1, len + 40), lineM); l.rotation.x = -Math.PI / 2; l.position.set(x, .006, (z0 + z1) / 2); l.receiveShadow = true; scene.add(l); }
+  const swM = pbr('concrete_pavement', [1.5, (len + 40) / 3]);
+  for (const s of [-1, 1]) { const sw = new THREE.Mesh(new THREE.BoxGeometry(3.2, .18, len + 40), swM); sw.position.set(s * (half - 1.6), .09, (z0 + z1) / 2); sw.receiveShadow = true; scene.add(sw);
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(.25, .2, len + 40), new THREE.MeshStandardMaterial({ color: '#8b8b86', roughness: .8 })); curb.position.set(s * (half - 3.2), .1, (z0 + z1) / 2); curb.receiveShadow = true; scene.add(curb); }
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ color: '#16171b', roughness: 1 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -.01; ground.receiveShadow = true; scene.add(ground);
+  // facades: 3 m bays, 3 m floors, from the Poly Haven modular kit (instanced, so it stays fast)
+  const P = n => piece(kit, n);
+  const kinds = { wallW: P('wall_window_centered_large_01'), winW: P('window_centered_large_01'), wallD: P('wall_window_centered_double_01'), winD: P('window_centered_double_01'),
+    wallS: P('wall_window_centered_small_01'), winS: P('window_centered_small_01'), wallDoor: P('wall_door_centered_large_01'), door: P('door_centered_large_01'),
+    base: P('base_standard_01'), cornice: P('cornice_standard_standard_01'), crown: P('crown_standard_standard_01'), pier: P('wall_pier_standard_01') };
+  const mats = {}; for (const k in kinds) mats[k] = [];
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0);
+  const put = (k, x, y, z, ry) => { q.setFromAxisAngle(Y, ry); mats[k].push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, one)); };
+  const lit = [];  // window glow quads
+  for (const s of [-1, 1]) {
+    // walls face the street: kit pieces span x in [-3,0] and face +z, so rotate them to face across the street
+    const ry = s < 0 ? Math.PI / 2 : -Math.PI / 2;
+    let bld = 0;
+    for (let z = z0; z < z1; z += 3) {
+      const bay = Math.round((z - z0) / 3); if (bay % 6 === 0) bld++;
+      const style = ['W', 'D', 'S'][(bld * 7) % 3], fl = floors + ((bld * 5) % 3);
+      const zz = s < 0 ? z : z + 3; // keep each bay covering [z, z+3]
+      const x = s * half;
+      for (let f = 0; f < fl; f++) {
+        const y = .18 + f * 3;
+        if (f === 0) { if (bay % 6 === 2) { put('wallDoor', x, y, zz, ry); put('door', x, y, zz, ry); } else { put('wall' + style, x, y, zz, ry); put('win' + style, x, y, zz, ry); } put('base', x, .18, zz, ry); }
+        else { put('wall' + style, x, y, zz, ry); put('win' + style, x, y, zz, ry); }
+        lit.push([x - s * .25, y + 1.3, zz + (s < 0 ? 1.5 : -1.5), s, hash(bay * 13 + f * 7 + s * 3)]);
+      }
+      put('cornice', x, .18 + fl * 3, zz, ry); put('crown', x, .18 + fl * 3 + .6, zz, ry);
+      if (bay % 6 === 0) for (let f = 0; f < fl; f++) put('pier', x, .18 + f * 3, zz + (s < 0 ? 0 : -3), ry);
+    }
+    // a big dark block behind the facade so roofs and sides read as solid buildings
+    const back = new THREE.Mesh(new THREE.BoxGeometry(30, 24, len), new THREE.MeshStandardMaterial({ color: '#1d1e24', roughness: .9 })); back.position.set(s * (half + 15.2), 12, (z0 + z1) / 2); back.castShadow = back.receiveShadow = true; scene.add(back);
+  }
+  for (const k in kinds) if (kinds[k] && mats[k].length) instanced(scene, kinds[k], mats[k]);
+  // lit rooms behind the glass: warm/cool emissive cards, some dark
+  const cardM = new THREE.MeshBasicMaterial({ color: '#fff' });
+  const cards = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.9, 2.0), cardM, lit.length); const cc = new THREE.Color();
+  lit.forEach((w, i) => { q.setFromAxisAngle(Y, w[3] < 0 ? Math.PI / 2 : -Math.PI / 2); m4.compose(new THREE.Vector3(w[0] + w[3] * .45, w[1], w[2]), q, one); cards.setMatrixAt(i, m4);
+    const r = w[4]; cc.set(r < .35 ? '#050506' : ['#ffcf8a', '#ffe2b5', '#cfe3ff', '#ffb070'][Math.floor(r * 40) % 4]).multiplyScalar(r < .35 ? 1 : .5 + r * .6); cards.setColorAt(i, cc); });
+  cards.instanceColor.needsUpdate = true; scene.add(cards); S.cards = cards; S.cardM = cardM;
+  // street furniture
+  for (let z = z0 + 6, i = 0; z < z1; z += 14, i++) for (const s of [-1, 1]) {
+    const lp = cloneAt(scene, kit.lamp, [s * (half - 3.0), .18, z + (s > 0 ? 7 : 0)], s < 0 ? Math.PI / 2 : -Math.PI / 2);
+    if (i % 2 === 0) { const L = new THREE.PointLight('#ffcf8a', 40, 22, 2); L.position.set(s * (half - 4.3), 5.6, z + (s > 0 ? 7 : 0)); scene.add(L); S.lights.push(L); }
+    if ((i + (s > 0)) % 3 === 0) cloneAt(scene, kit.hydrant, [s * (half - 2.7), .18, z + 3], hash(i) * 6);
+    if ((i + (s > 0)) % 3 === 1) cloneAt(scene, kit.can, [s * (half - 2.6), .18, z + 4], hash(i + 3) * 6);
+    if ((i + (s > 0)) % 4 === 2) cloneAt(scene, kit.bench, [s * (half - 1.0), .18, z + 2], s < 0 ? Math.PI / 2 : -Math.PI / 2);
+  }
+  for (const [x, z, r] of [[-6.2, -20, .02], [6.1, -48, 3.1], [-6.3, 12, -.03], [6.0, 22, 3.16]]) cloneAt(scene, kit.car, [x, 0, z], r);
+  return S;
+}
+
+/* ---------------- characters on the Mixamo skeleton ---------------- */
+const BONES = { hips: 'Hips', spine: 'Spine', spine1: 'Spine1', chest: 'Spine2', neck: 'Neck', head: 'Head',
+  shL: 'LeftArm', elL: 'LeftForeArm', handL: 'LeftHand', shR: 'RightArm', elR: 'RightForeArm', handR: 'RightHand',
+  hipL: 'LeftUpLeg', knL: 'LeftLeg', footL: 'LeftFoot', hipR: 'RightUpLeg', knR: 'RightLeg', footR: 'RightFoot', clavL: 'LeftShoulder', clavR: 'RightShoulder' };
+/* cfg: {base:'soldier'|'michelle'|'xbot', tint, tint2, emissive, height, cape, extras(c)} */
+export function makeActor(scene, kit, cfg) {
+  const src = kit[cfg.base || 'soldier'], root = SkeletonUtils.clone(src.scene), g = new THREE.Group(); g.add(root); scene.add(g);
+  const C = { g, root, cfg, b: {}, mats: [] };
+  root.traverse(o => { if (o.isMesh || o.isSkinnedMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+    const m = o.material.clone(); o.material = m; C.mats.push(m);
+    if (cfg.paint) cfg.paint(m, o); else if (cfg.tint) { m.color = new THREE.Color(cfg.tint); }
+    if (m.metalness !== undefined && cfg.metal !== undefined) m.metalness = cfg.metal; if (cfg.rough !== undefined) m.roughness = cfg.rough; }
+    if (o.isBone) { for (const k in BONES) if (o.name.replace('mixamorig:', '').replace('mixamorig', '') === BONES[k]) C.b[k] = o; } });
+  // scale to the wanted height (Soldier/Michelle/X Bot are ~1.8 m once loaded)
+  const box = new THREE.Box3().setFromObject(root); const h0 = box.max.y - box.min.y || 1.8; root.scale.multiplyScalar((cfg.height || 1.8) / h0);
+  C.mixer = new THREE.AnimationMixer(root); C.act = {};
+  for (const k in kit.clips) { const a = C.mixer.clipAction(kit.clips[k]); a.enabled = true; a.setEffectiveWeight(0); a.play(); C.act[k] = a; }
+  C.rest = {}; for (const k in C.b) C.rest[k] = C.b[k].quaternion.clone();
+  if (cfg.extras) cfg.extras(C);
+  return C;
+}
+/* attach a mesh to a bone, in the bone's local space but sized in metres */
+export function attach(C, bone, obj, pos = [0, 0, 0], rot = [0, 0, 0]) {
+  const b = C.b[bone]; const s = 1 / b.getWorldScale(new THREE.Vector3()).x; const w = new THREE.Group(); w.scale.setScalar(s); w.add(obj); obj.position.set(pos[0], pos[1], pos[2]); obj.rotation.set(rot[0], rot[1], rot[2]); b.add(w); return obj;
+}
+
+/* poses are added on top of the mocap clip as extra bone rotations (degrees, bone-local) */
+export const RPOSE = {
+  none: {},
+  point: { shR: [0, 0, -75], elR: [0, -10, 0] },
+  wave: { shR: [0, 0, -150], elR: [0, -40, 0], wave: 1 },
+  fistUp: { shR: [0, 0, -165], elR: [0, -10, 0] },
+  cheer: { shR: [0, 0, -160], shL: [0, 0, 160], elR: [0, -15, 0], elL: [0, 15, 0] },
+  ready: { shR: [-40, 0, -20], elR: [0, -100, 0], shL: [-40, 0, 20], elL: [0, 100, 0], hipL: [-15, 0, 0], knL: [25, 0, 0], hipR: [10, 0, 0], knR: [20, 0, 0] },
+  punch: { chest: [0, -25, 0], shR: [-80, 0, -10], elR: [0, -5, 0], shL: [-40, 0, 25], elL: [0, 110, 0] },
+  windup: { chest: [0, 30, 0], shR: [20, 0, -40], elR: [0, -120, 0], shL: [-50, 0, 20], elL: [0, 90, 0] },
+  cast: { shR: [-80, 0, -10], shL: [-80, 0, 10], elR: [0, -5, 0], elL: [0, 5, 0] },
+  castR: { shR: [-85, 0, -5], elR: [0, -3, 0] },
+  block: { shR: [-75, 30, -10], elR: [0, -100, 0], shL: [-75, -30, 10], elL: [0, 100, 0] },
+  hit: { chest: [-20, 0, 0], neck: [-15, 0, 0], shR: [-20, 0, -50], shL: [-20, 0, 50] },
+  kneel: { hips: [0, 0, 0], hipL: [-85, 0, 0], knL: [90, 0, 0], hipR: [10, 0, 0], knR: [100, 0, 0], drop: .45, chest: [15, 0, 0] },
+  scared: { shR: [-45, 0, -30], elR: [0, -125, 0], shL: [-45, 0, 30], elL: [0, 125, 0], neck: [-10, 0, 0] },
+  sword: { shR: [-30, 0, -15], elR: [0, -60, 0] },
+  swordUp: { shR: [0, 0, -172], elR: [0, -5, 0] },
+  reach: { shR: [-110, 0, -10], elR: [0, -5, 0] },
+  carry: { shR: [-60, 0, -10], elR: [0, -70, 0], shL: [-60, 0, 10], elL: [0, 70, 0] },
+  fly: { shR: [0, 0, -170], elR: [0, -5, 0], shL: [10, 0, 20], hipL: [5, 0, 0], hipR: [12, 0, 0], knR: [25, 0, 0] },
+  land: { hipL: [-90, 0, 0], knL: [95, 0, 0], hipR: [20, 0, 0], knR: [110, 0, 0], drop: .5, chest: [25, 0, 0], shR: [-20, 0, -40], shL: [-10, 0, 40] },
+  frozen: { chest: [16, 0, 0], shL: [40, 0, 20], elL: [0, 70, 0], shR: [-55, 0, -10], elR: [0, -70, 0], hipL: [-50, 0, 0], knL: [60, 0, 0], hipR: [30, 0, 0], knR: [70, 0, 0] },
+  handsHips: { shR: [10, 0, -40], elR: [0, -100, 0], shL: [10, 0, 40], elL: [0, 100, 0] },
+};
+const eu = new THREE.Euler(), qq = new THREE.Quaternion();
+/* drive an actor: base clip (idle/walk/run/...), clip time, overlay pose blend, talk, head look */
+export function driveActor(C, st) {
+  const want = st.clip || 'idle', w2 = st.clip2, mix = st.mix ?? 0;
+  for (const k in C.act) { const a = C.act[k]; let w = 0; if (k === want) w = 1 - (w2 ? mix : 0); if (w2 && k === w2) w = mix; a.setEffectiveWeight(w); a.time = (st.ct ?? st.t) % a.getClip().duration; }
+  C.mixer.update(0);
+  const A = RPOSE[st.prevPose] || RPOSE.none, B = RPOSE[st.pose] || RPOSE.none, u = st.pw ?? 1;
+  for (const k in C.b) { const a = A[k] || [0, 0, 0], b = B[k] || [0, 0, 0]; const x = lerp(a[0], b[0], u), y = lerp(a[1], b[1], u), z = lerp(a[2], b[2], u);
+    if (x || y || z) { eu.set(x * D2R, y * D2R, z * D2R); qq.setFromEuler(eu); C.b[k].quaternion.multiply(qq); } }
+  if (B.wave) { eu.set(0, Math.sin(st.t * 9) * .4, 0); C.b.elR.quaternion.multiply(qq.setFromEuler(eu)); }
+  // talking: a little head nod and hand motion
+  if (st.talk > 0) { const g = st.talk; eu.set(Math.sin(st.t * 5.5) * .05 * g, Math.sin(st.t * 2.3) * .07 * g, 0); C.b.head.quaternion.multiply(qq.setFromEuler(eu));
+    if (!st.pose || st.pose === 'none') { eu.set(0, Math.sin(st.t * 3.1) * .15 * g - .2 * g, 0); C.b.elR.quaternion.multiply(qq.setFromEuler(eu)); } }
+  if (st.look) { eu.set(0, clamp(st.look, -1, 1) * .7, 0); C.b.neck.quaternion.multiply(qq.setFromEuler(eu)); }
+  const drop = lerp(A.drop || 0, B.drop || 0, u); C.root.position.y = -drop;
+}
