@@ -47,6 +47,13 @@ h2.mh{display:flex;align-items:center;gap:8px;margin:22px 2px 4px;font-size:22px
 <main>
   <div class="card" style="background:linear-gradient(135deg,#1e1b4b,#7c3aed 60%,#f43f5e);border:0"><h2 style="margin:0 0 4px;font-size:26px">🎬 Arcade Rivals Movies</h2><p style="margin:0;opacity:.9">Our own Rival Studios movies, plus free movies and classic cartoons. Tap one to watch.</p></div>
   <h2 class="mh">⚡ Rival Studios Originals</h2><p class="ms">Movies made right here for Arcade Rivals.</p><div class="mrow" id="r0"></div>
+  <h2 class="mh">🎥 Player Movies</h2><p class="ms">Movies made by Arcade Rivals players. Every movie is checked by the owner before anyone can watch it.</p>
+  <div class="card" id="upC" style="margin-bottom:10px"><b style="font-size:17px">📤 Upload your own movie</b>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><input id="upT" maxlength="80" placeholder="Movie title"><input id="upF" type="file" accept="video/mp4,video/webm,video/quicktime" style="flex:2"><button class="btn" id="upGo">Upload</button></div>
+    <div class="note" style="margin-top:6px">MP4, WebM or MOV, up to 300 MB. Only upload movies you made yourself, and keep them kid-friendly. Up to 3 uploads a day.</div>
+    <div id="upBar" style="display:none;height:10px;background:#0006;border-radius:9px;margin-top:8px;overflow:hidden"><i id="upFill" style="display:block;height:100%;width:0;background:linear-gradient(90deg,#7c3aed,#f43f5e)"></i></div>
+    <div class="note" id="upMsg" style="margin-top:6px"></div><div class="note" id="upMine"></div></div>
+  <div class="mrow" id="rP"><div class="note">Loading…</div></div>
   <h2 class="mh">🍿 Free Movies</h2><p class="ms">Short films made by Blender Studio and shared free for everyone (Creative Commons). They play from Blender's own YouTube channel.</p><div class="mrow" id="r1"></div>
   <h2 class="mh">📺 Classic Cartoons</h2><p class="ms">Old cartoons from the 1920s to the 1950s that are now free for everyone (public domain). They play from the Internet Archive.</p><div class="mrow" id="r2"></div>
   <p class="ms" style="margin-top:18px;font-size:13px">Some videos may be blocked on school networks. Movies by Blender Studio are © Blender Foundation, CC BY. Classic cartoons are public domain.</p>
@@ -63,6 +70,30 @@ h2.mh{display:flex;align-items:center;gap:8px;margin:22px 2px 4px;font-size:22px
   function close(){ $('plF').innerHTML=''; $('pl').style.display='none'; history.replaceState(null,'',location.pathname); }
   document.addEventListener('click',e=>{ const b=e.target.closest('.mv'); if(b) play(b.dataset.id); });
   $('plX').onclick=close; $('pl').onclick=e=>{ if(e.target.id==='pl') close(); }; addEventListener('keydown',e=>{ if(e.key==='Escape') close(); });
+  /* ---- player movies ---- */
+  const SERVER=(()=>{ try{ if(localStorage.getItem('rrSrv')==='relay') return location.origin+'/rr'; }catch(e){} return 'https://rink-rivals-rooms.mitchellchad2026.workers.dev'; })();
+  const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+  const pid=()=>{ let p=ls.get('rrPid'); if(!p||p.length<8){ p=Array.from({length:12},()=>'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random()*36)]).join(''); ls.set('rrPid',p); } return p; };
+  const myName=()=>(ls.get('rrOnlineName')||'Player').trim();
+  let PM=[];
+  async function loadPM(){ try{ const r=await fetch(SERVER+'/feed/movies',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pid:pid()})}).then(r=>r.json()); PM=r.list||[];
+      $('rP').innerHTML=PM.length?PM.map(m=>`<button class="mv" data-pm="${m.id}"><div class="po" style="background:linear-gradient(135deg,#0f172a,#334155)">🎥<em>▶ ${Math.max(1,Math.round(m.size/1e6))} MB</em></div><div class="tx"><b>${esc(m.cap)}</b><small>by ${esc(m.name)}</small></div></button>`).join(''):'<div class="note">No player movies yet. Be the first to upload one!</div>';
+      const mine=r.mine||[]; $('upMine').innerHTML=mine.length?'<b>Your uploads:</b> '+mine.map(m=>esc(m.cap)+' — '+(m.st==='pending'?'⏳ waiting for the owner':m.st==='uploading'?'unfinished upload':'🚫 not approved')).join(' · '):'';
+      if(r.off){ $('upGo').disabled=true; $('upMsg').textContent='Uploads are turned off right now.'; } }catch(e){ $('rP').innerHTML='<div class="note">Could not load player movies.</div>'; } }
+  function playPM(id){ const m=PM.find(x=>String(x.id)===String(id)); if(!m) return; $('plT').textContent=m.cap+' · by '+m.name; $('plF').innerHTML=`<video src="${SERVER}/feed/media/${m.id}" controls autoplay playsinline style="width:100%;height:100%;background:#000"></video>`; $('pl').style.display='flex'; try{ if(window.RRSITE&&RRSITE.logNote) RRSITE.logNote('🎬 Watched','Player movie: '+m.cap); }catch(e){} }
+  document.addEventListener('click',e=>{ const b=e.target.closest('[data-pm]'); if(b) playPM(b.dataset.pm); });
+  const ERR={type:'That file type is not supported. Use MP4, WebM or MOV.',title:'Give your movie a title first.',words:'Please pick a different title.',big:'That movie is too big (300 MB max). Try exporting it smaller.',slow:'You can upload 3 movies a day. Try again tomorrow.',full:'Movie storage is full right now. Ask the owner.',banned:'You cannot upload movies.',off:'Uploads are turned off right now.'};
+  $('upGo').onclick=async()=>{ const f=$('upF').files[0], t=$('upT').value.trim(), msg=x=>$('upMsg').textContent=x;
+    if(!f) return msg('Choose a movie file first.'); if(!t) return msg(ERR.title); if(f.size>300e6) return msg(ERR.big);
+    const H={'x-pid':pid(),'x-name':encodeURIComponent(myName())}; $('upGo').disabled=true; $('upBar').style.display='block'; $('upFill').style.width='0';
+    try{ const st=await fetch(SERVER+'/feed/mvstart',{method:'POST',headers:{...H,'x-cap':encodeURIComponent(t),'x-mime':f.type||'video/mp4','x-size':String(f.size)}}).then(r=>r.json());
+      if(!st.ok) throw new Error(ERR[st.err]||'Upload failed. Try again.');
+      for(let at=0;at<f.size;at+=st.part){ let ok=false; for(let tries=0;tries<4&&!ok;tries++){ try{ const r=await fetch(SERVER+'/feed/mvpart?id='+st.id+'&at='+at,{method:'POST',headers:H,body:f.slice(at,Math.min(f.size,at+st.part))}).then(r=>r.json()); ok=!!r.ok; }catch(e){} }
+        if(!ok) throw new Error('The upload got interrupted. Try again.'); $('upFill').style.width=Math.round(Math.min(1,(at+st.part)/f.size)*100)+'%'; msg('Uploading… '+Math.round(Math.min(1,(at+st.part)/f.size)*100)+'%'); }
+      const d=await fetch(SERVER+'/feed/mvdone?id='+st.id,{method:'POST',headers:H}).then(r=>r.json()); if(!d.ok) throw new Error('Upload failed. Try again.');
+      msg('✅ Uploaded! The owner will check it, then everyone can watch it.'); $('upT').value=''; $('upF').value=''; try{ if(window.RRSITE&&RRSITE.logNote) RRSITE.logNote('🎥 Uploaded a movie',t); }catch(e){} loadPM();
+    }catch(e){ msg(e.message||'Upload failed.'); } $('upGo').disabled=false; };
+  loadPM();
   if(location.hash.length>1) play(location.hash.slice(1));
 })();
 </script>

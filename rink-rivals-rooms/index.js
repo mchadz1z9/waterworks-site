@@ -1146,6 +1146,26 @@ export class Site {
         return new Response(out,{status:rg?206:200,headers:{...CORS,'content-type':p.mime,'accept-ranges':'bytes','content-length':String(out.length),...(rg?{'content-range':`bytes ${a}-${b}/${p.size}`}:{}),'cache-control':'public,max-age=86400'}}); }
       if(req.method==='OPTIONS') return new Response(null,{headers:CORS});
       const iph=(await sha('rr-ip:'+(req.headers.get('cf-connecting-ip')||'?'))).slice(0,24);
+      /* player movies: chunked upload (8 MB parts) so long videos fit; always waits for the owner to approve */
+      if(url.pathname==='/feed/mvstart'||url.pathname==='/feed/mvpart'||url.pathname==='/feed/mvdone'){ const pid=cleanPid(req.headers.get('x-pid')), name=cleanName(decodeURIComponent(req.headers.get('x-name')||''));
+        if(pid.length<8) return J({err:'bad'},400); if(set.feedOff||set.movieOff) return J({err:'off'}); if(this.banFor(pid,iph,name,'')||this.sql.exec('SELECT 1 FROM fban WHERE pid=?',pid).toArray().length) return J({err:'banned'});
+        const MAXB=300e6, CH=1048576;
+        if(url.pathname==='/feed/mvstart'){ const cap=decodeURIComponent(req.headers.get('x-cap')||'').replace(/[\u0000-\u001f<>]/g,' ').trim().slice(0,80), mime=(req.headers.get('x-mime')||'').split(';')[0].toLowerCase(), size=+req.headers.get('x-size')||0;
+          if(!/^video\/(mp4|webm|quicktime)$/.test(mime)) return J({err:'type'}); if(!cap) return J({err:'title'}); if(bad(cap)) return J({err:'words'}); if(size<=0||size>MAXB) return J({err:'big',max:MAXB});
+          if(this.sql.exec("SELECT COUNT(*) n FROM fpost WHERE pid=? AND kind='movie' AND ts>?",pid,now-864e5).one().n>=3) return J({err:'slow'});
+          const used=this.sql.exec("SELECT COALESCE(SUM(size),0) n FROM fpost WHERE kind='movie' AND st<>'gone'").one().n; if(used+size>3e9) return J({err:'full'});
+          this.sql.exec("INSERT INTO fpost(pid,name,kind,mime,size,cap,ts,st,nchunk) VALUES(?,?,'movie',?,?,?,?,'uploading',?)",pid,name,mime,size,cap,now,Math.ceil(size/CH));
+          return J({ok:true,id:this.sql.exec('SELECT last_insert_rowid() id').one().id,part:8*CH}); }
+        const id=+url.searchParams.get('id'), p=this.sql.exec('SELECT pid,size,st FROM fpost WHERE id=?',id).toArray()[0]; if(!p||p.pid!==pid||p.st!=='uploading') return J({err:'bad'},400);
+        if(url.pathname==='/feed/mvpart'){ const at=+url.searchParams.get('at')||0, buf=new Uint8Array(await req.arrayBuffer()); if(at%CH||!buf.length||at+buf.length>p.size) return J({err:'bad'},400);
+          for(let o=0;o<buf.length;o+=CH) this.sql.exec('INSERT OR REPLACE INTO fblob(post,i,d) VALUES(?,?,?)',id,(at+o)/CH,buf.subarray(o,Math.min(buf.length,o+CH))); return J({ok:true}); }
+        const got=this.sql.exec('SELECT COUNT(*) n FROM fblob WHERE post=?',id).one().n; if(got<Math.ceil(p.size/CH)) return J({err:'missing',got});
+        this.sql.exec("UPDATE fpost SET st='pending' WHERE id=?",id); return J({ok:true,id,st:'pending'}); }
+      if(url.pathname==='/feed/movies'){ let m={}; try{ m=await req.json(); }catch(e){} const pid=cleanPid(m.pid);
+        const list=this.sql.exec("SELECT id,name,cap,ts,size FROM fpost WHERE kind='movie' AND st='ok' ORDER BY id DESC LIMIT 200").toArray();
+        const mine=pid?this.sql.exec("SELECT id,cap,st,ts FROM fpost WHERE kind='movie' AND pid=? AND st IN ('pending','uploading','hidden') ORDER BY id DESC LIMIT 20",pid).toArray():[];
+        const likes={}; for(const r of this.sql.exec("SELECT id,COUNT(*) n FROM flike WHERE id LIKE 'p:%' GROUP BY id").toArray()) likes[r.id]=r.n;
+        return J({list,mine,likes,off:!!(set.feedOff||set.movieOff)}); }
       if(url.pathname==='/feed/upload'){ const pid=cleanPid(req.headers.get('x-pid')), name=cleanName(decodeURIComponent(req.headers.get('x-name')||'')), cap=decodeURIComponent(req.headers.get('x-cap')||'').replace(/[\u0000-\u001f<>]/g,' ').trim().slice(0,200), mime=(req.headers.get('content-type')||'').split(';')[0].toLowerCase();
         if(pid.length<8) return J({err:'bad'},400); if(set.feedOff) return J({err:'off'}); if(this.banFor(pid,iph,name,'')||this.sql.exec('SELECT 1 FROM fban WHERE pid=?',pid).toArray().length) return J({err:'banned'});
         const kind=/^video\/(mp4|webm|quicktime)$/.test(mime)?'video':/^image\/(jpeg|png|gif|webp)$/.test(mime)?'image':''; if(!kind) return J({err:'type'}); if(cap&&bad(cap)) return J({err:'words'});
@@ -1155,7 +1175,7 @@ export class Site {
         const id=this.sql.exec('SELECT last_insert_rowid() id').one().id; for(let i=0;i*1048576<buf.length;i++) this.sql.exec('INSERT INTO fblob(post,i,d) VALUES(?,?,?)',id,i,buf.subarray(i*1048576,Math.min(buf.length,(i+1)*1048576)));
         return J({ok:true,id,st}); }
       let m={}; try{ m=await req.json(); }catch(e){} const pid=cleanPid(m.pid);
-      if(url.pathname==='/feed/list'){ const posts=this.sql.exec("SELECT id,name,kind,cap,ts FROM fpost WHERE st='ok' ORDER BY id DESC LIMIT 300").toArray().map(p=>({...p,id:'p:'+p.id}));
+      if(url.pathname==='/feed/list'){ const posts=this.sql.exec("SELECT id,name,kind,cap,ts FROM fpost WHERE st='ok' AND kind<>'movie' ORDER BY id DESC LIMIT 300").toArray().map(p=>({...p,id:'p:'+p.id}));
         const likes={}, coms={}; for(const r of this.sql.exec('SELECT id,COUNT(*) n FROM flike GROUP BY id').toArray()) likes[r.id]=r.n; for(const r of this.sql.exec('SELECT id,COUNT(*) n FROM fcom GROUP BY id').toArray()) coms[r.id]=r.n;
         const mine=pid?this.sql.exec('SELECT id FROM flike WHERE pid=?',pid).toArray().map(r=>r.id):[], pend=pid?this.sql.exec("SELECT COUNT(*) n FROM fpost WHERE pid=? AND st='pending'",pid).one().n:0;
         return J({posts,likes,coms,mine,hide:set.feedHide||[],approve:set.feedApprove!==false,off:!!set.feedOff,pend}); }

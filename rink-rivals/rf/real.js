@@ -21,8 +21,10 @@ export async function loadKit(onProgress = () => {}) {
   await Promise.all(keys.map(async k => { kit[k] = await load(list[k]); onProgress(++n / (keys.length + 1)); }));
   kit.hdr = await new Promise((ok, no) => new RGBELoader().load(A + 'night.hdr', ok, undefined, no)); onProgress(1);
   // every Mixamo clip we have, keyed by name (they all share the mixamorig skeleton)
-  kit.clips = {};
-  for (const k of ['soldier', 'xbot', 'michelle']) for (const c of kit[k].animations) kit.clips[c.name.toLowerCase()] = c;
+  // every mocap clip, retargeted onto every body (they differ in bone axes, so we go through world space)
+  const BASES = ['soldier', 'xbot', 'michelle'], srcClips = [];
+  for (const k of BASES) for (const c of kit[k].animations) if (!/tpose/i.test(c.name)) srcClips.push([k, c]);
+  kit.clipsFor = {}; for (const t of BASES) { kit.clipsFor[t] = {}; for (const [s, c] of srcClips) if (s === t) kit.clipsFor[t][c.name.toLowerCase()] = c; for (const [s, c] of srcClips) if (s !== t && !kit.clipsFor[t][c.name.toLowerCase()]) kit.clipsFor[t][c.name.toLowerCase()] = retarget(kit, s, t, c); }
   return kit;
 }
 function pbr(name, rep) {
@@ -34,8 +36,10 @@ function pbr(name, rep) {
 export function lightStage(st, kit, { envI = .55, exposure = .9 } = {}) {
   const pm = new THREE.PMREMGenerator(st.renderer); kit.hdr.mapping = THREE.EquirectangularReflectionMapping;
   st.scene.environment = pm.fromEquirectangular(kit.hdr).texture; st.scene.environmentIntensity = envI;
-  st.renderer.toneMappingExposure = exposure;
+  st.renderer.toneMappingExposure = exposure; st.envI = envI;
 }
+/* three r160 has no scene.environmentIntensity, so set it on every material */
+export function setEnvI(scene, v) { scene.traverse(o => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; for (const m of ms) if ('envMapIntensity' in m) m.envMapIntensity = v; }); }
 
 /* ---------------- a real street ---------------- */
 function piece(kit, name) { let o = null; kit.facade.scene.traverse(c => { if (c.name === name && c.isMesh) o = c; }); return o; }
@@ -99,7 +103,7 @@ export function buildStreet(scene, kit, { z0 = -90, z1 = 40, half = 11, floors =
   // street furniture
   for (let z = z0 + 6, i = 0; z < z1; z += 14, i++) for (const s of [-1, 1]) {
     const lp = cloneAt(scene, kit.lamp, [s * (half - 3.0), .18, z + (s > 0 ? 7 : 0)], s < 0 ? Math.PI / 2 : -Math.PI / 2);
-    if (i % 2 === 0) { const L = new THREE.PointLight('#ffcf8a', 40, 22, 2); L.position.set(s * (half - 4.3), 5.6, z + (s > 0 ? 7 : 0)); scene.add(L); S.lights.push(L); }
+    if (i % 2 === 0) { const L = new THREE.PointLight('#ffcf8a', 420, 26, 2); L.position.set(s * (half - 4.3), 5.6, z + (s > 0 ? 7 : 0)); scene.add(L); S.lights.push(L); }
     if ((i + (s > 0)) % 3 === 0) cloneAt(scene, kit.hydrant, [s * (half - 2.7), .18, z + 3], hash(i) * 6);
     if ((i + (s > 0)) % 3 === 1) cloneAt(scene, kit.can, [s * (half - 2.6), .18, z + 4], hash(i + 3) * 6);
     if ((i + (s > 0)) % 4 === 2) cloneAt(scene, kit.bench, [s * (half - 1.0), .18, z + 2], s < 0 ? Math.PI / 2 : -Math.PI / 2);
@@ -115,20 +119,52 @@ const BONES = { hips: 'Hips', spine: 'Spine', spine1: 'Spine1', chest: 'Spine2',
 /* cfg: {base:'soldier'|'michelle'|'xbot', tint, tint2, emissive, height, cape, extras(c)} */
 export function makeActor(scene, kit, cfg) {
   const src = kit[cfg.base || 'soldier'], root = SkeletonUtils.clone(src.scene), g = new THREE.Group(); g.add(root); scene.add(g);
+  if ((cfg.base || 'soldier') === 'soldier') root.rotation.y = Math.PI;
   const C = { g, root, cfg, b: {}, mats: [] };
   root.traverse(o => { if (o.isMesh || o.isSkinnedMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
     const m = o.material.clone(); o.material = m; C.mats.push(m);
+    if (m.emissive && !cfg.keepEmissive) { m.emissive.set('#000'); m.emissiveMap = null; }
     if (cfg.paint) cfg.paint(m, o); else if (cfg.tint) { m.color = new THREE.Color(cfg.tint); }
     if (m.metalness !== undefined && cfg.metal !== undefined) m.metalness = cfg.metal; if (cfg.rough !== undefined) m.roughness = cfg.rough; }
     if (o.isBone) { for (const k in BONES) if (o.name.replace('mixamorig:', '').replace('mixamorig', '') === BONES[k]) C.b[k] = o; } });
   // scale to the wanted height (Soldier/Michelle/X Bot are ~1.8 m once loaded)
-  const box = new THREE.Box3().setFromObject(root); const h0 = box.max.y - box.min.y || 1.8; root.scale.multiplyScalar((cfg.height || 1.8) / h0);
-  C.mixer = new THREE.AnimationMixer(root); C.act = {};
-  for (const k in kit.clips) { const a = C.mixer.clipAction(kit.clips[k]); a.enabled = true; a.setEffectiveWeight(0); a.play(); C.act[k] = a; }
+  // scale to the wanted height using the skeleton itself (head top to feet, in the bind pose)
+  root.updateMatrixWorld(true); const hb = bone(root, 'HeadTop_End'), fb = bone(root, 'LeftToeBase'), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
+  const h0 = hb && fb ? hb.getWorldPosition(v1).y - fb.getWorldPosition(v2).y + .06 : 1.8; root.scale.multiplyScalar((cfg.height || 1.8) / h0);
+  C.mixer = new THREE.AnimationMixer(root); C.act = {}; const clips = kit.clipsFor[cfg.base || 'soldier'];
+  for (const k in clips) { const a = C.mixer.clipAction(clips[k]); a.enabled = true; a.setEffectiveWeight(0); a.play(); C.act[k] = a; }
   C.rest = {}; for (const k in C.b) C.rest[k] = C.b[k].quaternion.clone();
   if (cfg.extras) cfg.extras(C);
   return C;
 }
+const bname = n => n.replace(/^mixamorig:?/, '');
+function bone(root, n) { let o = null; root.traverse(c => { if (c.isBone && bname(c.name) === n) o = c; }); return o; }
+/* retarget clip from base s to base t: world-space rotation deltas from each bind pose, baked at 30 fps */
+function retarget(kit, s, t, clip) {
+  const S = SkeletonUtils.clone(kit[s].scene), T = SkeletonUtils.clone(kit[t].scene);
+  // put both skeletons in a T-pose first (their own TPose clip if they have one), so 'rest' means the same thing
+  const tpose = (base, root) => { const c = kit[base].animations.find(a => /tpose/i.test(a.name)); if (c) { const m = new THREE.AnimationMixer(root); m.clipAction(c).play(); m.setTime(0); } };
+  tpose(s, S); tpose(t, T); S.updateMatrixWorld(true); T.updateMatrixWorld(true);
+  const sb = {}, tb = {}, order = []; S.traverse(c => { if (c.isBone) sb[bname(c.name)] = c; }); T.traverse(c => { if (c.isBone) { tb[bname(c.name)] = c; order.push(c); } });
+  const wq = o => o.getWorldQuaternion(new THREE.Quaternion());
+  const restS = {}, restT = {}, restTP = {}; for (const k in sb) restS[k] = wq(sb[k]); for (const k in tb) { restT[k] = wq(tb[k]); restTP[k] = tb[k].parent ? wq(tb[k].parent) : new THREE.Quaternion(); }
+  const hipS = sb.Hips.position.clone(), hipT = tb.Hips.position.clone(), r = hipT.y / (hipS.y || 1);
+  const mx = new THREE.AnimationMixer(S); mx.clipAction(clip).play();
+  const fps = 30, n = Math.max(2, Math.ceil(clip.duration * fps) + 1), times = new Float32Array(n), qv = {}, hp = new Float32Array(n * 3);
+  for (const o of order) qv[bname(o.name)] = new Float32Array(n * 4);
+  const tw = {}, d = new THREE.Quaternion(), q = new THREE.Quaternion();
+  for (let i = 0; i < n; i++) { const tt = Math.min(clip.duration, i / fps); times[i] = tt; mx.setTime(tt); S.updateMatrixWorld(true);
+    for (const o of order) { const k = bname(o.name); let w;
+      if (sb[k]) { d.copy(wq(sb[k])).multiply(restS[k].clone().invert()); w = d.clone().multiply(restT[k]); } else w = null;
+      const pk = o.parent && o.parent.isBone ? bname(o.parent.name) : null; const pw = pk && tw[pk] ? tw[pk] : restTP[k];
+      if (!w) w = pw.clone().multiply(o.quaternion);
+      tw[k] = w; q.copy(pw).invert().multiply(w); q.toArray(qv[k], i * 4); }
+    const hs = sb.Hips.position; hp[i * 3] = hipT.x + (hs.x - hipS.x) * r; hp[i * 3 + 1] = hipT.y + (hs.y - hipS.y) * r; hp[i * 3 + 2] = hipT.z + (hs.z - hipS.z) * r; }
+  const tracks = []; for (const o of order) tracks.push(new THREE.QuaternionKeyframeTrack(o.name + '.quaternion', times, qv[bname(o.name)]));
+  tracks.push(new THREE.VectorKeyframeTrack(tb.Hips.name + '.position', times, hp));
+  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+}
+
 /* attach a mesh to a bone, in the bone's local space but sized in metres */
 export function attach(C, bone, obj, pos = [0, 0, 0], rot = [0, 0, 0]) {
   const b = C.b[bone]; const s = 1 / b.getWorldScale(new THREE.Vector3()).x; const w = new THREE.Group(); w.scale.setScalar(s); w.add(obj); obj.position.set(pos[0], pos[1], pos[2]); obj.rotation.set(rot[0], rot[1], rot[2]); b.add(w); return obj;
