@@ -21,6 +21,7 @@ canvas{width:100%;height:100%;display:block}
 #cred{justify-content:flex-start;background:linear-gradient(180deg,#000c,#000a 50%,#000c)}
 #credIn{position:absolute;left:0;right:0;top:100%;display:flex;flex-direction:column;align-items:center;gap:1.1cqw;font:600 1.8cqw system-ui}
 #credIn h3{margin:1.6cqw 0 0;font:900 1.3cqw system-ui;letter-spacing:.3em;color:#a5b4fc}#credIn .big{font:900 4.5cqw system-ui;letter-spacing:.06em}#credIn small{font-size:1.3cqw;color:#cbd5e1;max-width:70cqw}
+#gov{background:linear-gradient(0deg,#0008,#0000 40%)}#gov small{font:700 1.4cqw system-ui;letter-spacing:.5em;color:#c4b5fd}#gov b{font:900 6cqw/1.1 system-ui;letter-spacing:.06em;color:#fff;text-shadow:0 0 2cqw #7c3aed}#gov i{font-style:normal;font:800 2.2cqw system-ui;letter-spacing:.4em;color:#fde68a;margin-top:1cqw}#gov.title b{font-size:10cqw;background:linear-gradient(180deg,#fff 10%,#fca5a5 45%,#e11d48 80%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 1.5cqw #f43f5e)}
 #post b{font:900 4.4cqw system-ui;letter-spacing:.1em;color:#fca5a5;text-shadow:0 0 2cqw #f00}#post i{font-style:normal;font:700 1.8cqw system-ui;letter-spacing:.3em;margin-top:1cqw}
 #sub{position:absolute;left:0;right:0;bottom:6.5cqw;display:flex;justify-content:center;pointer-events:none}
 #sub span{max-width:80%;background:#000b;border-radius:.8cqw;padding:.6cqw 1.4cqw;font:600 2.15cqw/1.3 system-ui;text-align:center;text-shadow:0 .1cqw .2cqw #000}
@@ -63,6 +64,7 @@ body.rfplay>*:not(#stage):not([id^=rrBan]):not(script){visibility:hidden!importa
     <h3>&nbsp;</h3><div style="color:#fca5a5">Stay for a surprise…</div>
   </div></div>
   <div class="ov" id="post"><b>RIVAL FORCE WILL RETURN</b><i>EPISODE 2 · COMING SOON</i></div>
+  <div class="ov" id="gov"></div>
   <div id="sub"></div>
   <div id="start"><div class="ep">RIVAL STUDIOS PRESENTS</div><h1>RIVAL FORCE</h1><div class="ep">EPISODE 1 · THE GLITCH KING</div>
     <p>Volt City runs on the Arcade Core. When the Glitch King steals it, four heroes have to learn to work together — fast.</p>
@@ -75,25 +77,35 @@ body.rfplay>*:not(#stage):not([id^=rrBan]):not(script){visibility:hidden!importa
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 <script type="module">
 import { makeStage, clamp } from './rf/engine.js';
-const EP = { 1: { json: 'rf/ep1.json', mp3: 'rf/ep1.mp3', mod: './rf/ep1.js' } }[new URLSearchParams(location.search).get('ep') || 1] || null;
+const EP = { 1: { json: 'rf/ep1.json', mp3: 'rf/ep1.mp3', mod: './rf/ep1.js' }, fl: { json: 'rf/fl.json', mp3: 'rf/fl.mp3', mod: './rf/fl.js' } }[new URLSearchParams(location.search).get('ep') || 1] || null;
 const $ = id => document.getElementById(id), qs = new URLSearchParams(location.search);
 const RES = { 1080: [1920, 1080], 720: [1280, 720], 480: [854, 480] };
 let qual = (() => { try { return localStorage.getItem('rfQ') || 'auto'; } catch (e) { return 'auto'; } })(); $('q').value = qual;
 let cur = qual === 'auto' ? (matchMedia('(pointer:coarse)').matches || innerWidth < 900 ? 720 : 1080) : +qual;
 const st = makeStage($('cv'), ...RES[cur]);
 const data = await fetch(EP.json).then(r => r.json());
-const mod = await import(EP.mod); const film = mod.setup(st, data); const M = data.m;
+const mod = await import(EP.mod); const META = mod.META || null;
+if (META) {  // a newer movie: fill in the start screen, credits and end card from the movie itself
+  document.title = META.logName; $('start').querySelector('h1').textContent = META.title; $('start').querySelectorAll('.ep')[1].textContent = META.sub;
+  $('start').querySelector('p').textContent = META.blurb; $('heroes').innerHTML = META.heroes.map(([n, c]) => `<span style="color:${c}">${n}</span>`).join('');
+  if (META.ready) { data.full = data.dur; data.dur = data.m[META.ready]; $('end').querySelector('h2').innerHTML = '⚡ End of Chapter 1<br><small style="font-size:1.8cqw;color:#c4b5fd">The next chapter is being made right now. Check back soon!</small>'; }
+  $('spin').textContent = 'Chapter 1 · about ' + Math.round(data.dur / 60) + ' minutes · turn your sound on 🔊';
+}
+let kit = null; if (mod.preload) { $('go').textContent = 'Loading 3D world…'; kit = await mod.preload(); }
+const film = mod.setup(st, data, kit); const M = data.m;
 const audio = new Audio(); audio.src = EP.mp3; audio.preload = 'auto';
 let T = +qs.get('t') || 0, playing = false, last = performance.now(), subsOn = true, ended = false;
 try { subsOn = localStorage.getItem('rfCC') !== '0'; } catch (e) {} $('cc').style.opacity = subsOn ? 1 : .5;
 const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 function setRes(r) { if (r === cur) return; cur = r; st.resize(...RES[r]); }
 function overlays(T) {
+  if (film.overlays) { let h = '', cls = ''; for (const o of film.overlays) if (T >= o.a && T < o.b) { const op = Math.min(1, (T - o.a) / .7, (o.b - T) / .7); h = o.html; cls = o.cls || ''; $('gov').style.opacity = op; } if ($('gov').dataset.h !== h) { $('gov').innerHTML = h; $('gov').className = 'ov ' + cls; $('gov').dataset.h = h; } if (!h) $('gov').style.opacity = 0; }
+  else {
   const show = (id, a, b, fi = .6, fo = .6) => { const o = T < a || T > b ? 0 : Math.min(1, (T - a) / fi, (b - T) / fo); $(id).style.opacity = clamp(o); };
   show('logo', 0, M.city + .4, .8, 1.2); $('logo').style.background = T < M.city - 1 ? '' : 'transparent';
   show('loc', M.city + .8, M.city + 5.5); show('title', M.title + .3, M.credits - .2, .5, .5); show('cred', M.credits, M.post - .4, .6, .4);
   const u = clamp((T - M.credits) / (M.post - M.credits - .6)); $('credIn').style.transform = `translateY(${-u * 205}%)`;
-  show('post', data.lines[data.lines.length - 1].b + .4, M.end + .4, .6, .3);
+  show('post', data.lines[data.lines.length - 1].b + .4, M.end + .4, .6, .3); }
   let html = ''; if (subsOn) for (const l of data.lines) if (T >= l.a - .05 && T < l.b + .25) { const c = film.cast[l.w] || { name: l.w, color: '#fff' }; html = `<span><em style="color:${c.color}">${c.name}:</em>${l.x}</span>`; }
   if ($('sub').dataset.h !== html) { $('sub').innerHTML = html; $('sub').dataset.h = html; }
 }
@@ -110,7 +122,7 @@ function frame(now) {
 }
 function play() { if (ended) { ended = false; T = 0; } $('end').style.display = 'none'; playing = true; audio.currentTime = T; audio.play().catch(() => {}); $('pp').textContent = '❚❚'; }
 function pause() { playing = false; audio.pause(); $('pp').textContent = '▶'; }
-$('go').onclick = () => { $('start').style.display = 'none'; document.body.classList.add('rfplay'); $('bar').classList.remove('hide'); play(); poke(); try { if (window.RRSITE && RRSITE.logNote) RRSITE.logNote('🎬 Watched', 'Rival Force · Episode 1'); } catch (e) {} };
+$('go').onclick = () => { $('start').style.display = 'none'; document.body.classList.add('rfplay'); $('bar').classList.remove('hide'); play(); poke(); try { if (window.RRSITE && RRSITE.logNote) RRSITE.logNote('🎬 Watched', META ? META.logName : 'Rival Force · Episode 1'); } catch (e) {} };
 $('pp').onclick = () => playing ? pause() : play();
 $('again').onclick = () => { ended = false; T = 0; play(); };
 $('seek').oninput = () => { T = $('seek').value / 1000 * data.dur; audio.currentTime = T; ended = false; $('end').style.display = 'none'; };

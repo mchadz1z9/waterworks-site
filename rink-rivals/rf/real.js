@@ -149,17 +149,22 @@ function retarget(kit, s, t, clip) {
   const wq = o => o.getWorldQuaternion(new THREE.Quaternion());
   const restS = {}, restT = {}, restTP = {}; for (const k in sb) restS[k] = wq(sb[k]); for (const k in tb) { restT[k] = wq(tb[k]); restTP[k] = tb[k].parent ? wq(tb[k].parent) : new THREE.Quaternion(); }
   const hipS = sb.Hips.position.clone(), hipT = tb.Hips.position.clone(), r = hipT.y / (hipS.y || 1);
+  // the rigs may face different ways: measure each one's left-arm direction and turn the deltas to match
+  const armDir = (b) => b.LeftForeArm.getWorldPosition(new THREE.Vector3()).sub(b.LeftArm.getWorldPosition(new THREE.Vector3()));
+  const as = armDir(sb), at = armDir(tb), yaw = Math.atan2(at.x, at.z) - Math.atan2(as.x, as.z);
+  const Fq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), Fi = Fq.clone().invert();
+  const hipFlip = Math.round(Math.cos(yaw));
   const mx = new THREE.AnimationMixer(S); mx.clipAction(clip).play();
   const fps = 30, n = Math.max(2, Math.ceil(clip.duration * fps) + 1), times = new Float32Array(n), qv = {}, hp = new Float32Array(n * 3);
   for (const o of order) qv[bname(o.name)] = new Float32Array(n * 4);
   const tw = {}, d = new THREE.Quaternion(), q = new THREE.Quaternion();
   for (let i = 0; i < n; i++) { const tt = Math.min(clip.duration, i / fps); times[i] = tt; mx.setTime(tt); S.updateMatrixWorld(true);
     for (const o of order) { const k = bname(o.name); let w;
-      if (sb[k]) { d.copy(wq(sb[k])).multiply(restS[k].clone().invert()); w = d.clone().multiply(restT[k]); } else w = null;
+      if (sb[k]) { d.copy(wq(sb[k])).multiply(restS[k].clone().invert()); d.premultiply(Fq).multiply(Fi); w = d.clone().multiply(restT[k]); } else w = null;
       const pk = o.parent && o.parent.isBone ? bname(o.parent.name) : null; const pw = pk && tw[pk] ? tw[pk] : restTP[k];
       if (!w) w = pw.clone().multiply(o.quaternion);
       tw[k] = w; q.copy(pw).invert().multiply(w); q.toArray(qv[k], i * 4); }
-    const hs = sb.Hips.position; hp[i * 3] = hipT.x + (hs.x - hipS.x) * r; hp[i * 3 + 1] = hipT.y + (hs.y - hipS.y) * r; hp[i * 3 + 2] = hipT.z + (hs.z - hipS.z) * r; }
+    const hs = sb.Hips.position; hp[i * 3] = hipT.x + (hs.x - hipS.x) * r * hipFlip; hp[i * 3 + 1] = hipT.y + (hs.y - hipS.y) * r; hp[i * 3 + 2] = hipT.z + (hs.z - hipS.z) * r * hipFlip; }
   const tracks = []; for (const o of order) tracks.push(new THREE.QuaternionKeyframeTrack(o.name + '.quaternion', times, qv[bname(o.name)]));
   tracks.push(new THREE.VectorKeyframeTrack(tb.Hips.name + '.position', times, hp));
   return new THREE.AnimationClip(clip.name, clip.duration, tracks);
@@ -171,43 +176,66 @@ export function attach(C, bone, obj, pos = [0, 0, 0], rot = [0, 0, 0]) {
 }
 
 /* poses are added on top of the mocap clip as extra bone rotations (degrees, bone-local) */
-export const RPOSE = {
+/* ---------------- poses: limb directions in the character's own space ----------------
+   each limb: [out, up, forward] where "out" is away from the body on that side.
+   arm = upper arm, fore = forearm, thigh, shin. Missing limbs keep the mocap motion. */
+export const AP = {
   none: {},
-  point: { shR: [0, 0, -75], elR: [0, -10, 0] },
-  wave: { shR: [0, 0, -150], elR: [0, -40, 0], wave: 1 },
-  fistUp: { shR: [0, 0, -165], elR: [0, -10, 0] },
-  cheer: { shR: [0, 0, -160], shL: [0, 0, 160], elR: [0, -15, 0], elL: [0, 15, 0] },
-  ready: { shR: [-40, 0, -20], elR: [0, -100, 0], shL: [-40, 0, 20], elL: [0, 100, 0], hipL: [-15, 0, 0], knL: [25, 0, 0], hipR: [10, 0, 0], knR: [20, 0, 0] },
-  punch: { chest: [0, -25, 0], shR: [-80, 0, -10], elR: [0, -5, 0], shL: [-40, 0, 25], elL: [0, 110, 0] },
-  windup: { chest: [0, 30, 0], shR: [20, 0, -40], elR: [0, -120, 0], shL: [-50, 0, 20], elL: [0, 90, 0] },
-  cast: { shR: [-80, 0, -10], shL: [-80, 0, 10], elR: [0, -5, 0], elL: [0, 5, 0] },
-  castR: { shR: [-85, 0, -5], elR: [0, -3, 0] },
-  block: { shR: [-75, 30, -10], elR: [0, -100, 0], shL: [-75, -30, 10], elL: [0, 100, 0] },
-  hit: { chest: [-20, 0, 0], neck: [-15, 0, 0], shR: [-20, 0, -50], shL: [-20, 0, 50] },
-  kneel: { hips: [0, 0, 0], hipL: [-85, 0, 0], knL: [90, 0, 0], hipR: [10, 0, 0], knR: [100, 0, 0], drop: .45, chest: [15, 0, 0] },
-  scared: { shR: [-45, 0, -30], elR: [0, -125, 0], shL: [-45, 0, 30], elL: [0, 125, 0], neck: [-10, 0, 0] },
-  sword: { shR: [-30, 0, -15], elR: [0, -60, 0] },
-  swordUp: { shR: [0, 0, -172], elR: [0, -5, 0] },
-  reach: { shR: [-110, 0, -10], elR: [0, -5, 0] },
-  carry: { shR: [-60, 0, -10], elR: [0, -70, 0], shL: [-60, 0, 10], elL: [0, 70, 0] },
-  fly: { shR: [0, 0, -170], elR: [0, -5, 0], shL: [10, 0, 20], hipL: [5, 0, 0], hipR: [12, 0, 0], knR: [25, 0, 0] },
-  land: { hipL: [-90, 0, 0], knL: [95, 0, 0], hipR: [20, 0, 0], knR: [110, 0, 0], drop: .5, chest: [25, 0, 0], shR: [-20, 0, -40], shL: [-10, 0, 40] },
-  frozen: { chest: [16, 0, 0], shL: [40, 0, 20], elL: [0, 70, 0], shR: [-55, 0, -10], elR: [0, -70, 0], hipL: [-50, 0, 0], knL: [60, 0, 0], hipR: [30, 0, 0], knR: [70, 0, 0] },
-  handsHips: { shR: [10, 0, -40], elR: [0, -100, 0], shL: [10, 0, 40], elL: [0, 100, 0] },
+  point: { armR: [.12, .12, 1], foreR: [.05, .1, 1] },
+  wave: { armR: [.85, .55, .1], foreR: [.1, 1, .15], wave: 1 },
+  fistUp: { armR: [.12, 1, .12], foreR: [0, 1, .05] },
+  swordUp: { armR: [.12, 1, .12], foreR: [0, 1, .05] },
+  cheer: { armR: [.5, 1, .15], foreR: [.2, 1, .1], armL: [.5, 1, .15], foreL: [.2, 1, .1] },
+  ready: { armR: [.3, -.5, .55], foreR: [-.35, .45, .8], armL: [.3, -.5, .55], foreL: [-.35, .45, .8], thighR: [.15, -1, .25], thighL: [.15, -1, -.15], drop: .06 },
+  punch: { armR: [-.05, .05, 1], foreR: [-.05, .05, 1], armL: [.3, -.5, .55], foreL: [-.35, .45, .8], lean: 10 },
+  windup: { armR: [.65, -.1, -.6], foreR: [.1, .7, .5], armL: [.3, -.3, .7], foreL: [-.2, .4, .9], lean: -5 },
+  cast: { armR: [.18, .05, 1], foreR: [.12, .08, 1], armL: [.18, .05, 1], foreL: [.12, .08, 1] },
+  castR: { armR: [.1, .08, 1], foreR: [.05, .1, 1] },
+  castUp: { armR: [.2, 1, .3], foreR: [.1, 1, .3], armL: [.2, 1, .3], foreL: [.1, 1, .3] },
+  block: { armR: [.45, .05, .65], foreR: [-.65, .6, .3], armL: [.45, .05, .65], foreL: [-.65, .6, .3] },
+  hit: { armR: [.85, .35, -.25], foreR: [.6, .6, .1], armL: [.85, .35, -.25], foreL: [.6, .6, .1], lean: -18 },
+  scared: { armR: [.4, -.25, .6], foreR: [-.2, .9, .45], armL: [.4, -.25, .6], foreL: [-.2, .9, .45], lean: -6 },
+  reach: { armR: [.1, .45, 1], foreR: [.05, .45, 1] },
+  carry: { armR: [.25, -.3, .9], foreR: [-.45, .2, .9], armL: [.25, -.3, .9], foreL: [-.45, .2, .9] },
+  fly: { armR: [.1, 1, .25], foreR: [.05, 1, .2], armL: [.35, -.95, -.1], foreL: [.2, -1, 0], thighR: [.05, -1, -.15], shinR: [0, -1, -.4] },
+  sword: { armR: [.25, -.8, .35], foreR: [.05, .15, 1] },
+  handsHips: { armR: [.75, -.6, -.1], foreR: [-.7, -.2, .3], armL: [.75, -.6, -.1], foreL: [-.7, -.2, .3] },
+  kneel: { thighR: [.05, -.05, 1], shinR: [0, -1, 0], thighL: [.08, -1, .12], shinL: [0, -.05, -1], drop: .5, lean: 8 },
+  land: { thighR: [.25, -.25, 1], shinR: [0, -1, -.25], thighL: [.25, -.3, .95], shinL: [0, -1, -.3], armR: [.6, -.5, .3], armL: [.6, -.5, .3], drop: .55, lean: 25 },
+  frozen: { armR: [.3, .2, .9], foreR: [.1, .4, .9], armL: [.6, -.3, -.6], foreL: [.3, .2, -.9], thighR: [.1, -.7, .7], shinR: [0, -1, -.3], thighL: [.1, -.9, -.4], shinL: [0, -.6, -.8], lean: 14 },
+  hold: { armR: [.3, -.4, .75], foreR: [0, .3, 1] },
+  give: { armR: [.15, -.2, 1], foreR: [.05, 0, 1] },
+  sad: { lean: 12, head: 20 },
 };
+const LIMB = { armR: ['shR', 'elR', -1], foreR: ['elR', 'handR', -1], armL: ['shL', 'elL', 1], foreL: ['elL', 'handL', 1], thighR: ['hipR', 'knR', -1], shinR: ['knR', 'footR', -1], thighL: ['hipL', 'knL', 1], shinL: ['knL', 'footL', 1] };
+const ORDER = ['armR', 'foreR', 'armL', 'foreL', 'thighR', 'shinR', 'thighL', 'shinL'];
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _w = new THREE.Quaternion(), _p = new THREE.Quaternion(), _I = new THREE.Quaternion(), _gq = new THREE.Quaternion();
+function aim(C, b, c, dirW, w) {
+  const B = C.b[b], Ch = C.b[c]; if (!B || !Ch || w <= 0) return;
+  B.getWorldPosition(_a); Ch.getWorldPosition(_b); const cur = _b.sub(_a).normalize();
+  _q.setFromUnitVectors(cur, dirW); if (w < 1) _q.slerpQuaternions(_I, _q, w);
+  B.getWorldQuaternion(_w); _w.premultiply(_q); B.parent.getWorldQuaternion(_p); B.quaternion.copy(_p.invert().multiply(_w)); B.updateMatrixWorld(true);
+}
+function turnW(C, bn, axisW, ang) { const B = C.b[bn]; if (!B || !ang) return; B.getWorldQuaternion(_w); _q.setFromAxisAngle(axisW, ang); _w.premultiply(_q); B.parent.getWorldQuaternion(_p); B.quaternion.copy(_p.invert().multiply(_w)); B.updateMatrixWorld(true); }
+function applyPose(C, P, w) {
+  if (!P || w <= 0) return; C.g.getWorldQuaternion(_gq);
+  const right = _b.set(-1, 0, 0).applyQuaternion(_gq).clone();
+  if (P.lean) turnW(C, 'spine1', right, -P.lean * D2R * w);
+  if (P.head) turnW(C, 'neck', right, -P.head * D2R * w);
+  for (const k of ORDER) { const v = P[k]; if (!v) continue; const [b, c, side] = LIMB[k];
+    _d.set(v[0] * side, v[1], v[2]).normalize().applyQuaternion(_gq); aim(C, b, c, _d.clone(), w); }
+}
 const eu = new THREE.Euler(), qq = new THREE.Quaternion();
-/* drive an actor: base clip (idle/walk/run/...), clip time, overlay pose blend, talk, head look */
+/* drive an actor: base clip (idle/walk/run/...), clip time, pose blend, talk, head look */
 export function driveActor(C, st) {
   const want = st.clip || 'idle', w2 = st.clip2, mix = st.mix ?? 0;
   for (const k in C.act) { const a = C.act[k]; let w = 0; if (k === want) w = 1 - (w2 ? mix : 0); if (w2 && k === w2) w = mix; a.setEffectiveWeight(w); a.time = (st.ct ?? st.t) % a.getClip().duration; }
-  C.mixer.update(0);
-  const A = RPOSE[st.prevPose] || RPOSE.none, B = RPOSE[st.pose] || RPOSE.none, u = st.pw ?? 1;
-  for (const k in C.b) { const a = A[k] || [0, 0, 0], b = B[k] || [0, 0, 0]; const x = lerp(a[0], b[0], u), y = lerp(a[1], b[1], u), z = lerp(a[2], b[2], u);
-    if (x || y || z) { eu.set(x * D2R, y * D2R, z * D2R); qq.setFromEuler(eu); C.b[k].quaternion.multiply(qq); } }
-  if (B.wave) { eu.set(0, Math.sin(st.t * 9) * .4, 0); C.b.elR.quaternion.multiply(qq.setFromEuler(eu)); }
-  // talking: a little head nod and hand motion
-  if (st.talk > 0) { const g = st.talk; eu.set(Math.sin(st.t * 5.5) * .05 * g, Math.sin(st.t * 2.3) * .07 * g, 0); C.b.head.quaternion.multiply(qq.setFromEuler(eu));
-    if (!st.pose || st.pose === 'none') { eu.set(0, Math.sin(st.t * 3.1) * .15 * g - .2 * g, 0); C.b.elR.quaternion.multiply(qq.setFromEuler(eu)); } }
+  C.mixer.update(0); C.g.updateMatrixWorld(true);
+  const A = AP[st.prevPose] || AP.none, B = AP[st.pose] || AP.none, u = st.pw ?? 1;
+  if (u < 1) applyPose(C, A, 1); applyPose(C, B, u);
+  if (B.wave) { C.b.elR && C.b.elR.rotateY(Math.sin(st.t * 9) * .35); }
+  if (st.talk > 0) { const g = st.talk; eu.set(Math.sin(st.t * 5.5) * .05 * g, Math.sin(st.t * 2.3) * .07 * g, 0); C.b.head.quaternion.multiply(qq.setFromEuler(eu)); }
   if (st.look) { eu.set(0, clamp(st.look, -1, 1) * .7, 0); C.b.neck.quaternion.multiply(qq.setFromEuler(eu)); }
   const drop = lerp(A.drop || 0, B.drop || 0, u); C.root.position.y = -drop;
+  if (C.cfg.onFrame) C.cfg.onFrame(C, st);
 }

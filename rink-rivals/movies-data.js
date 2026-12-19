@@ -3,6 +3,7 @@
    public-domain classic cartoons (from the Internet Archive), and our own Rival Studios originals. */
 window.RRMOVIES={
   originals:[
+    {id:'rffl',t:'Rival Force: Final Level · Chapter 1',d:'Vortan the Collector comes for Volt City\'s heart. Realistic 3D (city models CC0 from Poly Haven, characters/animations from Mixamo via three.js examples). More chapters coming!',len:'3 min',page:'rivalforce?ep=fl',bg:'linear-gradient(135deg,#0c0a09,#9a3412 55%,#f59e0b)',ic:'🌌',isNew:1},
     {id:'rf1',t:'Rival Force · Episode 1: The Glitch King',d:'Four heroes. One glitched-out villain. The first Rival Studios movie.',len:'4 min',page:'rivalforce?ep=1',bg:'linear-gradient(135deg,#1e1b4b,#7c3aed 55%,#f43f5e)',ic:'⚡',isNew:1}
   ],
   free:[
