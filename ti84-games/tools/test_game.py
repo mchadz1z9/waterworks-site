@@ -83,7 +83,26 @@ def bot_penguin(rng, limit):
     return bot
 
 
-BOTS = {"SKYHOP": bot_skyhop3, "TOWER3D": bot_tower, "PENGUIN": bot_penguin}
+def bot_bowl(rng, limit):
+    """Picks a mode, nudges/aims a bit, picks a hook, rolls at a random power."""
+    want = {"w": 0.7}
+
+    def bot(s):
+        if s.keys_read > limit:
+            return 45
+        r = rng.random()
+        if r < 0.03:
+            return rng.choice([92, 93, 94, 105])
+        if r < 0.10:
+            return rng.choice([24, 26, 25, 34, 92, 93, 94])
+        if abs(s.v["W"] - want["w"]) < 0.04 and rng.random() < 0.5:
+            want["w"] = rng.uniform(0.3, 1.0)
+            return 21
+        return 0
+    return bot
+
+
+BOTS = {"BOWLING": bot_bowl, "SKYHOP": bot_skyhop3, "TOWER3D": bot_tower, "PENGUIN": bot_penguin}
 
 
 def run(name, runs=5, limit=3000):

@@ -57,13 +57,14 @@ def split_statements(src):
     return [s for s in out if s]
 
 
-IDENT = re.compile(r"randInt\(|rand|sub\(|sin\(|cos\(|getKey|not\(|max\(|min\(|abs\(|int\(|dim\(|and|or|"
+IDENT = re.compile(r"randInt\(|_atan\(|√\(|rand|sub\(|sin\(|cos\(|getKey|not\(|max\(|min\(|abs\(|int\(|dim\(|and|or|"
                    r"Xmin|Xmax|Ymin|Ymax|Xscl|Yscl|L[₁₂₃₄₅₆]\(|ʟ[A-Z0-9]+\(|ʟ[A-Z0-9]+|"
                    r"\[[A-J]\]\(|\[[A-J]\]|[A-Zθ]|\"[^\"]*\"|\d*\.\d+|\d+|.", re.S)
 SUB = {"₁": 1, "₂": 2, "₃": 3, "₄": 4, "₅": 5, "₆": 6}
 
 
 def translate(expr):
+    expr = expr.replace("tan⁻¹(", "_atan(").replace("^", "**")
     expr = expr.replace("≠", "!=").replace("≤", "<=").replace("≥", ">=").replace("⁻", "-")
     out = []
     i = 0
@@ -75,6 +76,10 @@ def translate(expr):
             out.append(t)
         elif t == "randInt(":
             out.append("_randInt(")
+        elif t == "_atan(":
+            out.append("_atan(")
+        elif t == "√(":
+            out.append("_sqrt(")
         elif t == "rand":
             out.append("_rand()")
         elif t in ("sin(", "cos("):
@@ -181,7 +186,7 @@ class Sim:
         env = dict(_v=self.v, _L=self._L, _M=self._M, _gk=self._gk,
                    _randInt=lambda a, b: float(self.rng.randint(int(a), int(b))),
                    _not=lambda x: float(not x), _rand=self.rng.random,
-                   _sub=self._sub, _sin=math.sin, _cos=math.cos, _max=max, _min=min, _abs=abs,
+                   _sub=self._sub, _sin=math.sin, _atan=math.atan, _sqrt=self._sqrt, _cos=math.cos, _max=max, _min=min, _abs=abs,
                    _int=lambda x: float(math.floor(x)), _dim=self._dim)
         r = eval(code, env)
         if isinstance(r, bool):
@@ -205,6 +210,11 @@ class Sim:
         if not (1 <= r <= len(m) and 1 <= c <= len(m[0])):
             raise TIError(f"ERR:INVALID DIM [{name}]({r},{c})")
         return m[r - 1][c - 1]
+
+    def _sqrt(self, x):
+        if x < 0:
+            raise TIError(f"ERR:NONREAL ANS sqrt({x})")
+        return math.sqrt(x)
 
     def _sub(self, s, start, n):
         start, n = int(start), int(n)
@@ -266,9 +276,10 @@ class Sim:
             key = f"L{SUB[n[1]]}" if n.startswith("L") else n[1:]
             self.lists[key] = [float(x) for x in val]
             return
-        m = re.fullmatch(r"\[([A-J])\]\((.*),(.*)\)", t)
+        m = re.fullmatch(r"\[([A-J])\]\((.*)\)", t)
         if m:
-            r, c = int(self.ev(m.group(2))), int(self.ev(m.group(3)))
+            ra, ca = self.args(m.group(2))
+            r, c = int(self.ev(ra)), int(self.ev(ca))
             mat = self.mats.get(m.group(1))
             if mat is None or not (1 <= r <= len(mat) and 1 <= c <= len(mat[0])):
                 raise TIError(f"ERR:INVALID DIM storing [{m.group(1)}]({r},{c})")
