@@ -57,7 +57,7 @@ def split_statements(src):
     return [s for s in out if s]
 
 
-IDENT = re.compile(r"randInt\(|rand|sub\(|getKey|not\(|max\(|min\(|abs\(|int\(|dim\(|and|or|"
+IDENT = re.compile(r"randInt\(|rand|sub\(|sin\(|cos\(|getKey|not\(|max\(|min\(|abs\(|int\(|dim\(|and|or|"
                    r"Xmin|Xmax|Ymin|Ymax|Xscl|Yscl|L[₁₂₃₄₅₆]\(|ʟ[A-Z0-9]+\(|ʟ[A-Z0-9]+|"
                    r"\[[A-J]\]\(|\[[A-J]\]|[A-Zθ]|\"[^\"]*\"|\d*\.\d+|\d+|.", re.S)
 SUB = {"₁": 1, "₂": 2, "₃": 3, "₄": 4, "₅": 5, "₆": 6}
@@ -77,6 +77,8 @@ def translate(expr):
             out.append("_randInt(")
         elif t == "rand":
             out.append("_rand()")
+        elif t in ("sin(", "cos("):
+            out.append("_" + t)
         elif t == "sub(":
             out.append("_sub(")
         elif t == "getKey":
@@ -179,7 +181,7 @@ class Sim:
         env = dict(_v=self.v, _L=self._L, _M=self._M, _gk=self._gk,
                    _randInt=lambda a, b: float(self.rng.randint(int(a), int(b))),
                    _not=lambda x: float(not x), _rand=self.rng.random,
-                   _sub=self._sub, _max=max, _min=min, _abs=abs,
+                   _sub=self._sub, _sin=math.sin, _cos=math.cos, _max=max, _min=min, _abs=abs,
                    _int=lambda x: float(math.floor(x)), _dim=self._dim)
         r = eval(code, env)
         if isinstance(r, bool):
@@ -397,7 +399,7 @@ class Sim:
         return steps
 
     def command(self, s):
-        if s in ("FnOff", "PlotsOff", "AxesOff", "GridOff", "LabelOff", "CoordOff", "AxesOn"):
+        if s in ("FnOff", "PlotsOff", "AxesOff", "GridOff", "LabelOff", "CoordOff", "AxesOn", "Radian"):
             return
         if s == "ClrHome":
             self.home = [[" "] * HOME_COLS for _ in range(HOME_ROWS)]

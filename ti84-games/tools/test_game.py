@@ -57,7 +57,33 @@ def bot_tower(rng, limit):
     return bot
 
 
-BOTS = {"SKYHOP": bot_skyhop3, "TOWER3D": bot_tower}
+def bot_penguin(rng, limit):
+    """Steers away from the nearest block/snowman and toward fish."""
+    def bot(s):
+        if s.keys_read > limit:
+            return 45
+        v = s.v
+        if v["R"] != 0 or len(s.lists.get("L3", [])) != 16:
+            return rng.choice([92, 93, 105, 0])
+        if rng.random() < 0.1:
+            return rng.choice([0, 24, 26])
+        T, S = v["T"], v["S"]
+        target, danger = 0.0, None
+        for i in range(16):
+            g = s.lists["L3"][i]
+            a = s.lists["L1"][i] - S
+            if g and 0 < a < 14:
+                if g in (2, 3) and (danger is None or a < danger[0]):
+                    danger = (a, s.lists["L2"][i])
+                if g == 1:
+                    target = s.lists["L2"][i]
+        if danger and abs(danger[1] - target) < 0.5:
+            target = danger[1] + (0.9 if danger[1] < 0.2 else -0.9)
+        return 26 if target > T + 0.1 else 24 if target < T - 0.1 else 0
+    return bot
+
+
+BOTS = {"SKYHOP": bot_skyhop3, "TOWER3D": bot_tower, "PENGUIN": bot_penguin}
 
 
 def run(name, runs=5, limit=3000):
