@@ -8,6 +8,7 @@ TI-BASIC ports of games from the Rink Rivals site, made to run on a TI-84 Evo
 | File | Game | Controls |
 |---|---|---|
 | `build/SKYHOP.8xp` | **Sky Hopper** (2D) | ← → steer · you bounce on your own · ENTER start/again · CLEAR quit |
+| `build/TOWER3D.8xp` | **Tower Stack 3D** | 1 Classic / 2 Speed · 2ND or ENTER drop · ALPHA slow-mo (once) · CLEAR quit |
 
 ### Sky Hopper on the calculator
 Same rules and numbers as the website version, scaled to the calculator screen:
@@ -19,7 +20,7 @@ Same rules and numbers as the website version, scaled to the calculator screen:
   Bounce, Sprout, Splash, Ember, Royal, Gold (each a different color).
 - The screen jumps up as you climb, and falling off the bottom ends the run.
 
-Best scores are saved in the list `HISC` (slot 3 = Sky Hopper).
+Best scores are saved in the list `HISC` (slot 3 = Sky Hopper, 4 = Tower Stack Classic, 5 = Tower Stack Speed).
 
 ## Putting it on the calculator
 1. Install **TI Connect Evo** from education.ti.com and plug in the calculator.

@@ -39,7 +39,25 @@ def bot_skyhop3(rng, limit):
     return bot
 
 
-BOTS = {"SKYHOP": bot_skyhop3}
+def bot_tower(rng, limit):
+    """Drops when the block lines up (sometimes a step early or late)."""
+    def bot(s):
+        if s.keys_read > limit:
+            return 45
+        v = s.v
+        if v["R"] != 0 or len(s.lists.get("L1", [])) == 0:
+            return rng.choice([92, 93, 105, 0])
+        if v["Q"] == 0 and rng.random() < 0.01:
+            return 31
+        if v["P"] == 0 and rng.random() < 0.6:
+            return 21
+        if abs(v["P"]) <= 2 * v["V"] and rng.random() < 0.15:
+            return 105
+        return 0
+    return bot
+
+
+BOTS = {"SKYHOP": bot_skyhop3, "TOWER3D": bot_tower}
 
 
 def run(name, runs=5, limit=3000):
