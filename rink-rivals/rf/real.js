@@ -4,23 +4,25 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { clamp, lerp, hash, ease } from './engine.js';
 export { THREE };
 const D2R = Math.PI / 180, A = 'rf/a/';
 
 /* ---------------- loading ---------------- */
-const gl = new GLTFLoader(), texL = new THREE.TextureLoader();
+const gl = new GLTFLoader(), texL = new THREE.TextureLoader(); gl.setMeshoptDecoder(MeshoptDecoder);
 const load = (u) => new Promise((ok, no) => gl.load(A + u, ok, undefined, no));
 export async function loadKit(onProgress = () => {}, opts = {}) {
   // bodies always load (their animations are shared); the street set only when the game builds a street
-  const list = { soldier: 'Soldier.glb', michelle: 'Michelle.glb', xbot: 'Xbot.glb' };
-  if (opts.street !== false) Object.assign(list, { facade: 'modular_urban_apartments_facade/modular_urban_apartments_facade.gltf', lamp: 'street_lamp_01/street_lamp_01.gltf',
-    hydrant: 'fire_hydrant/fire_hydrant.gltf', can: 'metal_trash_can/metal_trash_can.gltf',
-    car: 'covered_car/covered_car.gltf', bench: 'modular_street_seating/modular_street_seating.gltf' });
+  // opt/ holds meshopt-compressed copies of the same models (about half the download); the originals stay for the movie tools
+  const list = { soldier: 'opt/Soldier.glb', michelle: 'opt/Michelle.glb', xbot: 'opt/Xbot.glb' };
+  if (opts.street !== false) Object.assign(list, { facade: 'opt/modular_urban_apartments_facade.glb', lamp: 'opt/street_lamp_01.glb',
+    hydrant: 'opt/fire_hydrant.glb', can: 'opt/metal_trash_can.glb',
+    car: 'opt/covered_car.glb', bench: 'opt/modular_street_seating.glb' });
   const kit = {}; let n = 0; const keys = Object.keys(list);
   await Promise.all(keys.map(async k => { kit[k] = await load(list[k]); onProgress(++n / (keys.length + 1)); }));
-  if (opts.hdr !== false) kit.hdr = await new Promise((ok, no) => new RGBELoader().load(A + 'night.hdr', ok, undefined, no)); onProgress(1);
+  if (opts.hdr !== false) kit.hdr = await new Promise((ok, no) => new RGBELoader().load(A + 'night_half.hdr', ok, undefined, no)); onProgress(1);
   // the scanned road barrier is ~61k triangles; swap in a same-size low-poly Jersey barrier with the scanned concrete texture
   // (its measured size is used directly, so the 3.6 MB scan is never downloaded)
   { const bb = new THREE.Box3(new THREE.Vector3(-.7746, -.0084, -.2947), new THREE.Vector3(.7707, .8226, .344)), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3()), alongX = sz.x >= sz.z;
@@ -50,7 +52,20 @@ export function lightStage(st, kit, { envI = .55, exposure = .9 } = {}) {
 export function setEnvI(scene, v) { scene.traverse(o => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; for (const m of ms) if ('envMapIntensity' in m) m.envMapIntensity = v; }); }
 
 /* ---------------- a real street ---------------- */
-function piece(kit, name) { let o = null; kit.facade.scene.traverse(c => { if (c.name === name && c.isMesh) o = c; }); return o; }
+function piece(kit, name) { let o = null; kit.facade.scene.traverse(c => { if (c.name === name && c.isMesh) o = c; }); if (o && o.userData.o && !o.userData.baked) unquant(o); return o; }
+/* the compressed facade stores each piece's vertices squeezed into a small box, with a matching scale on its node;
+   the street reuses raw piece geometry, so put the original-size vertices back (extras.o = the node's original transform) */
+function unquant(o) {
+  const q = o.userData.o, O = q.m ? new THREE.Matrix4().fromArray(q.m) : new THREE.Matrix4().compose(new THREE.Vector3(...q.t), new THREE.Quaternion(...q.r), new THREE.Vector3(...q.s));
+  o.updateMatrix(); const M = O.clone().invert().multiply(o.matrix), g = new THREE.BufferGeometry();
+  for (const [k, a] of Object.entries(o.geometry.attributes)) {
+    const n = a.itemSize, f = new Float32Array(a.count * n), get = ['getX', 'getY', 'getZ', 'getW'];
+    for (let i = 0; i < a.count; i++) for (let c = 0; c < n; c++) f[i * n + c] = a[get[c]](i);
+    g.setAttribute(k, new THREE.BufferAttribute(f, n));
+  }
+  if (o.geometry.index) g.setIndex(o.geometry.index); for (const gr of o.geometry.groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
+  g.applyMatrix4(M); o.geometry = g; o.userData.baked = 1;
+}
 function instanced(scene, src, mats) {
   const im = new THREE.InstancedMesh(src.geometry, src.material, mats.length); mats.forEach((m, i) => im.setMatrixAt(i, m));
   im.castShadow = true; im.receiveShadow = true; im.instanceMatrix.needsUpdate = true; scene.add(im); return im;

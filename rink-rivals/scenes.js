@@ -82,9 +82,9 @@
   /* ---------- run on a canvas ---------- */
   function run(cv,name,still,dim){ cv.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;z-index:-2;display:block;pointer-events:none'; const g=cv.getContext('2d'); let W=0,H=0,raf=0,last=0;
     /* speed: the scene watches how long each frame takes and steps down (fewer frames, lower resolution, then a still picture) on slow computers */
-    const LV=[[33,1.5],[50,1],[84,.75]]; let lv=0, ema=0, n=0;
+    const LV=[[33,1.5],[50,1],[84,.75]]; let lv=innerWidth<700?1:0, ema=0, n=0, scl=0; addEventListener('scroll',()=>{ scl=performance.now(); },{passive:true,capture:true});
     const fit=()=>{ const d=Math.min(devicePixelRatio||1,LV[lv][1]); W=innerWidth; H=innerHeight; cv.width=W*d; cv.height=H*d; g.setTransform(d,0,0,d,0,0); };
-    const frame=now=>{ raf=still?0:requestAnimationFrame(frame); if(!still&&now-last<LV[lv][0]) return; last=now; if(document.hidden) return; const t0=performance.now(); SCENES[name](g,W,H,now/1000); if(dim){ g.fillStyle=`rgba(3,4,12,${dim})`; g.fillRect(0,0,W,H); }
+    const frame=now=>{ raf=still?0:requestAnimationFrame(frame); if(!still&&now-last<LV[lv][0]) return; if(document.hidden||(!still&&now-scl<180)) return; last=now; const t0=performance.now(); SCENES[name](g,W,H,now/1000); if(dim){ g.fillStyle=`rgba(3,4,12,${dim})`; g.fillRect(0,0,W,H); }
       if(still) return; const ms=performance.now()-t0; ema=n++?ema*.85+ms*.15:ms; if(n>12&&ema>9){ n=0; ema=0; if(lv<LV.length-1){ lv++; fit(); } else { still=true; cancelAnimationFrame(raf); raf=0; } } };
     fit(); addEventListener('resize',()=>{ fit(); if(still) frame(performance.now()); }); frame(performance.now()); }
   function preview(cv,name){ const g=cv.getContext('2d'), W=cv.width, H=cv.height; if(name==='arcade'){ const gr=g.createLinearGradient(0,0,W,H); gr.addColorStop(0,'#1e1b4b'); gr.addColorStop(1,'#7c2d12'); g.fillStyle=gr; g.fillRect(0,0,W,H); g.font='900 22px system-ui'; g.textAlign='center'; g.fillStyle='#f0abfc'; g.shadowColor='#f0abfc'; g.shadowBlur=14; g.fillText('ARCADE RIVALS',W/2,H/2+8); return; }

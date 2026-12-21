@@ -621,10 +621,11 @@ body.rrHasBanner #rrTourBtn{top:48px}
 (function(){ try{ if(!matchMedia('(max-width:760px)').matches) return;
   const st=document.createElement('style'); st.textContent='.rrOvH{visibility:hidden!important;pointer-events:none!important}'; (document.head||document.documentElement).appendChild(st);
   const F=['rrCoin','rrcF','rrpF','rrMtB'];
-  const hit=(a,b)=>a.left<b.right-2&&b.left<a.right-2&&a.top<b.bottom-2&&b.top<a.bottom-2;
-  const chk=()=>{ if(document.hidden||!document.body) return; const fl=F.map(i=>document.getElementById(i)).filter(Boolean); if(!fl.length) return;
-    const FR=fl.map(f=>f.getBoundingClientRect()); const pin=e=>{ for(let n=e;n&&n!==document.body;n=n.parentElement){ const p=getComputedStyle(n).position; if(p==='fixed'||p==='sticky') return true; } return document.documentElement.scrollHeight<=innerHeight+10; };
-    const ctl=[]; for(const e of document.querySelectorAll('button,a[href],input,select,textarea,[onclick],[role=button]')){ const r=e.getBoundingClientRect(); if(r.width<4||r.height<4||r.bottom<0||r.top>innerHeight||!FR.some(q=>hit(q,r))||e.closest('[id^="rr"]')) continue; const cs=getComputedStyle(e); if(cs.visibility==='hidden'||+cs.opacity===0||!pin(e)) continue; ctl.push(r); }
-    for(const f of fl){ const r=f.getBoundingClientRect(); const on=r.width>0&&ctl.some(c=>hit(r,c)); f.classList.toggle('rrOvH',on); } };
+  const Q='button,a[href],input,select,textarea,[onclick],[role=button]';
+  const pin=e=>{ for(let n=e;n&&n!==document.body;n=n.parentElement){ const p=getComputedStyle(n).position; if(p==='fixed'||p==='sticky') return true; } return document.documentElement.scrollHeight<=innerHeight+10; };
+  const under=(f,x,y)=>{ for(const e of document.elementsFromPoint(x,y)){ if(f.contains(e)) continue; if(e.closest('[id^="rr"]')) continue; const c=e.closest(Q); if(c&&!c.closest('[id^="rr"]')&&pin(c)) return true; } return false; };
+  const chk=()=>{ if(document.hidden||!document.body) return;
+    for(const i of F){ const f=document.getElementById(i); if(!f) continue; const r=f.getBoundingClientRect(); if(r.width<=0){ f.classList.remove('rrOvH'); continue; }
+      const px=[[.5,.5],[.2,.2],[.8,.2],[.2,.8],[.8,.8]]; const on=px.some(([a,b])=>under(f,r.left+r.width*a,r.top+r.height*b)); f.classList.toggle('rrOvH',on); } };
   setTimeout(chk,600); setInterval(chk,1000);
 }catch(e){} })();

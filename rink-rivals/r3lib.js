@@ -124,11 +124,14 @@ void main(){vec4 t=texture2D(uTex,vUV*uUVR.zw+uUVR.xy);if(t.a<0.04)discard;gl_Fr
   class Geo{
     constructor(){ this.p=[]; this.n=[]; this.c=[]; this.ph=[]; }
     add(pr,m,col,ph=0){
-      const c=typeof col==='string'?rgb(col):col;
-      for(let i=0;i<pr.p.length;i+=3){
-        const v=tp(m,[pr.p[i],pr.p[i+1],pr.p[i+2]]);
-        const nn=nrm([m[0]*pr.n[i]+m[4]*pr.n[i+1]+m[8]*pr.n[i+2],m[1]*pr.n[i]+m[5]*pr.n[i+1]+m[9]*pr.n[i+2],m[2]*pr.n[i]+m[6]*pr.n[i+1]+m[10]*pr.n[i+2]]);
-        this.p.push(v[0],v[1],v[2]); this.n.push(nn[0],nn[1],nn[2]); this.c.push(c[0],c[1],c[2]); this.ph.push(ph);
+      /* hot path when building a world: same maths as before, without making little arrays for every vertex */
+      const c=typeof col==='string'?rgb(col):col, P=pr.p, Q=pr.n, op=this.p, on=this.n, oc=this.c, oh=this.ph, c0=c[0], c1=c[1], c2=c[2];
+      const m0=m[0],m1=m[1],m2=m[2],m4=m[4],m5=m[5],m6=m[6],m8=m[8],m9=m[9],m10=m[10],m12=m[12],m13=m[13],m14=m[14];
+      for(let i=0;i<P.length;i+=3){
+        const x=P[i], y=P[i+1], z=P[i+2], a=Q[i], b=Q[i+1], d=Q[i+2];
+        op.push(m0*x+m4*y+m8*z+m12, m1*x+m5*y+m9*z+m13, m2*x+m6*y+m10*z+m14);
+        const nx=m0*a+m4*b+m8*d, ny=m1*a+m5*b+m9*d, nz=m2*a+m6*b+m10*d, l=Math.sqrt(nx*nx+ny*ny+nz*nz)||1;
+        on.push(nx/l,ny/l,nz/l); oc.push(c0,c1,c2); oh.push(ph);
       }
     }
     /* a quad with its own colour at each corner (smooth shading); flip picks the other diagonal */

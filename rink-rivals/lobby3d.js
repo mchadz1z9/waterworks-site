@@ -232,7 +232,8 @@
   let artT=0;
   function frame(t){ ctx.setTransform(DPR,0,0,DPR,0,0); setCam(t); if(t-artT>.08||still){ artT=t; drawScreens(t); } scene(t); }
   let jT=-9;
-  function step(ts){ raf=requestAnimationFrame(step); if(ts-last<(W<700?42:33)) return; last=ts; const t=ts/1000; mx+=(tmx-mx)*.04; my+=(tmy-my)*.04;
+  let scl=0; addEventListener('scroll',()=>{ scl=performance.now(); },{passive:true,capture:true});
+  function step(ts){ raf=requestAnimationFrame(step); if(ts-last<(W<700?42:33)||ts-scl<180) return; last=ts; const t=ts/1000; mx+=(tmx-mx)*.04; my+=(tmy-my)*.04;
     for(const p of parts){ p.y+=p.v*.03; if(p.y>6.3){ p.y=0; } } if(t-jT>1.2){ jT=t; drawJumbos(t); } frame(t); }
   addEventListener('pointermove',e=>{ tmx=(e.clientX/innerWidth-.5)*2; tmy=(e.clientY/innerHeight-.5)*2; },{passive:true});
   function loadData(){ if(window.RRSITE&&RRSITE.daily) RRSITE.daily('get').then(d=>{ if(d){ data=d; drawTags(); drawJumbos(performance.now()/1000); if(still) frame(10); } }); }
