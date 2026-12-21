@@ -22,10 +22,20 @@ q.push(function(){if(s.gone)return;real=pr!==undefined?new WS(url,pr):new WS(url
 ['open','message','close','error'].forEach(function(k){real.addEventListener(k,function(e){s.readyState=real.readyState;if(k==='open')sq.splice(0).forEach(function(d){real.send(d)});var h=s['on'+k];if(h)h.call(s,e)})})})};
 ['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(function(k,i){D[k]=i;D.prototype[k]=i});window.WebSocket=D}
 document.addEventListener('prerenderingchange',function(){window.fetch=F;if(B)navigator.sendBeacon=B;if(WS)window.WebSocket=WS;q.splice(0).forEach(function(f){try{f()}catch(e){}})},{once:true});})();"""
+SNAP = r"""(function(){try{var P=(location.pathname.split('/').pop()||'index').replace(/\.html$/,'');if(/^(messages|call|hq|chat)/.test(P))return;
+var K='rrSnap:'+P,S={};try{S=JSON.parse(localStorage.getItem(K)||'{}')||{}}catch(e){}
+var RX=/^\s*Loading/i,T={},D={},tm=0;function ph(el){var t=el.textContent.trim();return t.length<90&&RX.test(t)}
+function lock(el,on){if(on){el.setAttribute('data-snap','');el.style.pointerEvents='none'}else if(el.hasAttribute('data-snap')){el.removeAttribute('data-snap');el.style.pointerEvents=''}}
+function apply(el){var h=S[el.id];if(!h)return;el.innerHTML=h;el.__h=el.innerHTML;el.__k=1;lock(el,1)}
+function save(){try{var n=0;for(var id in D){var h=D[id].innerHTML;if(h.length<60000&&!ph(D[id])&&!/could not|try again|went wrong|offline/i.test(D[id].textContent.slice(0,300))){S[id]=h;n=1}}D={};if(n)localStorage.setItem(K,JSON.stringify(S))}catch(e){}}
+function track(el){if(T[el.id])return;T[el.id]=1;if(S[el.id])apply(el);new MutationObserver(function(){if(el.__k){el.__k=0;if(el.innerHTML===el.__h)return}if(ph(el)){if(S[el.id])apply(el);return}lock(el,0);D[el.id]=el;clearTimeout(tm);tm=setTimeout(save,1500)}).observe(el,{childList:true,subtree:true,characterData:true})}
+function look(n){if(n.nodeType===3&&RX.test(n.data)){var e=n.parentNode;while(e&&e.nodeType===1&&!e.id)e=e.parentNode;if(e&&e.id&&e.id!=='load'&&e!==document.body&&ph(e))track(e)}else if(n.nodeType===1&&n.id!=='load'){var w=document.createTreeWalker(n,4),t;while(t=w.nextNode())if(RX.test(t.data))look(t)}}
+var G=new MutationObserver(function(ms){for(var i=0;i<ms.length;i++){var a=ms[i].addedNodes;for(var j=0;j<a.length;j++)look(a[j])}});G.observe(document.documentElement,{childList:true,subtree:true});addEventListener('load',function(){setTimeout(function(){G.disconnect()},3000)});
+addEventListener('pagehide',save);document.addEventListener('visibilitychange',function(){if(document.hidden)save()})}catch(e){}})();"""
 RULES = ('{"prerender":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/hq*"}},{"not":{"href_matches":"/rr/*"}},'
          '{"not":{"href_matches":"/g/*"}},{"not":{"selector_matches":"[target=_blank],[download],[data-noprerender]"}}]},"eagerness":"moderate"}]}')
 SNIP = (f'<link rel="preconnect" href="{SERVER}" crossorigin><link rel="dns-prefetch" href="{SERVER}">'
-        f'<script>{GUARD}</script><script type="speculationrules">{RULES}</script>')
+        f'<script>{GUARD}</script><script>{SNAP}</script><script type="speculationrules">{RULES}</script>')
 
 CHAIN = ['site', 'coins', 'acct', 'online', 'chat', 'emotes', 'vibe', 'video', 'party']
 head = re.compile(r'<head[^>]*>', re.I)
