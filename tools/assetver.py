@@ -13,6 +13,10 @@ names = sorted(f for f in os.listdir(root) if f.endswith('.js') and os.path.isfi
 h = hashlib.sha1()
 for n in names:
     h.update(n.encode()); h.update(open(os.path.join(root, n), 'rb').read())
+rfdir = os.path.join(root, 'rf')
+rfmods = sorted(f for f in os.listdir(rfdir) if f.endswith('.js')) if os.path.isdir(rfdir) else []
+for n in rfmods:
+    h.update(('rf/' + n).encode()); h.update(open(os.path.join(rfdir, n), 'rb').read())
 ver = h.hexdigest()[:10]
 vdir = os.path.join(root, 'av', ver)
 os.makedirs(vdir, exist_ok=True)
@@ -25,6 +29,11 @@ for n in names:
     s = open(os.path.join(root, n), encoding='utf-8', errors='surrogateescape').read()
     s = dyn.sub(lambda m: m.group(1) + m.group(2) + pre + m.group(3) + m.group(2), s)
     open(os.path.join(vdir, n), 'w', encoding='utf-8', errors='surrogateescape').write(s)
+# ES modules of the 3D games (rf/*.js) get a versioned copy too; their relative imports stay inside the same folder
+if rfmods:
+    os.makedirs(os.path.join(vdir, 'rf'), exist_ok=True)
+    for n in rfmods: shutil.copyfile(os.path.join(rfdir, n), os.path.join(vdir, 'rf', n))
+modimp = re.compile(r"""(['"])\./(rf/[\w-]+\.js|g3d\.js)\1""")
 # script tags in the top-level pages (not the owner's HQ page)
 tag = re.compile(r"""(<script\b[^>]*?\bsrc=)(["'])/?(%s)(\?[^"']*)?\2""" % alt)
 pages = 0
@@ -35,6 +44,7 @@ for f in os.listdir(root):
     s = open(p, encoding='utf-8', errors='surrogateescape').read()
     t = tag.sub(lambda m: m.group(1) + m.group(2) + pre + m.group(3) + m.group(2), s)
     t = dyn.sub(lambda m: m.group(1) + m.group(2) + pre + m.group(3) + m.group(2), t)
+    t = modimp.sub(lambda m: m.group(1) + './' + pre + m.group(2) + m.group(1), t)
     if t != s:
         open(p, 'w', encoding='utf-8', errors='surrogateescape').write(t); pages += 1
 print('av', ver, len(names), 'scripts,', pages, 'pages')
