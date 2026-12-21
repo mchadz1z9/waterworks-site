@@ -592,3 +592,13 @@ body.rrHasBanner #rrTourBtn{top:48px}
 
 /* ===== polish.js loader (command palette, sparkles, snow, screensaver…) ===== */
 (function(){ try{ if(document.getElementById('rrPolishJs')) return; const me=document.currentScript, s=document.createElement('script'); s.id='rrPolishJs'; s.src=(me&&me.src?me.src.replace(/site\.js(\?.*)?$/,''):'')+'polish.js'; const add=()=>document.body.appendChild(s); if(document.body) add(); else document.addEventListener('DOMContentLoaded',add); }catch(e){} })();
+
+/* 3D games: while you are actually playing (the game's menu is closed), tuck the site's floating
+   buttons away so they don't cover the game's own health, speed and score displays.
+   They come back as soon as the menu / game-over screen shows again. */
+(function(){ try{
+  if(!document.querySelector('link[href*="g3d.css"]')) return;
+  const st=document.createElement('style'); st.textContent='html.rr-play #rrCoin,html.rr-play #rrAcctB,html.rr-play #rrMtB,html.rr-play #rrpF,html.rr-play #rrcF,html.rr-play #rrLiveBar,html.rr-play #rrBug,html.rr-play #rrSpinB,html.rr-play #rrEvPill,html.rr-play #rrGfxBtn,html.rr-play #rrTourBtn{opacity:0!important;pointer-events:none!important;transition:opacity .25s}';
+  (document.head||document.documentElement).appendChild(st);
+  setInterval(()=>{ const m=document.getElementById('menu'); const play=!!m&&getComputedStyle(m).display==='none'&&!document.getElementById('load'); document.documentElement.classList.toggle('rr-play',play); },400);
+}catch(e){} })();
