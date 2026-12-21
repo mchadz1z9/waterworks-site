@@ -59,7 +59,7 @@
 
   /* ---------- page fade-in + load bar on internal links ---------- */
   const load=document.createElement('div'); load.id='rrLoad'; document.body.appendChild(load);
-  if(on('fade')){ document.body.classList.add('rrFade'); setTimeout(()=>document.body.classList.remove('rrFade'),400); }
+  /* (no fade-in any more: this file loads after the page is already showing, so a fade made it vanish and come back) */
   addEventListener('click',e=>{ const a=e.target.closest&&e.target.closest('a[href]'); if(!a||e.defaultPrevented||e.ctrlKey||e.metaKey||e.shiftKey||a.target==='_blank'||a.hasAttribute('download')) return;
     let u; try{ u=new URL(a.href,location.href); }catch(x){ return; } if(u.origin!==location.origin||u.hash&&u.pathname===location.pathname) return; load.classList.remove('go'); void load.offsetWidth; load.classList.add('go'); });
   addEventListener('pageshow',()=>{ load.classList.remove('go'); });

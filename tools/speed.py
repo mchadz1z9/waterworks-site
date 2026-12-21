@@ -41,6 +41,9 @@ RULES = ('{"prerender":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_mat
 SNIP = (f'<link rel="preconnect" href="{SERVER}" crossorigin><link rel="dns-prefetch" href="{SERVER}">'
         f'<script>{GUARD}</script><script>{SNAP}</script><script>{PREF}</script><script type="speculationrules">{RULES}</script>')
 
+SIDE_PAGES = ['index', 'chat', 'messages', 'ai', 'browser', 'call', 'clips', 'sports-arcade']
+SIDE_CSS = ('<style>html.rr-side body{padding-left:76px!important}@media(max-width:760px){html.rr-side body{padding-left:0!important;padding-bottom:64px!important}}</style>'
+            '<script>if(window.top===window&&!window.RR_NOSIDE)document.documentElement.classList.add("rr-side")</script>')
 CHAIN = ['site', 'coins', 'acct', 'online', 'chat', 'emotes', 'vibe', 'video', 'party']
 head = re.compile(r'<head[^>]*>', re.I)
 n = 0
@@ -65,8 +68,12 @@ for f in os.listdir(root):
     sm = re.search(r'<script[^>]*src="(av/[0-9a-f]+/)site\.js"', s)
     if sm:
         v = sm.group(1)
-        pre = ''.join(f'<link rel="preload" as="script" href="{v}{k}.js">' for k in CHAIN
+        chain = CHAIN + ['polish'] + (['side'] if f[:-5] in SIDE_PAGES else [])
+        pre = ''.join(f'<link rel="preload" as="script" href="{v}{k}.js">' for k in chain
                       if k not in ('online', 'chat') or f'src="{v}{k}.js"' in s)
+    # pages with the app sidebar: reserve its space from the first frame so the page doesn't jump when it arrives
+    if f[:-5] in SIDE_PAGES:
+        pre += SIDE_CSS
     s = s[:at] + SNIP + pre + s[at:]
     open(p, 'w', encoding='utf-8', errors='surrogateescape').write(s)
     n += 1

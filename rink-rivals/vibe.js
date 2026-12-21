@@ -38,7 +38,7 @@
   main a.card,main .fgrid>a,main .grid>a,main .tile{transition:transform .18s ease,box-shadow .18s ease,filter .18s ease!important}
   main a.card:hover,main .fgrid>a:hover,main .grid>a:hover,main .tile:hover{transform:translateY(-6px) scale(1.03)!important;box-shadow:0 16px 34px rgba(0,0,0,.55),0 0 0 2px rgba(255,255,255,.18),0 0 26px rgba(168,85,247,.45)!important;filter:brightness(1.08) saturate(1.1);z-index:2}
   .sec .sh h2,.sh h2{background:linear-gradient(90deg,#fff 30%,#c4b5fd 70%,#f0abfc);-webkit-background-clip:text;background-clip:text;color:transparent!important}
-  .sec{animation:rrRise .6s ease both}@keyframes rrRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  /* (no rise-in on sections: this file loads after the page shows, so it made them vanish and come back) */
   `:''}`;
   (document.head||document.documentElement).appendChild(css);
   /* ---------- the dock: one tidy row for all the floating buttons, bottom-left ---------- */
@@ -89,9 +89,9 @@
     {h:'market',ey:'📈 Rival Market',t:'Buy a whole team.',p:'Trade real teams with coins, become the owner and collect dividends every day.',a:'👑',bg:'linear-gradient(135deg,#16a34a,#0d9488 55%,#eab308)'},
     {h:'nights',ey:'🔥 Co-op survival',t:'Rival Nights',p:'Keep the campfire burning in a 3D forest. Survive the night with your friends.',a:'🌲',bg:'linear-gradient(135deg,#14532d,#9a3412 60%,#f97316)'},
     {h:'code',ey:'💻 Make your own',t:'Rival Code',p:'Write your own game, send it in, and if it\'s approved the whole school can play it.',a:'🧑‍💻',bg:'linear-gradient(135deg,#0f766e,#2563eb 60%,#7c3aed)'}];
-  function spotlight(){ const hero=document.querySelector('.hero'); if(!hero||document.getElementById('rrSpot')) return; const box=document.createElement('div'); box.id='rrSpot';
+  function spotlight(){ const hero=document.querySelector('.hero'), ph=document.getElementById('rrSpot'); if(!hero||(ph&&!ph.hasAttribute('data-ph'))) return; const box=document.createElement('div'); box.id='rrSpot';
     box.innerHTML=SPOT.map((s,i)=>`<div class="sl${i?'':' on'}" style="background:${s.bg}"><div><div class="ey">${s.ey}</div><h2>${s.t}</h2><p>${s.p}</p><a class="go" href="${s.h}">▶ Play now</a></div><div class="art">${s.a}</div></div>`).join('')+`<div class="dots">${SPOT.map((s,i)=>`<b data-i="${i}" class="${i?'':'on'}"></b>`).join('')}</div>`;
-    hero.insertBefore(box,hero.firstChild); let cur=0, t=0; const show=i=>{ cur=(i+SPOT.length)%SPOT.length; box.querySelectorAll('.sl').forEach((e,k)=>e.classList.toggle('on',k===cur)); box.querySelectorAll('.dots b').forEach((e,k)=>e.classList.toggle('on',k===cur)); };
+    if(ph) ph.replaceWith(box); else hero.insertBefore(box,hero.firstChild); let cur=0, t=0; const show=i=>{ cur=(i+SPOT.length)%SPOT.length; box.querySelectorAll('.sl').forEach((e,k)=>e.classList.toggle('on',k===cur)); box.querySelectorAll('.dots b').forEach((e,k)=>e.classList.toggle('on',k===cur)); };
     box.querySelector('.dots').onclick=e=>{ const d=e.target.closest('[data-i]'); if(d){ show(+d.dataset.i); t=0; } };
     let sx=null; box.addEventListener('pointerdown',e=>{ sx=e.clientX; }); box.addEventListener('pointerup',e=>{ if(sx!=null&&Math.abs(e.clientX-sx)>40){ show(cur+(e.clientX<sx?1:-1)); t=0; } sx=null; });
     let paused=false; box.onmouseenter=()=>paused=true; box.onmouseleave=()=>paused=false; setInterval(()=>{ if(paused||document.hidden) return; if(++t>=7){ t=0; show(cur+1); } },1000);
