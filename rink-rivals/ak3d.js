@@ -44,7 +44,7 @@ export function pool(parent, make) {
 export function view3d(o = {}) {
   const AK = window.AK, wrap = document.getElementById('akWrap'), cv2 = AK.canvas, W = AK.W, H = AK.H, U = o.unit || 1 / 40;
   const gl = document.createElement('canvas'); gl.id = 'akGL';
-  gl.style.cssText = 'position:absolute;left:0;top:0;border-radius:14px;pointer-events:none;box-shadow:0 20px 60px rgba(0,0,0,.45)';
+  gl.style.cssText = 'position:absolute;left:0;top:0;border-radius:14px;pointer-events:none;box-shadow:0 20px 60px rgba(0,0,0,.45);visibility:hidden'; // shown once it is sized over the board (no flash of a small canvas)
   wrap.insertBefore(gl, cv2);
   cv2.style.background = 'transparent'; cv2.style.boxShadow = 'none'; cv2.style.position = 'relative'; cv2.style.zIndex = '1';
   const R = new THREE.WebGLRenderer({ canvas: gl, antialias: true, alpha: false });
@@ -76,7 +76,7 @@ export function view3d(o = {}) {
   function render(dt = 1 / 60) {
     const r = cv2.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
     gl.style.left = (r.left - wr.left) + 'px'; gl.style.top = (r.top - wr.top) + 'px';
-    if (Math.round(r.width) !== lw || Math.round(r.height) !== lh) { lw = Math.round(r.width); lh = Math.round(r.height); if (lw > 0 && lh > 0) { R.setSize(lw, lh, false); gl.style.width = lw + 'px'; gl.style.height = lh + 'px'; } }
+    if (Math.round(r.width) !== lw || Math.round(r.height) !== lh) { lw = Math.round(r.width); lh = Math.round(r.height); if (lw > 0 && lh > 0) { R.setSize(lw, lh, false); gl.style.width = lw + 'px'; gl.style.height = lh + 'px'; gl.style.visibility = ''; } }
     cam.position.copy(camPos); if (shake > 0) { shake = Math.max(0, shake - dt * 2.5); cam.position.x += (Math.random() - .5) * shake * .6; cam.position.y += (Math.random() - .5) * shake * .6; }
     cam.lookAt(look); R.render(scene, cam);
   }

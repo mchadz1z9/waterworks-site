@@ -107,5 +107,7 @@
     if(!HOME) return; const cta=document.querySelector('.hero .cta'); if(!cta||document.getElementById('rrBkB')) return; const b=document.createElement('button'); b.id='rrBkB'; b.className='btn ghost'; b.type='button'; b.textContent='🔁 Backup address';
     b.onclick=()=>{ const u='https://'+BACKUP; (navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>alert('Copied! Save this in case Arcade Rivals ever stops loading:\n\n'+u+'\n\nIt has all the same games. Log in with your account there to keep your progress.')).catch(()=>prompt('Save this backup address:',u)); }; cta.appendChild(b); }
   function boot(){ radioBtn(); sceneBtn(); backup(); if(HOME){ spotlight(); feat(); setInterval(feat,2000); } dock(); setInterval(dock,1500); addEventListener('resize',dock); }
-  if(document.readyState==='loading') addEventListener('DOMContentLoaded',()=>setTimeout(boot,300)); else setTimeout(boot,300);
+  /* the home page's top parts go in right away so nothing slides around after the first paint; the rest can wait a moment */
+  const early=()=>{ if(HOME){ try{ spotlight(); backup(); feat(); }catch(e){} } };
+  if(document.readyState==='loading') addEventListener('DOMContentLoaded',()=>{ early(); setTimeout(boot,300); }); else { early(); setTimeout(boot,300); }
 })();

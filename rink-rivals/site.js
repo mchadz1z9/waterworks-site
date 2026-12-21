@@ -51,7 +51,7 @@
   const SITEPAGES=['index','clips','rivalclips','tv','sports','gameday','market','avatar','league','esports','studio','code','rivalpc','updates','rivalworld','pranks','live','marketday','sportsbook','exchange','stocks','remix','runway','more','free-games','messages','sports-arcade','admin','today','worlds','call','chat','download','crypto','cardmarket','fantasy','vault','bank','clans','trade','crates','trophy','pass'];
   /* on site pages (not games) push the page down so the announcement bar doesn't cover the top of it */
   const padBanner=on=>{ try{ if(PAGE&&!SITEPAGES.includes(PAGE)) return; const b=document.getElementById('rrBanner'); document.body.style.paddingTop=on&&b?b.offsetHeight+'px':''; }catch(e){} };
-  function showBanner(s){ if(PAGE==='admin') return; const ex=document.getElementById('rrBanner'); if(ex) ex.remove();
+  function showBanner(s){ if(PAGE==='admin') return; try{ ls.set('rrBanC',JSON.stringify(s&&s.bannerOn?{bannerOn:1,banner:s.banner,bannerId:s.bannerId}:{})); }catch(e){} const ex=document.getElementById('rrBanner'); if(ex) ex.remove();
     const off=()=>{ try{ document.body.classList.remove('rrHasBanner'); }catch(e){} padBanner(false); };
     if(!s||!s.bannerOn||!s.banner||!s.banner.text){ off(); return; } const bid=s.bannerId||'b'; if(ls.get('rrBannerSeen')===bid){ off(); return; }
     const th=THEMES[s.banner.theme]||THEMES.blue; const d=document.createElement('div'); d.id='rrBanner';
@@ -59,6 +59,8 @@
     d.innerHTML=`<span>${esc(s.banner.text)}</span><button aria-label="Dismiss">×</button>`;
     d.querySelector('button').onclick=()=>{ ls.set('rrBannerSeen',bid); d.remove(); off(); };
     (document.body||document.documentElement).appendChild(d); try{ document.body.classList.add('rrHasBanner'); }catch(e){} padBanner(true); setTimeout(()=>padBanner(!!document.getElementById('rrBanner')),300); }
+  /* show the last known banner straight away (before the first paint) instead of sliding the page down when the server answers */
+  { const early=()=>{ if(!document.body){ requestAnimationFrame(early); return; } try{ const c=JSON.parse(ls.get('rrBanC')||'null'); if(c&&c.bannerOn&&!document.getElementById('rrBanner')) showBanner(c); }catch(e){} }; if(PAGE!=='admin'&&!/^hq/.test(PAGE||'')) early(); }
   /* ---------- tournaments ---------- */
   function pid(){ let p=ls.get('rrPid'); if(!p||p.length<8){ p=Array.from({length:12},()=>'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random()*36)]).join(''); ls.set('rrPid',p); } return p; }
   function joinedIds(){ try{ return JSON.parse(ls.get('rrTourJoined')||'[]'); }catch(e){ return []; } }
@@ -612,7 +614,7 @@ body.rrHasBanner #rrTourBtn{top:48px}
   const fix=()=>{ if(!document.body) return; const H=innerHeight;
     if(!document.body.dataset.rrPb&&document.documentElement.scrollHeight>H+10) room(document.body);
     for(const e of [document.getElementById('menu'),...document.body.children]){ if(!e||e.dataset.rrPb||e.id&&/^rr/.test(e.id)) continue; const cs=getComputedStyle(e);
-      if(cs.position!=='fixed'||cs.display==='none'||e.offsetHeight<H*.8) continue; if(e.scrollHeight>e.clientHeight+10) room(e); } };
+      if(cs.position!=='fixed'||cs.display==='none'||e.offsetHeight<H*.8) continue; if(/flex|grid/.test(cs.display)&&(cs.alignItems==='center'||cs.justifyContent==='center'||cs.alignContent==='center')) continue; /* centred game screens would slide up */ if(e.scrollHeight>e.clientHeight+10) room(e); } };
   setTimeout(fix,800); setInterval(fix,2000);
 }catch(e){} })();
 
