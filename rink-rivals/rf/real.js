@@ -12,16 +12,18 @@ const D2R = Math.PI / 180, A = 'rf/a/';
 /* ---------------- loading ---------------- */
 const gl = new GLTFLoader(), texL = new THREE.TextureLoader();
 const load = (u) => new Promise((ok, no) => gl.load(A + u, ok, undefined, no));
-export async function loadKit(onProgress = () => {}) {
-  const list = { soldier: 'Soldier.glb', michelle: 'Michelle.glb', xbot: 'Xbot.glb',
-    facade: 'modular_urban_apartments_facade/modular_urban_apartments_facade.gltf', lamp: 'street_lamp_01/street_lamp_01.gltf',
-    hydrant: 'fire_hydrant/fire_hydrant.gltf', can: 'metal_trash_can/metal_trash_can.gltf', barrier: 'concrete_road_barrier/concrete_road_barrier.gltf',
-    car: 'covered_car/covered_car.gltf', bench: 'modular_street_seating/modular_street_seating.gltf' };
+export async function loadKit(onProgress = () => {}, opts = {}) {
+  // bodies always load (their animations are shared); the street set only when the game builds a street
+  const list = { soldier: 'Soldier.glb', michelle: 'Michelle.glb', xbot: 'Xbot.glb' };
+  if (opts.street !== false) Object.assign(list, { facade: 'modular_urban_apartments_facade/modular_urban_apartments_facade.gltf', lamp: 'street_lamp_01/street_lamp_01.gltf',
+    hydrant: 'fire_hydrant/fire_hydrant.gltf', can: 'metal_trash_can/metal_trash_can.gltf',
+    car: 'covered_car/covered_car.gltf', bench: 'modular_street_seating/modular_street_seating.gltf' });
   const kit = {}; let n = 0; const keys = Object.keys(list);
   await Promise.all(keys.map(async k => { kit[k] = await load(list[k]); onProgress(++n / (keys.length + 1)); }));
-  kit.hdr = await new Promise((ok, no) => new RGBELoader().load(A + 'night.hdr', ok, undefined, no)); onProgress(1);
+  if (opts.hdr !== false) kit.hdr = await new Promise((ok, no) => new RGBELoader().load(A + 'night.hdr', ok, undefined, no)); onProgress(1);
   // the scanned road barrier is ~61k triangles; swap in a same-size low-poly Jersey barrier with the scanned concrete texture
-  { const bb = new THREE.Box3().setFromObject(kit.barrier.scene), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3()), alongX = sz.x >= sz.z;
+  // (its measured size is used directly, so the 3.6 MB scan is never downloaded)
+  { const bb = new THREE.Box3(new THREE.Vector3(-.7746, -.0084, -.2947), new THREE.Vector3(.7707, .8226, .344)), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3()), alongX = sz.x >= sz.z;
     const L = Math.max(sz.x, sz.z), w = Math.min(sz.x, sz.z) / 2, h = sz.y, sh = new THREE.Shape();
     sh.moveTo(-w, 0); sh.lineTo(w, 0); sh.lineTo(w, h * .1); sh.lineTo(w * .45, h * .34); sh.lineTo(w * .3, h); sh.lineTo(-w * .3, h); sh.lineTo(-w * .45, h * .34); sh.lineTo(-w, h * .1); sh.closePath();
     const g = new THREE.ExtrudeGeometry(sh, { depth: L, bevelEnabled: true, bevelSize: .02, bevelThickness: .02, bevelSegments: 1 }); g.translate(0, 0, -L / 2); if (alongX) g.rotateY(Math.PI / 2); g.translate(c.x, bb.min.y, c.z);

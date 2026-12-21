@@ -27,6 +27,7 @@ RULES = ('{"prerender":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_mat
 SNIP = (f'<link rel="preconnect" href="{SERVER}" crossorigin><link rel="dns-prefetch" href="{SERVER}">'
         f'<script>{GUARD}</script><script type="speculationrules">{RULES}</script>')
 
+CHAIN = ['site', 'coins', 'acct', 'online', 'chat', 'emotes', 'vibe', 'video', 'party']
 head = re.compile(r'<head[^>]*>', re.I)
 n = 0
 for f in os.listdir(root):
@@ -44,7 +45,15 @@ for f in os.listdir(root):
     cm = re.match(r'\s*<meta\s+charset[^>]*>', s[at:], re.I)
     if cm:
         at += cm.end()
-    s = s[:at] + SNIP + s[at:]
+    # site.js sits at the end of the page and then adds coins.js, acct.js, ... one after another;
+    # tell the browser about all of them up front so they download together
+    pre = ''
+    sm = re.search(r'<script[^>]*src="(av/[0-9a-f]+/)site\.js"', s)
+    if sm:
+        v = sm.group(1)
+        pre = ''.join(f'<link rel="preload" as="script" href="{v}{k}.js">' for k in CHAIN
+                      if k not in ('online', 'chat') or f'src="{v}{k}.js"' in s)
+    s = s[:at] + SNIP + pre + s[at:]
     open(p, 'w', encoding='utf-8', errors='surrogateescape').write(s)
     n += 1
 print('speed', n, 'pages')
