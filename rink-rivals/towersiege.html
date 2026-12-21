@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Tower Siege</title>
+<link rel="stylesheet" href="g3d.css">
+<style>body{background:#6f8fb3;--acc:#2563eb;--m1:#bfdbfecc;--m2:#0b1220ee;--b1:#2563eb;--b2:#7c3aed}
+#gl{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:900 22px system-ui;color:#fff;background:#0b1220;z-index:20}
+#cards{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:8px;z-index:6}
+.cd{width:84px;border-radius:14px;background:#0b1220dd;border:2px solid #fff3;color:#fff;font:800 12px system-ui;text-align:center;padding:6px 4px;cursor:pointer;user-select:none}
+.cd b{display:block;font-size:26px}.cd.on{border-color:#fde047;transform:translateY(-6px)}.cd.no{opacity:.45}.cd i{font-style:normal;color:#a5f3fc}
+#en{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);width:360px;max-width:90vw;height:14px;border-radius:8px;background:#0009;border:1px solid #fff4;z-index:6;overflow:hidden}#en i{display:block;height:100%;background:linear-gradient(90deg,#06b6d4,#a855f7)}#en span{position:absolute;inset:0;text-align:center;font:900 11px/14px system-ui;color:#fff}
+#hpb{position:fixed;left:50%;top:58px;transform:translateX(-50%);display:flex;gap:14px;z-index:4;font:800 13px system-ui;color:#fff}
+.hb{width:150px}.hb div{height:10px;border-radius:6px;background:#0009;border:1px solid #fff4;overflow:hidden;margin-top:2px}.hb i{display:block;height:100%}
+#hint{position:fixed;left:50%;bottom:140px;transform:translateX(-50%);z-index:5;font:800 14px system-ui;color:#fde047;text-shadow:0 2px 6px #000;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load">Loading the battlefield… 🏰</div>
+<a class="bk" href="./" title="Back">←</a>
+<div id="hud"><span class="pill">⏱ <b id="tm">0:00</b></span></div>
+<div id="hpb"><div class="hb">🔵 Your keep<div><i id="hpA" style="background:#3b82f6;width:100%"></i></div></div><div class="hb">🔴 Enemy keep<div><i id="hpB" style="background:#ef4444;width:100%"></i></div></div></div>
+<div id="msg"></div><div id="hint"></div>
+<div id="en"><i id="enI"></i><span id="enT">0</span></div>
+<div id="cards"></div>
+<div id="menu"><div class="box">
+  <h1>TOWER SIEGE</h1>
+  <p>Three lanes, two keeps. Energy fills up over time — spend it to <b>send troops</b> down a lane or <b>build turrets</b> on the stone pads. Break the enemy keep before they break yours!</p>
+  <div class="row"><button class="btn" data-m="1v1">⚔️ 1 vs 1</button><button class="btn" data-m="2v2" style="--b1:#16a34a;--b2:#0891b2">🤝 2 vs 2<small>you + an AI ally</small></button></div>
+  <div class="row"><button class="btn ghost" data-d="easy">Easy</button><button class="btn ghost" data-d="normal">Normal</button><button class="btn ghost" data-d="hard">Hard</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys">Pick a card (or press <b>1–5</b>), then click a lane on the field. Turrets go on the grey pads on your side.</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys } from './g3d.js';
+import { makeStage, hash, clamp, lerp } from './rf/engine.js';
+import { THREE, loadKit, setEnvI, makeActor, driveActor, attach } from './rf/real.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+
+const W = () => innerWidth, H = () => innerHeight;
+const st = makeStage($('gl'), W(), H()); st.renderer.setPixelRatio(Math.min(1.5, devicePixelRatio || 1)); st.bloom.strength = .25; st.bloom.threshold = .92;
+addEventListener('resize', () => st.resize(W(), H())); st.resize(W(), H());
+const { scene, camera, renderer } = st; camera.fov = 45; camera.far = 1200; camera.updateProjectionMatrix();
+const [kit, hdr] = await Promise.all([loadKit(), new Promise(ok => new RGBELoader().load('rf/a/day.hdr', ok))]);
+hdr.mapping = THREE.EquirectangularReflectionMapping; scene.background = hdr; scene.environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(hdr).texture; renderer.toneMappingExposure = .9;
+scene.fog = new THREE.Fog('#c9dcef', 160, 600);
+const sun = new THREE.DirectionalLight('#fff1d6', 2.4); sun.position.set(40, 70, 30); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 60, bottom: -60, near: 1, far: 200 }); sun.shadow.bias = -.0003; sun.shadow.normalBias = .04; scene.add(sun, sun.target);
+scene.add(new THREE.HemisphereLight('#cfe3ff', '#4a5a2a', .45));
+
+/* ---------- the field ---------- */
+const TL = new THREE.TextureLoader(); const tx = (n, r, s, srgb) => { const t = TL.load('rf/a/tex/' + n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(r, s); t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+const pbr = (n, r, s, extra = {}) => new THREE.MeshStandardMaterial(Object.assign({ map: tx(n + '_Diffuse.jpg', r, s, 1), normalMap: tx(n + '_nor_gl.jpg', r, s), roughnessMap: tx(n + '_Rough.jpg', r, s), roughness: 1 }, extra));
+const grass = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), pbr('aerial_grass_rock', 220, 220)); grass.rotation.x = -Math.PI / 2; grass.receiveShadow = true; scene.add(grass);
+const LANES = [-13, 0, 13], ZB = 44;   // your keep at +ZB, enemy at -ZB
+const pathM = pbr('brown_mud_02', 2, 30); for (const x of LANES) { const p = new THREE.Mesh(new THREE.PlaneGeometry(6, ZB * 2), pathM); p.rotation.x = -Math.PI / 2; p.position.set(x, .02, 0); p.receiveShadow = true; scene.add(p); }
+const plaza = pbr('concrete_pavement', 6, 2); for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(40, 12), plaza); p.rotation.x = -Math.PI / 2; p.position.set(0, .03, s * ZB); p.receiveShadow = true; scene.add(p); }
+// a low stone river wall across the middle with three bridges
+const stoneM = pbr('rock_04', 2, 1, { color: '#cfcac2' }); for (const [x0, x1] of [[-30, -16], [-10, -3], [3, 10], [16, 30]]) { const w = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 1.1, 1.4), stoneM); w.position.set((x0 + x1) / 2, .55, 0); w.castShadow = w.receiveShadow = true; scene.add(w); }
+// trees around the edge
+{ const trunk = new THREE.MeshStandardMaterial({ color: '#5b3a1e', roughness: 1 }), leaf = new THREE.MeshStandardMaterial({ color: '#3f6d2a', roughness: .9 });
+  const ti = new THREE.InstancedMesh(new THREE.CylinderGeometry(.3, .4, 3.5, 7), trunk, 140), li = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.6, 1), leaf, 140), m4 = new THREE.Matrix4(), c = new THREE.Color(); let k = 0;
+  for (let i = 0; k < 140; i++) { const x = (hash(i) - .5) * 220, z = (hash(i + 99) - .5) * 220; if (Math.abs(x) < 34 && Math.abs(z) < 60) continue; const s = .8 + hash(i + 5) * .7;
+    m4.compose(new THREE.Vector3(x, 1.7 * s, z), new THREE.Quaternion(), new THREE.Vector3(s, s, s)); ti.setMatrixAt(k, m4); m4.compose(new THREE.Vector3(x, 4.4 * s, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(hash(i) * 3, hash(i + 1) * 3, 0)), new THREE.Vector3(s, s * 1.2, s)); li.setMatrixAt(k, m4); li.setColorAt(k, c.setHSL(.26 + hash(i + 9) * .06, .45, .24 + hash(i + 4) * .1)); k++; }
+  ti.castShadow = li.castShadow = true; scene.add(ti, li); }
+
+/* ---------- keeps ---------- */
+function keep(side) { const g = new THREE.Group(); g.position.set(0, 0, side * (ZB + 6)); scene.add(g); const m = pbr('rock_04', 3, 2, { color: '#d6d0c8' }), roof = new THREE.MeshStandardMaterial({ color: side > 0 ? '#1d4ed8' : '#b91c1c', roughness: .6 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(16, 8, 7), m); body.position.y = 4; body.castShadow = body.receiveShadow = true; g.add(body);
+  for (let i = 0; i < 8; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 7.2), m); c.position.set(-7.4 + i * 2.1, 8.6, 0); c.castShadow = true; g.add(c); }
+  for (const x of [-9, 9]) { const t = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 12, 20), m); t.position.set(x, 6, 0); t.castShadow = t.receiveShadow = true; g.add(t); const r = new THREE.Mesh(new THREE.ConeGeometry(3, 4, 20), roof); r.position.set(x, 14, 0); r.castShadow = true; g.add(r);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(.06, .06, 3), new THREE.MeshStandardMaterial({ color: '#ddd' })); pole.position.set(x, 17.5, 0); g.add(pole); const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1), new THREE.MeshStandardMaterial({ color: side > 0 ? '#3b82f6' : '#ef4444', side: THREE.DoubleSide })); fl.position.set(x + .8, 18.4, 0); g.add(fl); g.userData['f' + x] = fl; }
+  const gate = new THREE.Mesh(new THREE.BoxGeometry(3.4, 4.4, .4), new THREE.MeshStandardMaterial({ color: '#4a3424', roughness: .8 })); gate.position.set(0, 2.2, -side * 3.6); g.add(gate);
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(1.1, 0), new THREE.MeshStandardMaterial({ color: side > 0 ? '#93c5fd' : '#fca5a5', emissive: side > 0 ? '#3b82f6' : '#ef4444', emissiveIntensity: 2 })); core.position.set(0, 11, 0); g.add(core);
+  return { g, core, hp: 1500, max: 1500, side, x: 0, z: side * (ZB + 3), r: 6 }; }
+
+/* ---------- units ---------- */
+const UNITS = {
+  trooper: { n: 'Trooper', ic: '🔫', cost: 3, hp: 120, dmg: 14, rate: .8, range: 9, sp: 3.2, base: 'soldier', h: 1.85 },
+  runner: { n: 'Runner', ic: '⚡', cost: 2, hp: 70, dmg: 9, rate: .5, range: 1.6, sp: 6, base: 'michelle', h: 1.65 },
+  brute: { n: 'Brute', ic: '🛡️', cost: 5, hp: 420, dmg: 30, rate: 1.1, range: 1.9, sp: 2.3, base: 'xbot', h: 2.4 },
+  mech: { n: 'Siege Mech', ic: '🤖', cost: 8, hp: 900, dmg: 90, rate: 2.2, range: 3, sp: 1.5, base: 'xbot', h: 4.2, bld: 3 },
+  turret: { n: 'Turret', ic: '🗼', cost: 4 } };
+const TEAMC = { 1: { body: '#2b4a8a', joint: '#60a5fa', sol: '#6d8ed8', mia: '#bfdbfe' }, '-1': { body: '#7a2222', joint: '#f87171', sol: '#c86b6b', mia: '#fecaca' } };
+const pool = [];
+function getUnit(type, side) { let u = pool.find(p => !p.on && p.type === type && p.side === side); if (!u) { const U = UNITS[type], C = TEAMC[side];
+    const a = makeActor(scene, kit, { base: U.base, height: U.h, keepEmissive: 1, paint(m) { const j = m.name.includes('Joints'); if (U.base === 'xbot') { m.color = new THREE.Color(j ? C.joint : C.body); m.metalness = .7; m.roughness = .3; if (j) { m.emissive = new THREE.Color(C.joint); m.emissiveIntensity = .5; } } else m.color = new THREE.Color(U.base === 'michelle' ? C.mia : C.sol); } });
+    if (type === 'trooper') { const gun = new THREE.Mesh(new THREE.BoxGeometry(.08, .12, .55), new THREE.MeshStandardMaterial({ color: '#222', metalness: .8 })); attach(a, 'handR', gun, [0, .08, .12]); }
+    if (type === 'brute' || type === 'mech') { const sh = new THREE.Mesh(new THREE.CylinderGeometry(.45, .45, .08, 20), new THREE.MeshStandardMaterial({ color: side > 0 ? '#1d4ed8' : '#b91c1c', metalness: .6, roughness: .3 })); sh.rotation.z = Math.PI / 2; attach(a, 'elL', sh, [-.1, .15, 0]); }
+    const bar = new THREE.Mesh(new THREE.PlaneGeometry(1.2, .12), new THREE.MeshBasicMaterial({ color: side > 0 ? '#60a5fa' : '#f87171', depthTest: false })); bar.position.y = U.h + .4; bar.renderOrder = 5; a.g.add(bar);
+    u = { a, type, side, bar }; pool.push(u); }
+  const U = UNITS[type]; Object.assign(u, { on: true, hp: U.hp, max: U.hp, cd: 0, t: Math.random() * 5, die: 0, atk: 0, tgt: null }); u.a.g.visible = true; u.a.g.rotation.set(0, side > 0 ? Math.PI : 0, 0); return u; }
+const pads = []; for (const s of [1, -1]) for (const x of [-19, -6.5, 6.5, 19]) for (const z of [24, 10]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.7, .3, 24), pbr('concrete_pavement', 1, 1)); m.position.set(x, .15, s * z); m.receiveShadow = m.castShadow = true; scene.add(m); pads.push({ m, x, z: s * z, side: s, tw: null }); }
+function turretMesh(side) { const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: '#6b7280', metalness: .85, roughness: .3 }), tm = new THREE.MeshStandardMaterial({ color: side > 0 ? '#1d4ed8' : '#b91c1c', metalness: .5, roughness: .35 });
+  const b = new THREE.Mesh(new THREE.CylinderGeometry(.9, 1.1, 2.2, 16), pbr('rock_04', 1, 1, { color: '#ccc' })); b.position.y = 1.4; b.castShadow = true; g.add(b);
+  const head = new THREE.Group(); head.position.y = 2.9; g.add(head); const hb = new THREE.Mesh(new THREE.BoxGeometry(1, .6, 1.1), tm); hb.castShadow = true; head.add(hb); const br = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, 1.3, 10), m); br.rotation.x = Math.PI / 2; br.position.z = .9; head.add(br);
+  scene.add(g); g.userData.head = head; return g; }
+
+/* ---------- effects ---------- */
+const tracers = []; const trG = new THREE.CylinderGeometry(.04, .04, 1, 5); trG.translate(0, .5, 0); trG.rotateX(Math.PI / 2);
+function tracer(a, b, col) { const m = new THREE.Mesh(trG, new THREE.MeshBasicMaterial({ color: col, toneMapped: false, transparent: true })); m.position.copy(a); m.lookAt(b); m.scale.set(1, 1, a.distanceTo(b)); scene.add(m); tracers.push({ m, t: .12 }); }
+const sparks = new THREE.InstancedMesh(new THREE.BoxGeometry(.1, .1, .1), new THREE.MeshBasicMaterial({ color: '#fff', toneMapped: false }), 600); sparks.frustumCulled = false; scene.add(sparks); const SP = [];
+function burst(p, col, n, sp = 6) { const c = new THREE.Color(col); for (let i = 0; i < n; i++) SP.push({ x: p.x, y: p.y, z: p.z, vx: (Math.random() - .5) * sp, vy: Math.random() * sp, vz: (Math.random() - .5) * sp, t: .5 + Math.random() * .5, c }); }
+
+/* ---------- state ---------- */
+let G = null, sel = 'trooper', diff = LS.get('tsDiff', 'normal');
+const keepA = keep(1), keepB = keep(-1);
+function cardsUI() { $('cards').innerHTML = Object.entries(UNITS).map(([k, u], i) => `<div class="cd ${k === sel ? 'on' : ''} ${G && G.en[1] < u.cost ? 'no' : ''}" data-k="${k}"><b>${u.ic}</b>${u.n}<br><i>⚡${u.cost}</i></div>`).join('');
+  $('cards').querySelectorAll('.cd').forEach(e => e.onclick = () => { sel = e.dataset.k; cardsUI(); hint(); }); }
+function hint() { $('hint').textContent = !G || G.over ? '' : sel === 'turret' ? '🗼 Click a grey pad on your side' : `${UNITS[sel].ic} Click a lane to send a ${UNITS[sel].n}`; }
+document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { diff = b.dataset.d; LS.set('tsDiff', diff); dUI(); }); function dUI() { document.querySelectorAll('[data-d]').forEach(b => b.style.outline = b.dataset.d === diff ? '3px solid #fde047' : ''); } dUI();
+document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => start(b.dataset.m));
+addEventListener('keydown', e => { const i = +e.key - 1; const ks = Object.keys(UNITS); if (i >= 0 && i < ks.length) { sel = ks[i]; cardsUI(); hint(); } });
+$('lb').onclick = () => showBoards(); boards('towersiege', [['tswins', '🏰 Tower Siege · wins', 'max']]);
+const R = LS.get('tsRec', { w: 0, l: 0 }); $('rec').textContent = R.w || R.l ? `Record: ${R.w} wins · ${R.l} losses` : '';
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitP = new THREE.Vector3();
+$('gl').addEventListener('pointerdown', e => { if (!G || G.over) return; mouse.set(e.clientX / W() * 2 - 1, -e.clientY / H() * 2 + 1); ray.setFromCamera(mouse, camera); if (!ray.ray.intersectPlane(ground, hitP)) return;
+  if (sel === 'turret') { const p = pads.filter(p => p.side === 1 && !p.tw).sort((a, b) => Math.hypot(a.x - hitP.x, a.z - hitP.z) - Math.hypot(b.x - hitP.x, b.z - hitP.z))[0]; if (p && Math.hypot(p.x - hitP.x, p.z - hitP.z) < 5) build(1, p); else show('Click one of the grey pads on your side', 1); }
+  else { const lane = LANES.reduce((a, x, i) => Math.abs(x - hitP.x) < Math.abs(LANES[a] - hitP.x) ? i : a, 0); send(1, sel, lane); } });
+
+function start(mode) {
+  pool.forEach(u => { u.on = false; u.a.g.visible = false; }); pads.forEach(p => { if (p.tw) scene.remove(p.tw.g); p.tw = null; });
+  keepA.hp = keepA.max; keepB.hp = keepB.max; keepA.g.visible = keepB.g.visible = true; keepA.g.rotation.set(0, 0, 0); keepB.g.rotation.set(0, 0, 0); keepA.g.position.y = keepB.g.position.y = 0;
+  G = { mode, t: 0, en: { 1: 5, '-1': 5 }, ally: mode === '2v2' ? { en: 5, cd: 2 } : null, foe2: mode === '2v2' ? { en: 5, cd: 3 } : null, ai: { cd: 2 }, over: false, units: [] };
+  $('menu').style.display = 'none'; cardsUI(); hint(); show(mode === '2v2' ? '🤝 You and your ally vs two enemy commanders!' : '⚔️ Battle!', 1.6); tone(392, .2, 'square', .05); setTimeout(() => tone(523, .3, 'square', .05), 180);
+}
+function send(side, type, lane, who) { const U = UNITS[type]; const bank = who || G.en; const key = who ? 'en' : side; if ((who ? who.en : G.en[side]) < U.cost) { if (side === 1 && !who) show('⚡ Not enough energy', .6); return false; }
+  if (who) who.en -= U.cost; else G.en[side] -= U.cost;
+  const u = getUnit(type, side); u.lane = lane; u.x = LANES[lane] + (Math.random() - .5) * 2.5; u.z = side * (ZB - 2); G.units.push(u); if (side === 1 && !who) tone(600, .08, 'triangle', .04); return true; }
+function build(side, p, who) { const c = UNITS.turret.cost; if ((who ? who.en : G.en[side]) < c) { if (side === 1 && !who) show('⚡ Not enough energy', .6); return false; } if (who) who.en -= c; else G.en[side] -= c;
+  p.tw = { g: turretMesh(side), hp: 500, max: 500, cd: 0, side, x: p.x, z: p.z, r: 1.4 }; p.tw.g.position.set(p.x, .3, p.z); burst(new THREE.Vector3(p.x, 1, p.z), '#d6d3d1', 20); noise(.2, .05); return true; }
+function aiThink(side, brain, dt, lvl) { brain.cd -= dt; if (brain.cd > 0) return; brain.cd = { easy: 2.6, normal: 1.6, hard: .9 }[lvl] * (.7 + Math.random() * .6);
+  const en = brain.en !== undefined ? brain.en : G.en[side]; const who = brain.en !== undefined ? brain : null;
+  // defend the lane with the most enemies near our keep, otherwise attack the weakest-defended lane
+  const threat = LANES.map((x, i) => G.units.filter(u => u.on && !u.die && u.side !== side && u.lane === i && u.z * side > 0).length);
+  const lane = threat.some(t => t > 0) ? threat.indexOf(Math.max(...threat)) : Math.floor(Math.random() * 3);
+  const myPads = pads.filter(p => p.side === side && !p.tw); if (en >= 4 && myPads.length && Math.random() < (lvl === 'hard' ? .25 : .15)) { const p = myPads.sort((a, b) => Math.abs(a.x - LANES[lane]) - Math.abs(b.x - LANES[lane]))[0]; build(side, p, who); return; }
+  const opts = Object.keys(UNITS).filter(k => k !== 'turret' && UNITS[k].cost <= en); if (!opts.length) return; const save = lvl === 'hard' && en < 8 && Math.random() < .3; if (save) return;
+  const pick = opts[Math.floor(Math.random() * opts.length)]; send(side, pick, lane, who); }
+function end(win) { G.over = true; const coins = win ? { easy: 50, normal: 90, hard: 150 }[diff] : 15; pay(coins, 'Tower Siege'); const r = LS.get('tsRec', { w: 0, l: 0 }); if (win) { r.w++; post('tswins', r.w, r.w + ' wins'); } else r.l++; LS.set('tsRec', r); result('towersiege', { win, diff, mode: G.mode });
+  show(win ? '🏆 VICTORY! The enemy keep has fallen!' : '💥 Your keep has fallen…', 2.5); tone(win ? 784 : 196, .6, win ? 'triangle' : 'sawtooth', .07);
+  setTimeout(() => { $('menu').style.display = ''; $('hint').textContent = ''; $('rec').innerHTML = `<b style="font-size:20px;color:${win ? '#fde047' : '#fca5a5'}">${win ? '🏆 Victory!' : 'Defeat'}</b> · +${coins} coins<br>Record: ${r.w} wins · ${r.l} losses`; }, 2600); }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(0, 52, 62), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(); let last = performance.now(), idle = 0;
+function step(dt) {
+  const g = G; g.t += dt; const regen = dt / 1.3; g.en[1] = Math.min(10, g.en[1] + regen); g.en[-1] = Math.min(10, g.en[-1] + regen * { easy: .8, normal: 1, hard: 1.2 }[diff]);
+  if (g.ally) g.ally.en = Math.min(10, g.ally.en + regen * .8); if (g.foe2) g.foe2.en = Math.min(10, g.foe2.en + regen * .8);
+  if (!g.over) { aiThink(-1, g.ai = Object.assign(g.ai, {}), dt, diff); if (g.ally) aiThink(1, g.ally, dt, 'normal'); if (g.foe2) aiThink(-1, g.foe2, dt, diff); }
+  // units
+  for (const u of g.units) { if (!u.on) continue; const U = UNITS[u.type]; u.t += dt; const a = u.a;
+    if (u.die) { u.die -= dt; a.g.rotation.x = -Math.min(1.5, (1 - u.die) * 3) * (u.side > 0 ? -1 : 1) * 0; a.g.position.y = -Math.max(0, .6 - u.die) * 2; driveActor(a, { clip: 'idle', t: u.t, pose: 'hit', pw: 1 }); if (u.die <= 0) { u.on = false; a.g.visible = false; } continue; }
+    // find a target: enemy unit nearby, else enemy turret in lane, else the keep
+    let tgt = null, td = 1e9; for (const o of g.units) { if (!o.on || o.die || o.side === u.side) continue; const d = Math.hypot(o.x - u.x, o.z - u.z); if (d < Math.max(U.range + 2, 7) && d < td) { td = d; tgt = o; } }
+    if (!tgt) for (const p of pads) if (p.tw && p.tw.side !== u.side) { const d = Math.hypot(p.x - u.x, p.z - u.z); if (d < U.range + 4 && d < td) { td = d; tgt = p.tw; } }
+    const ek = u.side > 0 ? keepB : keepA; if (!tgt && Math.abs(u.z - ek.z) < U.range + ek.r + 1) { tgt = ek; td = Math.abs(u.z - ek.z) - ek.r; }
+    let walking = false;
+    if (tgt && td <= U.range + (tgt.r || 0) + .3) { u.atk += dt; const ang = Math.atan2(tgt.x - u.x, tgt.z - u.z); a.g.rotation.y = ang; u.cd -= dt;
+      if (u.cd <= 0) { u.cd = U.rate; const mult = tgt.max >= 500 && U.bld ? U.bld : 1; tgt.hp -= U.dmg * mult; const hp = v4.set(tgt.x, 1.2, tgt.z);
+        if (U.range > 4) { tracer(v3.set(u.x, 1.4, u.z), hp, u.side > 0 ? '#93c5fd' : '#fca5a5'); if (u.side === 1) tone(1100, .03, 'square', .012); } else { burst(hp, '#fff', 6, 4); if (U.h > 3) { noise(.15, .05); g.shake = .3; } }
+        if (tgt.hp <= 0 && tgt.a) { tgt.die = 1; burst(v3.set(tgt.x, 1, tgt.z), tgt.side > 0 ? '#60a5fa' : '#f87171', 20); }
+        if (tgt.hp <= 0 && tgt.g && !tgt.a && tgt !== keepA && tgt !== keepB) { const p = pads.find(p => p.tw === tgt); scene.remove(tgt.g); p.tw = null; burst(v3.set(tgt.x, 2, tgt.z), '#d6d3d1', 40, 8); noise(.4, .08); }
+        if ((keepA.hp <= 0 || keepB.hp <= 0) && !g.over) end(keepB.hp <= 0); } }
+    else { u.atk = 0; let tx = LANES[u.lane], tz = u.z - u.side * 10; if (tgt) { tx = tgt.x; tz = tgt.z; } const dx = tx - u.x, dz = tz - u.z, d = Math.hypot(dx, dz) || 1; u.x += dx / d * U.sp * dt; u.z += dz / d * U.sp * dt; a.g.rotation.y = Math.atan2(dx, dz); walking = true; }
+    for (const o of g.units) if (o !== u && o.on && !o.die) { const ex = u.x - o.x, ez = u.z - o.z, e = Math.hypot(ex, ez), r = (UNITS[u.type].h + UNITS[o.type].h) * .2; if (e < r && e > 0) { u.x += ex / e * (r - e) * .5; u.z += ez / e * (r - e) * .5; } }
+    a.g.position.set(u.x, 0, u.z); driveActor(a, { clip: walking ? (U.sp > 5 ? 'run' : 'walk') : 'idle', t: u.t, ct: u.t * (U.h > 3 ? .6 : 1), pose: walking ? 'none' : U.range > 4 ? 'castR' : (u.cd > U.rate * .5 ? 'punch' : 'windup'), pw: 1 });
+    u.bar.scale.x = Math.max(.01, u.hp / u.max); u.bar.quaternion.copy(camera.quaternion); u.bar.quaternion.premultiply(a.g.quaternion.clone().invert()); }
+  g.units = g.units.filter(u => u.on);
+  // turrets
+  for (const p of pads) if (p.tw) { const t = p.tw; t.cd -= dt; let bt = null, bd = 13; for (const o of g.units) if (o.on && !o.die && o.side !== t.side) { const d = Math.hypot(o.x - t.x, o.z - t.z); if (d < bd) { bd = d; bt = o; } }
+    if (bt) { t.g.userData.head.rotation.y = Math.atan2(bt.x - t.x, bt.z - t.z); if (t.cd <= 0) { t.cd = .7; bt.hp -= 22; tracer(v3.set(t.x, 3.2, t.z), v4.set(bt.x, 1.2, bt.z), t.side > 0 ? '#bfdbfe' : '#fecaca'); if (bt.hp <= 0 && !bt.die) { bt.die = 1; burst(v3.set(bt.x, 1, bt.z), '#fff', 16); } } } }
+  // keeps crumble when beaten
+  for (const k of [keepA, keepB]) { if (k.hp <= 0) { k.g.position.y = Math.max(-10, k.g.position.y - dt * 3); k.g.rotation.z = (k.g.position.y) * -.02; if (Math.random() < .4) burst(v3.set((Math.random() - .5) * 16, 3, k.z), '#bdb6ab', 3, 10); }
+    k.core.rotation.y += dt; k.core.position.y = 11 + Math.sin(g.t * 2) * .3; for (const key in k.g.userData) k.g.userData[key].rotation.y = Math.sin(g.t * 3 + k.side) * .3; }
+  // fx
+  for (let i = tracers.length - 1; i >= 0; i--) { const t = tracers[i]; t.t -= dt; t.m.material.opacity = t.t / .12; if (t.t <= 0) { scene.remove(t.m); t.m.material.dispose(); tracers.splice(i, 1); } }
+  let k = 0; const m4 = new THREE.Matrix4(); for (let i = SP.length - 1; i >= 0; i--) { const s = SP[i]; s.t -= dt; if (s.t <= 0) { SP.splice(i, 1); continue; } s.vy -= 14 * dt; s.x += s.vx * dt; s.y = Math.max(.05, s.y + s.vy * dt); s.z += s.vz * dt; if (k < 600) { m4.makeTranslation(s.x, s.y, s.z); sparks.setMatrixAt(k, m4); sparks.setColorAt(k, s.c); k++; } }
+  sparks.count = k; sparks.instanceMatrix.needsUpdate = true; if (sparks.instanceColor) sparks.instanceColor.needsUpdate = true;
+  // camera: overview leaning toward the action
+  let fz = 0, n = 0; for (const u of g.units) if (u.on) { fz += u.z; n++; } fz = n ? clamp(fz / n, -20, 20) : 0; const portrait = H() > W();
+  v3.set(0, portrait ? 95 : 50, fz * .6 + (portrait ? 40 : 52)); camP.lerp(v3, Math.min(1, dt * 1.5)); camera.position.copy(camP); if (g.shake > 0) { camera.position.x += (Math.random() - .5) * g.shake; g.shake -= dt; } camera.lookAt(0, 0, fz * .6 - 2);
+  // HUD
+  $('hpA').style.width = Math.max(0, keepA.hp / keepA.max * 100) + '%'; $('hpB').style.width = Math.max(0, keepB.hp / keepB.max * 100) + '%'; $('enI').style.width = g.en[1] * 10 + '%'; $('enT').textContent = '⚡ ' + Math.floor(g.en[1]) + ' / 10';
+  $('tm').textContent = Math.floor(g.t / 60) + ':' + String(Math.floor(g.t % 60)).padStart(2, '0'); if (Math.floor(g.t * 4) !== Math.floor((g.t - dt) * 4)) cardsUI();
+}
+$('load').remove(); setEnvI(scene, .8);
+function frame(now) { const dt = Math.min(.033, (now - last) / 1000); last = now; if (G && !G.overDone) { step(dt); } else { idle += dt; camera.position.set(Math.sin(idle * .08) * 80, 40, Math.cos(idle * .08) * 80); camera.lookAt(0, 0, 0); }
+  st.composer.render(); requestAnimationFrame(frame); }
+requestAnimationFrame(t => { last = t; frame(t); });
+if (TEST) window.__TS = { get G() { return G; }, start, step, send };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
