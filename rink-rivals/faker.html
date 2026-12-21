@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Who's the Faker</title>
+<link rel="stylesheet" href="g3d.css">
+<style>body{background:#0b1020;--acc:#db2777;--m1:#fbcfe8cc;--m2:#1e1033ee;--b1:#db2777;--b2:#7c3aed}
+#gl{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:900 22px system-ui;color:#fff;background:#0b1020;z-index:20}
+#top{position:fixed;left:50%;top:12px;transform:translateX(-50%);display:flex;gap:8px;z-index:5;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 120px)}
+#role{font-weight:900}
+#log{position:fixed;right:10px;top:64px;width:200px;max-width:40vw;background:#0b1220cc;border:2px solid #fff2;border-radius:14px;padding:8px 10px;color:#fff;font:700 12px system-ui;z-index:5;display:none}
+#log div{padding:2px 0;border-bottom:1px solid #fff1}#log b{color:#fde68a}
+#tags{position:fixed;inset:0;pointer-events:none;z-index:4}
+.tag{position:absolute;transform:translate(-50%,-100%);font:900 12px system-ui;color:#fff;background:#0009;border-radius:10px;padding:2px 8px;white-space:nowrap;text-align:center}
+.tag .bub{display:block;background:#fff;color:#111;font:900 16px system-ui;border-radius:12px;padding:6px 12px;margin-bottom:4px;box-shadow:0 4px 14px #0006}
+.tag .vt{color:#fca5a5}
+#panel{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);width:min(640px,96vw);z-index:6;background:#0b1220e8;border:2px solid #fff3;border-radius:16px;padding:12px;color:#fff;text-align:center;display:none}
+#panel h3{margin:0 0 8px;font:900 19px system-ui}#panel p{margin:4px 0 10px;font:700 14px system-ui;color:#e2e8f0}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.ob{border:0;border-radius:12px;padding:12px 8px;font:900 16px system-ui;color:#fff;cursor:pointer;background:#334155}.ob:hover{filter:brightness(1.2)}
+.big{font:900 34px system-ui;color:#fde047;letter-spacing:1px}
+table.sc{margin:6px auto;border-collapse:collapse;font:800 14px system-ui}table.sc td{padding:3px 10px}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load">Setting up the backyard… 🏮</div>
+<a class="bk" href="./" title="Back">←</a>
+<div id="top" style="display:none"><span class="pill">Round <b id="rd">1</b>/5</span><span class="pill" id="role"></span></div>
+<div id="log"></div><div id="tags"></div><div id="msg"></div>
+<div id="panel"></div>
+<div id="menu"><div class="box">
+  <h1>WHO'S THE FAKER?</h1>
+  <p>Everyone at the table knows the <b>secret word</b>… except one <b>faker</b>! Take turns giving one-word clues. Then <b>vote</b> for who you think is faking. If you're the faker, blend in — and if they catch you, guess the word to steal the round!</p>
+  <div class="row"><button class="btn" id="play">🕵️ Play 5 rounds</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys">You play with 5 friends at the table: Mia, Leo, Nova, Zoe and Bolt.</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards } from './g3d.js';
+import { makeStage, hash, clamp, lerp } from './rf/engine.js';
+import { THREE, loadKit, setEnvI, makeActor, driveActor, AP } from './rf/real.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+
+const W = () => innerWidth, H = () => innerHeight;
+const st = makeStage($('gl'), W(), H()); st.renderer.setPixelRatio(Math.min(1.5, devicePixelRatio || 1)); st.bloom.strength = .3; st.bloom.threshold = .9;
+addEventListener('resize', () => st.resize(W(), H())); st.resize(W(), H());
+const { scene, camera, renderer } = st; camera.fov = 45; camera.far = 500; camera.updateProjectionMatrix();
+const [kit, hdr] = await Promise.all([loadKit(), new Promise(ok => new RGBELoader().load('rf/a/night.hdr', ok))]);
+hdr.mapping = THREE.EquirectangularReflectionMapping; scene.background = hdr; scene.backgroundIntensity = .6; scene.environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(hdr).texture; renderer.toneMappingExposure = 1;
+scene.fog = new THREE.Fog('#0d1424', 30, 120);
+const moon = new THREE.DirectionalLight('#9fb4ff', .5); moon.position.set(-20, 30, -10); scene.add(moon); scene.add(new THREE.HemisphereLight('#334a7a', '#1a1408', .35));
+const v3 = new THREE.Vector3();
+
+/* ---------- backyard ---------- */
+const TL = new THREE.TextureLoader(); const tx = (n, r, s, srgb) => { const t = TL.load('rf/a/tex/' + n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(r, s); t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+const pbr = (n, r, s, extra = {}) => new THREE.MeshStandardMaterial(Object.assign({ map: tx(n + '_Diffuse.jpg', r, s, 1), normalMap: tx(n + '_nor_gl.jpg', r, s), roughnessMap: tx(n + '_Rough.jpg', r, s), roughness: 1 }, extra));
+const grass = new THREE.Mesh(new THREE.CircleGeometry(200, 48), pbr('aerial_grass_rock', 150, 150)); grass.rotation.x = -Math.PI / 2; grass.receiveShadow = true; scene.add(grass);
+const patio = new THREE.Mesh(new THREE.CircleGeometry(5.5, 48), pbr('concrete_pavement', 3, 3)); patio.rotation.x = -Math.PI / 2; patio.position.y = .02; patio.receiveShadow = true; scene.add(patio);
+const WOOD = (() => { const c = document.createElement('canvas'); c.width = 512; c.height = 512; const x = c.getContext('2d'); x.fillStyle = '#7a4a26'; x.fillRect(0, 0, 512, 512); for (let i = 0; i < 260; i++) { const y = hash(i) * 512; x.strokeStyle = `rgba(${hash(i + 1) < .5 ? '40,20,8' : '160,105,60'},${.15 + hash(i + 2) * .3})`; x.lineWidth = 1 + hash(i + 3) * 3; x.beginPath(); x.moveTo(0, y); for (let k = 0; k <= 512; k += 32) x.lineTo(k, y + Math.sin(k * .02 + i) * 4); x.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
+const woodM = new THREE.MeshStandardMaterial({ map: WOOD, roughness: .55, metalness: 0 }), darkWood = new THREE.MeshStandardMaterial({ map: WOOD, color: '#6b4b35', roughness: .7 });
+const mesh = (g, m, p, r) => { const o = new THREE.Mesh(g, m); o.position.set(...p); if (r) o.rotation.set(...r); o.castShadow = o.receiveShadow = true; scene.add(o); return o; };
+mesh(new THREE.CylinderGeometry(1.35, 1.35, .07, 48), woodM, [0, .76, 0]); mesh(new THREE.CylinderGeometry(.09, .12, .74, 12), darkWood, [0, .38, 0]); mesh(new THREE.CylinderGeometry(.5, .55, .04, 24), darkWood, [0, .02, 0]);
+// lantern on the table
+const lamp = new THREE.PointLight('#ffb35c', 5, 9, 1.6); lamp.position.set(0, 1.15, 0); lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.bias = -.002; scene.add(lamp);
+mesh(new THREE.CylinderGeometry(.1, .12, .26, 12, 1, true), new THREE.MeshStandardMaterial({ color: '#ffd9a0', emissive: '#ffa53d', emissiveIntensity: 2.2, side: THREE.DoubleSide }), [0, .93, 0]).castShadow = false;
+mesh(new THREE.CylinderGeometry(.12, .12, .03, 12), new THREE.MeshStandardMaterial({ color: '#222', metalness: .8, roughness: .3 }), [0, 1.07, 0]);
+// chairs + players
+const NAMES = ['You', 'Mia', 'Leo', 'Nova', 'Zoe', 'Bolt'], SEAT_R = 1.9;
+const LOOKS = [{ base: 'soldier' }, { base: 'michelle' }, { base: 'soldier', tint: '#ffd8b0' }, { base: 'xbot', body: '#2dd4bf', joint: '#0f172a' }, { base: 'michelle', tint: '#ffc4dc' }, { base: 'xbot', body: '#f97316', joint: '#1f2937' }];
+AP.sit = { thighR: [.12, -.15, 1], shinR: [0, -1, .25], thighL: [.12, -.15, 1], shinL: [0, -1, .25], armR: [.25, -.55, .75], foreR: [-.1, -.1, 1], armL: [.25, -.55, .75], foreL: [-.1, -.1, 1], drop: .55 };
+AP.sitPoint = Object.assign({}, AP.sit, { armR: [.12, .12, 1], foreR: [.05, .1, 1] }); AP.sitCheer = Object.assign({}, AP.sit, { armR: [.5, 1, .15], foreR: [.2, 1, .1], armL: [.5, 1, .15], foreL: [.2, 1, .1] });
+AP.sitThink = Object.assign({}, AP.sit, { armR: [.25, -.45, .8], foreR: [-.2, .95, .3] }); AP.sitScared = Object.assign({}, AP.sit, { armR: [.4, -.25, .6], foreR: [-.2, .9, .45], armL: [.4, -.25, .6], foreL: [-.2, .9, .45] });
+const P = NAMES.map((n, i) => { const a = i / 6 * Math.PI * 2, x = Math.sin(a) * SEAT_R, z = Math.cos(a) * SEAT_R, L = LOOKS[i];
+  const ch = new THREE.Group(); ch.position.set(Math.sin(a) * (SEAT_R + .05), 0, Math.cos(a) * (SEAT_R + .05)); ch.rotation.y = a + Math.PI; scene.add(ch);
+  const add = (g, p) => { const o = new THREE.Mesh(g, darkWood); o.position.set(...p); o.castShadow = o.receiveShadow = true; ch.add(o); };
+  add(new THREE.BoxGeometry(.5, .05, .48), [0, .46, 0]); add(new THREE.BoxGeometry(.5, .55, .04), [0, .76, -.24]); for (const sx of [-.22, .22]) for (const sz of [-.21, .21]) add(new THREE.BoxGeometry(.04, .46, .04), [sx, .23, sz]);
+  const C = makeActor(scene, kit, { base: L.base, height: L.base === 'xbot' ? 1.72 : 1.68, keepEmissive: false, paint(m) { if (L.base === 'xbot') { const j = m.name.includes('Joints'); m.color = new THREE.Color(j ? L.joint : L.body); m.metalness = .6; m.roughness = .35; } else if (L.tint) m.color = new THREE.Color(L.tint); } });
+  C.g.position.set(Math.sin(a) * (SEAT_R + .12), 0, Math.cos(a) * (SEAT_R + .12)); const face = a + Math.PI; C.g.rotation.y = face;
+  const tag = document.createElement('div'); tag.className = 'tag'; $('tags').appendChild(tag);
+  return { i, n, a, C, face, turn: 0, pose: 'sit', tag, bub: '', score: 0, clues: [], vote: -1, talk: 0 }; });
+
+// string lights + fence + trees
+{ const poles = [[-6, -6], [6, -6], [6, 6], [-6, 6]], pm = new THREE.MeshStandardMaterial({ color: '#3a2a1e', roughness: .8 }); for (const [x, z] of poles) mesh(new THREE.CylinderGeometry(.06, .08, 3.6, 8), pm, [x, 1.8, z]);
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(.06, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffd28a', toneMapped: false }), 120); let k = 0; const m4 = new THREE.Matrix4(), wireM = new THREE.LineBasicMaterial({ color: '#111' });
+  for (let i = 0; i < 4; i++) { const [x1, z1] = poles[i], [x2, z2] = poles[(i + 1) % 4], pts = []; for (let s = 0; s <= 30; s++) { const u = s / 30; const p = new THREE.Vector3(lerp(x1, x2, u), 3.5 - Math.sin(u * Math.PI) * .7, lerp(z1, z2, u)); pts.push(p); if (s % 1 === 0 && k < 120) { m4.makeTranslation(p.x, p.y - .09, p.z); bulbs.setMatrixAt(k++, m4); } } scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wireM)); }
+  bulbs.count = k; scene.add(bulbs);
+  for (const [x, z] of [[-4.5, 0], [4.5, 0]]) { const l = new THREE.PointLight('#ffc773', 5, 10, 1.8); l.position.set(x, 3.1, z); scene.add(l); }
+  const fb = new THREE.InstancedMesh(new THREE.BoxGeometry(.28, 1.7, .05), darkWood, 400); k = 0; for (let s = 0; s < 4; s++) for (let i = 0; i < 90; i++) { const u = -12.5 + i * .28, x = s < 2 ? u : (s === 2 ? -12.6 : 12.6), z = s < 2 ? (s ? 12.6 : -12.6) : u; m4.compose(v3.set(x, .85, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, s < 2 ? 0 : Math.PI / 2, 0)), new THREE.Vector3(1, .9 + hash(i + s * 99) * .15, 1)); fb.setMatrixAt(k++, m4); } fb.count = k; fb.receiveShadow = true; scene.add(fb);
+  const leaf = new THREE.MeshStandardMaterial({ color: '#1f3a24', roughness: .9 }), trunk = new THREE.MeshStandardMaterial({ color: '#3b2a1a' }); const ti = new THREE.InstancedMesh(new THREE.CylinderGeometry(.25, .35, 4, 7), trunk, 60), li = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.6, 1), leaf, 60); k = 0;
+  for (let i = 0; i < 60; i++) { const a = hash(i) * 6.28, r = 16 + hash(i + 5) * 22, x = Math.cos(a) * r, z = Math.sin(a) * r, s = .8 + hash(i + 2) * .7; m4.compose(v3.set(x, 2 * s, z), new THREE.Quaternion(), new THREE.Vector3(s, s, s)); ti.setMatrixAt(k, m4); m4.compose(v3.set(x, 5 * s, z), new THREE.Quaternion(), new THREE.Vector3(s, s * 1.2, s)); li.setMatrixAt(k++, m4); } scene.add(ti, li);
+  // a little house wall behind
+  const wall = mesh(new THREE.BoxGeometry(14, 6, .4), pbr('brick_wall_09', 4, 2), [0, 3, -12]); const win = mesh(new THREE.PlaneGeometry(1.6, 1.3), new THREE.MeshBasicMaterial({ color: '#ffcf80', toneMapped: false }), [-3, 3.2, -11.79]); mesh(new THREE.PlaneGeometry(1.6, 1.3), win.material, [3, 3.2, -11.79]); }
+
+/* ---------- words ---------- */
+const CATS = {
+  Food: { g: ['yummy', 'eat', 'dinner', 'snack', 'tasty', 'kitchen'], w: { Pizza: ['cheese', 'slice', 'oven', 'pepperoni', 'crust', 'delivery'], Taco: ['shell', 'salsa', 'crunchy', 'spicy', 'Mexico', 'folded'], 'Ice Cream': ['cone', 'cold', 'scoop', 'sprinkles', 'melt', 'vanilla'], Pancake: ['syrup', 'breakfast', 'flip', 'stack', 'flat', 'butter'], Popcorn: ['movie', 'pop', 'kernel', 'bucket', 'salty', 'microwave'], Sushi: ['rice', 'fish', 'roll', 'chopsticks', 'seaweed', 'Japan'] } },
+  Animals: { g: ['cute', 'wild', 'zoo', 'legs', 'baby', 'eats'], w: { Penguin: ['ice', 'waddle', 'tuxedo', 'flippers', 'Antarctica', 'slide'], Giraffe: ['tall', 'neck', 'spots', 'savanna', 'leaves', 'long'], Shark: ['fin', 'teeth', 'ocean', 'swim', 'bite', 'jaws'], Kangaroo: ['hop', 'pouch', 'Australia', 'joey', 'tail', 'jump'], Owl: ['night', 'hoot', 'feathers', 'wise', 'eyes', 'tree'], Elephant: ['trunk', 'huge', 'ears', 'tusks', 'gray', 'heavy'] } },
+  Sports: { g: ['team', 'win', 'play', 'score', 'game', 'coach'], w: { Hockey: ['puck', 'ice', 'stick', 'skates', 'goalie', 'rink'], Basketball: ['hoop', 'dribble', 'court', 'dunk', 'orange', 'bounce'], Soccer: ['kick', 'goal', 'field', 'cleats', 'header', 'World Cup'], Baseball: ['bat', 'glove', 'home run', 'diamond', 'pitcher', 'innings'], Bowling: ['pins', 'strike', 'lane', 'spare', 'gutter', 'heavy ball'], Golf: ['hole', 'club', 'tee', 'putt', 'caddy', 'birdie'] } },
+  Places: { g: ['visit', 'trip', 'fun', 'big', 'people', 'go'], w: { Beach: ['sand', 'waves', 'towel', 'sunscreen', 'shells', 'swim'], School: ['teacher', 'homework', 'bell', 'desk', 'recess', 'class'], Space: ['rocket', 'stars', 'planet', 'astronaut', 'moon', 'orbit'], Library: ['books', 'quiet', 'shelves', 'borrow', 'read', 'card'], Castle: ['king', 'tower', 'moat', 'knight', 'drawbridge', 'throne'], 'Theme Park': ['rides', 'roller coaster', 'tickets', 'lines', 'cotton candy', 'scream'] } },
+  Things: { g: ['use', 'hold', 'useful', 'home', 'small', 'buy'], w: { Umbrella: ['rain', 'open', 'handle', 'wet', 'folding', 'drops'], Backpack: ['straps', 'zipper', 'carry', 'books', 'pockets', 'shoulders'], Camera: ['photo', 'click', 'lens', 'flash', 'picture', 'zoom'], Guitar: ['strings', 'strum', 'music', 'pick', 'band', 'chords'], Bicycle: ['pedal', 'wheels', 'helmet', 'chain', 'ride', 'brakes'], Clock: ['time', 'tick', 'hands', 'alarm', 'wall', 'hours'] } },
+};
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const pick = a => a[Math.floor(Math.random() * a.length)];
+
+/* ---------- game flow ---------- */
+let G = { mode: 'menu', t: 0 }; const LOG = [];
+function logUI() { $('log').innerHTML = '<div style="font:900 13px system-ui">🗒️ Clues</div>' + P.map(p => `<div>${p.n}: <b>${p.clues.join(', ') || '…'}</b></div>`).join(''); }
+function panel(html) { $('panel').innerHTML = html; $('panel').style.display = html ? 'block' : 'none'; }
+function ask(html, opts) { G.answer = undefined; G.waitInput = true; panel(html + `<div class="opts">${opts.map((o, i) => `<button class="ob" data-o="${i}" style="${o.c ? 'background:' + o.c : ''}">${o.t}</button>`).join('')}</div>`); }
+$('panel').addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (b && G.waitInput) choose(+b.dataset.o); });
+function choose(i) { if (!G.waitInput) return; G.waitInput = false; G.answer = i; G.wait = 0; tone(660, .06, 'triangle', .04); }
+function say(p, txt, sec = 2.2) { p.bub = txt; p.bubT = sec; p.talk = sec * .7; tone(420 + p.i * 60, .07, 'triangle', .03); setTimeout(() => tone(520 + p.i * 60, .06, 'triangle', .03), 90); }
+function heard(except) { const out = []; for (const p of P) if (p !== except) out.push(...p.clues); return out; }
+function guessWord(cat, clues) { const C = CATS[cat]; let best = null, bs = -1; for (const w in C.w) { const s = clues.filter(c => C.w[w].includes(c)).length + Math.random() * .5; if (s > bs) { bs = s; best = w; } } return { w: best, s: Math.floor(bs) }; }
+function botClue(p) { const C = CATS[G.cat], used = heard(); if (p.i !== G.faker) { const opts = C.w[G.word].filter(c => !used.includes(c)); return opts.length ? pick(opts) : pick(C.w[G.word].filter(c => !p.clues.includes(c))); }
+  const h = heard(p), gw = guessWord(G.cat, h); if (gw.s >= 1 && Math.random() < .85) { const opts = C.w[gw.w].filter(c => !used.includes(c)); if (opts.length) return pick(opts); }
+  return Math.random() < .65 ? pick(C.g.filter(c => !used.includes(c))) : pick(C.w[pick(Object.keys(C.w).filter(w => w !== gw.w))]); }
+function suspicion(of) { const C = CATS[G.cat]; let s = 0; for (const c of P[of].clues) s += C.w[G.word].includes(c) ? -1 : C.g.includes(c) ? 1.3 : 2.6; return s; }
+function* game() {
+  const rounds = 5, fakerRounds = shuffle([0, 1, 2, 3, 4]).slice(0, Math.random() < .5 ? 1 : 2); const usedWords = new Set();
+  for (const p of P) p.score = 0;
+  for (let r = 0; r < rounds; r++) {
+    G.round = r; $('rd').textContent = r + 1; G.cat = pick(Object.keys(CATS)); do { G.word = pick(Object.keys(CATS[G.cat].w)); } while (usedWords.has(G.word)); usedWords.add(G.word);
+    G.faker = fakerRounds.includes(r) ? 0 : 1 + Math.floor(Math.random() * 5); for (const p of P) { p.clues = []; p.vote = -1; p.pose = 'sit'; p.votes = 0; } logUI(); G.focus = -1;
+    const youFake = G.faker === 0; $('role').innerHTML = youFake ? `🕵️ You're the FAKER · ${G.cat}` : `🤫 Word: ${G.word} · ${G.cat}`; $('role').style.background = youFake ? '#9f1239cc' : '';
+    ask(youFake ? `<h3>🕵️ You are the FAKER!</h3><p>You don't know the word. The category is <b>${G.cat}</b>. Listen to the clues and blend in!</p>` : `<h3>The secret word is</h3><div class="big">${G.word}</div><p>Category: ${G.cat}. One player at this table doesn't know it… find the faker!</p>`, [{ t: 'Got it! 👍', c: '#16a34a' }]); yield 0;
+    panel(''); tone(youFake ? 220 : 523, .3, 'triangle', .05);
+    const order = shuffle([0, 1, 2, 3, 4, 5]); if (order[0] === 0) [order[0], order[2]] = [order[2], order[0]];
+    for (let cr = 0; cr < 2; cr++) { show(`Clue round ${cr + 1}`, 1.2); yield 1.3;
+      for (const i of order) { const p = P[i]; G.focus = i;
+        if (i === 0) { const C = CATS[G.cat], used = heard(); let opts;
+          if (!youFake) { opts = shuffle(C.w[G.word].filter(c => !used.includes(c))).slice(0, 3); opts.push(pick(C.g)); opts = shuffle([...new Set(opts)]); }
+          else { const ws = shuffle(Object.keys(C.w)).slice(0, 3); opts = shuffle([...ws.map(w => pick(C.w[w].filter(c => !used.includes(c)).concat(C.w[w]).slice(0, 4))), pick(C.g)]); opts = [...new Set(opts)]; }
+          ask(`<h3>Your turn! Pick a one-word clue</h3><p>${youFake ? 'Read the other clues… which one fits?' : `Don't make it too obvious — but don't look like the faker!`}</p>`, opts.map(t => ({ t }))); yield 0; const c = opts[G.answer]; panel(''); p.clues.push(c); say(p, c); logUI(); yield 1.2; }
+        else { p.pose = 'sitThink'; yield .9 + Math.random() * .7; p.pose = 'sit'; const c = botClue(p); p.clues.push(c); say(p, c); logUI(); yield 1.7; } } }
+    G.focus = -1;
+    // vote
+    show('Time to vote! 🗳️', 1.2); yield 1.3;
+    ask(`<h3>Who's the faker?</h3><p>${youFake ? 'Pick someone else to blame!' : 'Tap who you think is faking.'}</p>`, P.slice(1).map(p => ({ t: `${p.n}<br><small style="font:700 12px system-ui;opacity:.8">${p.clues.join(', ')}</small>` }))); yield 0; panel(''); P[0].vote = G.answer + 1;
+    P[0].pose = 'sitPoint'; P[0].target = P[0].vote; P[P[0].vote].votes++; tone(330, .1, 'square', .03); yield .7;
+    for (const i of shuffle([1, 2, 3, 4, 5])) { const p = P[i]; let tgt;
+      if (i === G.faker) { tgt = pick([0, 1, 2, 3, 4, 5].filter(k => k !== i && k !== G.faker)); const sus = [0, 1, 2, 3, 4, 5].filter(k => k !== i).sort((a, b) => suspicion(b) - suspicion(a)); if (Math.random() < .6) tgt = sus.find(k => k !== i); }
+      else { let bs = -1e9; for (let k = 0; k < 6; k++) if (k !== i) { const s = suspicion(k) + Math.random() * 1.6; if (s > bs) { bs = s; tgt = k; } } }
+      p.vote = tgt; p.target = tgt; p.pose = 'sitPoint'; P[tgt].votes++; tone(330 + i * 30, .1, 'square', .03); G.focus = i; yield .8; }
+    G.focus = -1; const max = Math.max(...P.map(p => p.votes)), top = P.filter(p => p.votes === max), caught = top.length === 1 && top[0].i === G.faker; const F = P[G.faker];
+    for (const p of P) p.pose = 'sit'; yield .5;
+    show(top.length > 1 ? 'It\'s a tie!' : `Most votes: ${top[0].n}`, 1.4); yield 1.6; G.focus = G.faker;
+    show(`The faker was… ${F.n}!`, 1.8); noise(.3, .04); tone(196, .5, 'sawtooth', .05); yield 2;
+    let guessed = false;
+    if (caught) { F.pose = 'sitScared'; const ws = Object.keys(CATS[G.cat].w);
+      if (G.faker === 0) { ask(`<h3>Busted! 😱 One last chance…</h3><p>Guess the secret word to steal the round!</p>`, ws.map(t => ({ t }))); yield 0; panel(''); guessed = ws[G.answer] === G.word; say(F, ws[G.answer] + '?', 2); }
+      else { yield .6; const gw = guessWord(G.cat, heard(F)); const g = gw.s >= 2 || (gw.s === 1 && Math.random() < .6) ? gw.w : pick(ws); guessed = g === G.word; say(F, `Is it… ${g}?`, 2.4); yield 1.8; }
+      yield .4; show(guessed ? `✅ Correct! The faker steals the round!` : `❌ Wrong! It was ${G.word}!`, 2); tone(guessed ? 784 : 262, .4, 'triangle', .06); yield 2.2; }
+    else { F.pose = 'sitCheer'; show(`😎 ${F.n} got away with it! The word was ${G.word}.`, 2.2); tone(523, .3, 'triangle', .05); yield 2.4; }
+    // points
+    if (!caught) F.score += 3; else if (guessed) F.score += 2; else for (const p of P) if (p.i !== G.faker) p.score += 1 + (p.vote === G.faker ? 1 : 0);
+    F.pose = 'sit'; ask(`<h3>Scores after round ${r + 1}</h3><table class="sc">${[...P].sort((a, b) => b.score - a.score).map(p => `<tr><td>${p.i === G.faker ? '🕵️' : ''} ${p.n}</td><td><b>${p.score}</b></td></tr>`).join('')}</table>`, [{ t: r < rounds - 1 ? 'Next round ▶' : 'See results 🏆', c: '#7c3aed' }]); yield 0; panel(''); }
+  // final
+  G.focus = -1;
+  const best = Math.max(...P.map(p => p.score)), win = P[0].score === best; const coins = Math.min(60, P[0].score * 6) + (win ? 40 : 0); pay(coins, "Who's the Faker");
+  const rec = LS.get('fkRec', { w: 0, g: 0 }); rec.g++; if (win) { rec.w++; post('fakerwins', rec.w, rec.w + ' wins'); } LS.set('fkRec', rec); result('faker', { win, score: P[0].score });
+  for (const p of P) p.pose = p.score === best ? 'sitCheer' : 'sit'; tone(win ? 784 : 330, .5, 'triangle', .06);
+  ask(`<h3>${win ? '🏆 You win the game!' : `🏁 ${P.filter(p => p.score === best).map(p => p.n).join(' & ')} won!`}</h3><table class="sc">${[...P].sort((a, b) => b.score - a.score).map(p => `<tr><td>${p.n}</td><td><b>${p.score}</b></td></tr>`).join('')}</table><p>+${coins} coins · Games won: ${rec.w}/${rec.g}</p>`, [{ t: '🔁 Play again', c: '#db2777' }, { t: '🏠 Menu' }]); yield 0; panel('');
+  if (G.answer === 0) { G.seq = game(); G.wait = 0; return; } end(); }
+function start() { $('menu').style.display = 'none'; $('top').style.display = ''; $('log').style.display = 'block'; G = { mode: 'play', t: G.t || 0, wait: 0, focus: -1 }; G.seq = game(); }
+function end() { G.mode = 'menu'; G.seq = null; $('menu').style.display = ''; $('top').style.display = 'none'; $('log').style.display = 'none'; panel(''); for (const p of P) { p.bub = ''; p.pose = 'sit'; } const r = LS.get('fkRec', { w: 0, g: 0 }); $('rec').innerHTML = r.g ? `Games won: <b>${r.w}</b> of ${r.g}` : ''; }
+$('play').onclick = start; $('lb').onclick = () => showBoards(); boards('faker', [['fakerwins', "🕵️ Who's the Faker · wins", 'max']]); { const r = LS.get('fkRec', null); if (r) $('rec').innerHTML = `Games won: <b>${r.w}</b> of ${r.g}`; }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(0, 3.4, 5.6), camL = new THREE.Vector3(0, .9, 0), cp = new THREE.Vector3(), cl = new THREE.Vector3(); let last = 0;
+function step(dt) { G.t += dt; const t = G.t;
+  if (G.seq && !G.waitInput) { G.wait -= dt; while (G.seq && !G.waitInput && G.wait <= 0) { const sq = G.seq, r = sq.next(G.answer); if (r.done) { if (G.seq === sq) G.seq = null; break; } G.wait += r.value || 0; } }
+  for (const p of P) { if (p.bubT > 0) { p.bubT -= dt; if (p.bubT <= 0) p.bub = ''; } p.talk = Math.max(0, p.talk - dt);
+    let face = p.face; if (p.pose === 'sitPoint' && p.target >= 0) { const q = P[p.target]; const want = Math.atan2(q.C.g.position.x - p.C.g.position.x, q.C.g.position.z - p.C.g.position.z); let d = want - p.face; d = Math.atan2(Math.sin(d), Math.cos(d)); face = p.face + clamp(d, -.7, .7); }
+    p.turn = lerp(p.turn, face - p.face, Math.min(1, dt * 6)); p.C.g.rotation.y = p.face + p.turn;
+    let look = 0; if (G.focus >= 0 && G.focus !== p.i) { const q = P[G.focus]; const want = Math.atan2(q.C.g.position.x - p.C.g.position.x, q.C.g.position.z - p.C.g.position.z); let d = want - (p.face + p.turn); d = Math.atan2(Math.sin(d), Math.cos(d)); look = clamp(d, -1, 1); }
+    p.look = lerp(p.look || 0, look, Math.min(1, dt * 5)); driveActor(p.C, { clip: 'idle', t: t + p.i * 1.7, pose: p.pose, pw: 1, talk: p.talk > 0 ? 1 : 0, look: p.look });
+    v3.copy(p.C.g.position); v3.y = 1.62; v3.project(camera); const vis = v3.z < 1 && G.mode !== 'menu'; p.tag.style.display = vis ? '' : 'none';
+    if (vis) { p.tag.style.left = (v3.x * .5 + .5) * W() + 'px'; p.tag.style.top = Math.max(p.bub ? 110 : 60, (-v3.y * .5 + .5) * H()) + 'px'; const html = (p.bub ? `<span class="bub">“${p.bub}”</span>` : '') + `${p.n} · ${p.score}${p.votes ? ` <span class="vt">🗳️${p.votes}</span>` : ''}`; if (p.tag._h !== html) { p.tag.innerHTML = html; p.tag._h = html; } } }
+  // camera: wide shot from behind your seat, or a close shot of whoever is talking
+  const portrait = H() > W();
+  if (G.mode === 'menu') { cp.set(Math.sin(t * .1) * 5.5, 2.6, Math.cos(t * .1) * 5.5); cl.set(0, .9, 0); }
+  else if (G.focus > 0) { const q = P[G.focus].C.g.position; cp.set(q.x * .38, 1.32, q.z * .38).add(v3.set(q.z * .3, 0, -q.x * .3)); cl.set(q.x, 1.05, q.z); }
+  else { cp.set(1.2, portrait ? 4.6 : 3.6, portrait ? 6.4 : 5); cl.set(0, .7, -.3); }
+  camP.lerp(cp, Math.min(1, dt * 4)); camL.lerp(cl, Math.min(1, dt * 5)); camera.position.copy(camP); camera.lookAt(camL);
+  lamp.intensity = 5 + Math.sin(t * 9) * .4 + Math.sin(t * 23) * .3; }
+$('load').remove(); setEnvI(scene, .45);
+function frame(now) { const dt = Math.min(.033, (now - last) / 1000); last = now; step(dt); st.composer.render(); requestAnimationFrame(frame); }
+requestAnimationFrame(t => { last = t; frame(t); });
+if (TEST) window.__FK = { get G() { return G; }, P, start, step, choose };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
