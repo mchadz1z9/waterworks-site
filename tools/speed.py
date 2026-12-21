@@ -32,10 +32,14 @@ function track(el){if(T[el.id])return;T[el.id]=1;if(S[el.id])apply(el);new Mutat
 function look(n){if(n.nodeType===3&&RX.test(n.data)){var e=n.parentNode;while(e&&e.nodeType===1&&!e.id)e=e.parentNode;if(e&&e.id&&e.id!=='load'&&e!==document.body&&ph(e))track(e)}else if(n.nodeType===1&&n.id!=='load'){var w=document.createTreeWalker(n,4),t;while(t=w.nextNode())if(RX.test(t.data))look(t)}}
 var G=new MutationObserver(function(ms){for(var i=0;i<ms.length;i++){var a=ms[i].addedNodes;for(var j=0;j<a.length;j++)look(a[j])}});G.observe(document.documentElement,{childList:true,subtree:true});addEventListener('load',function(){setTimeout(function(){G.disconnect()},3000)});
 addEventListener('pagehide',save);document.addEventListener('visibilitychange',function(){if(document.hidden)save()})}catch(e){}})();"""
+PREF = r"""(function(){try{if(document.querySelector('link[href*="g3d.css"]'))return;var c=navigator.connection;if(c&&(c.saveData||/2g/.test(c.effectiveType||'')))return;if(sessionStorage.getItem('rr3dPf'))return;
+addEventListener('load',function(){setTimeout(function(){var go=function(){try{sessionStorage.setItem('rr3dPf','1')}catch(e){}var m=document.querySelector('script[src*="av/"]'),v=m?(m.getAttribute('src').match(/av\/[0-9a-f]+\//)||[''])[0]:'';
+var L=['lib/three.module.min.js','lib/addons/loaders/GLTFLoader.js','lib/addons/loaders/RGBELoader.js','lib/addons/postprocessing/EffectComposer.js','lib/addons/postprocessing/RenderPass.js','lib/addons/postprocessing/ShaderPass.js','lib/addons/postprocessing/OutputPass.js','lib/addons/postprocessing/UnrealBloomPass.js','lib/addons/shaders/FXAAShader.js','lib/addons/utils/SkeletonUtils.js','lib/addons/environments/RoomEnvironment.js'];
+if(v)L.push(v+'rf/engine.js',v+'rf/real.js',v+'g3d.js');L.forEach(function(u){var l=document.createElement('link');l.rel='prefetch';l.href=u;document.head.appendChild(l)})};(window.requestIdleCallback||setTimeout)(go,{timeout:4000})},2500)})}catch(e){}})();"""
 RULES = ('{"prerender":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/hq*"}},{"not":{"href_matches":"/rr/*"}},'
          '{"not":{"href_matches":"/g/*"}},{"not":{"selector_matches":"[target=_blank],[download],[data-noprerender]"}}]},"eagerness":"moderate"}]}')
 SNIP = (f'<link rel="preconnect" href="{SERVER}" crossorigin><link rel="dns-prefetch" href="{SERVER}">'
-        f'<script>{GUARD}</script><script>{SNAP}</script><script type="speculationrules">{RULES}</script>')
+        f'<script>{GUARD}</script><script>{SNAP}</script><script>{PREF}</script><script type="speculationrules">{RULES}</script>')
 
 CHAIN = ['site', 'coins', 'acct', 'online', 'chat', 'emotes', 'vibe', 'video', 'party']
 head = re.compile(r'<head[^>]*>', re.I)
