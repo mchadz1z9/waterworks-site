@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Deep Dig</title>
+<link rel="stylesheet" href="g3d.css">
+<style>body{background:#1a120b;--acc:#f59e0b;--m1:#fde68acc;--m2:#1a120bee;--b1:#d97706;--b2:#b45309}
+#gl{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:900 22px system-ui;color:#fff;background:#1a120b;z-index:20}
+#gauges{position:fixed;left:12px;top:60px;z-index:4;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.gg{width:170px;font:800 12px system-ui;color:#fff;text-shadow:0 1px 3px #000}.gg div{height:10px;border-radius:6px;background:#0009;border:1px solid #fff4;overflow:hidden;margin-top:2px}.gg i{display:block;height:100%}
+#shop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:8;background:#000a}
+#shop .box{background:#1f1610;border:2px solid #f59e0b88;border-radius:18px;padding:16px;max-width:560px;width:92vw;color:#fff;max-height:88vh;overflow:auto}
+#shop h2{margin:0 0 8px;font:900 22px system-ui;color:#fde68a}#shop .r{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #ffffff14;font:700 14px system-ui}
+#shop button{border:0;border-radius:10px;padding:8px 12px;font:900 13px system-ui;cursor:pointer;background:linear-gradient(135deg,#f59e0b,#d97706);color:#1a120b}#shop button:disabled{opacity:.4}
+#tc{position:fixed;inset:auto 0 0 0;height:40vh;display:none;z-index:5}
+#tc div{position:absolute;width:76px;height:76px;border-radius:50%;background:#ffffff22;border:2px solid #fff5;color:#fff;font:900 22px system-ui;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none}
+#tL{left:16px;bottom:24px}#tR{left:176px;bottom:24px}#tD{left:96px;bottom:24px}#tU{right:24px;bottom:24px;background:#f59e0b55!important}
+#cargo{position:fixed;right:12px;top:60px;z-index:4;font:800 13px system-ui;color:#fff;background:#0008;border-radius:12px;padding:8px 10px;pointer-events:none;text-align:right;line-height:1.5}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load">Loading the dig site… ⛏️</div>
+<a class="bk" href="./" title="Back">←</a>
+<div id="hud"><span class="pill">📏 <b id="dep">0</b> m</span><span class="pill">💵 $<b id="cash">0</b></span></div>
+<div id="gauges"><div class="gg">⛽ Fuel<div><i id="fuel" style="background:linear-gradient(90deg,#ef4444,#f59e0b)"></i></div></div><div class="gg">🛡️ Hull<div><i id="hull" style="background:linear-gradient(90deg,#22c55e,#a3e635)"></i></div></div><div class="gg">📦 Cargo <span id="cgN"></span><div><i id="cg" style="background:linear-gradient(90deg,#38bdf8,#a855f7)"></i></div></div></div>
+<div id="cargo"></div><div id="msg"></div>
+<div id="shop"><div class="box"><h2>⛏️ Surface Station</h2><div id="shopIn"></div><div style="text-align:right;margin-top:10px"><button id="shopX">Back to digging ⬇</button></div></div></div>
+<div id="tc"><div id="tL">◀</div><div id="tD">▼</div><div id="tR">▶</div><div id="tU">▲</div></div>
+<div id="menu"><div class="box">
+  <h1>DEEP DIG</h1>
+  <p>Drive your drill rig down through dirt, clay and solid rock. The deeper you go, the rarer the gems — but watch your <b>fuel</b>, don't overfill your <b>cargo</b>, and stay away from <b>lava</b>! Fly back up to the station to sell, refuel and upgrade.</p>
+  <div class="row"><button class="btn" id="go">⛏️ Start digging</button><button class="btn ghost" id="reset">New dig site</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys"><b>A D / ← →</b> drive &amp; drill sideways · <b>S/↓</b> drill down · <b>W/↑</b> thrusters (fly up) · at the surface, park on the pad to open the station</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys } from './g3d.js';
+import { makeStage, hash, clamp, lerp } from './rf/engine.js';
+import { THREE } from './rf/real.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+
+const W = () => innerWidth, H = () => innerHeight;
+const st = makeStage($('gl'), W(), H()); st.renderer.setPixelRatio(Math.min(1.5, devicePixelRatio || 1)); st.bloom.strength = .5; st.bloom.threshold = .8;
+addEventListener('resize', () => st.resize(W(), H())); st.resize(W(), H());
+const { scene, camera, renderer } = st; camera.fov = 50; camera.updateProjectionMatrix();
+const hdr = await new Promise(ok => new RGBELoader().load('rf/a/day.hdr', ok)); hdr.mapping = THREE.EquirectangularReflectionMapping; scene.background = hdr; const envT = new THREE.PMREMGenerator(renderer).fromEquirectangular(hdr).texture; scene.environment = envT; renderer.toneMappingExposure = 1;
+const sun = new THREE.DirectionalLight('#fff1d6', 1.3); sun.position.set(20, 40, 30); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20 }); scene.add(sun, sun.target);
+const hemi = new THREE.HemisphereLight('#cfe3ff', '#3a2a1a', .6); scene.add(hemi);
+
+/* ---------- materials from real scanned textures ---------- */
+const TL = new THREE.TextureLoader(); const tx = (n, srgb) => { const t = TL.load('rf/a/tex/' + n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+const pbr = (n, tint = '#fff', extra = {}) => new THREE.MeshStandardMaterial(Object.assign({ map: tx(n + '_Diffuse.jpg', 1), normalMap: tx(n + '_nor_gl.jpg'), roughnessMap: tx(n + '_Rough.jpg'), roughness: 1, color: tint, envMapIntensity: .6 }, extra));
+// block types: hardness (seconds to drill at power 1), material, depth band
+const T = [null,
+  { n: 'Dirt', h: .35, m: pbr('brown_mud_02') }, { n: 'Clay', h: .6, m: pbr('red_laterite_soil_stones') }, { n: 'Rock', h: 1.1, m: pbr('rock_04', '#c9c4bd') },
+  { n: 'Deep rock', h: 1.8, m: pbr('dark_rock', '#9a96a0') }, { n: 'Lava', h: .3, m: new THREE.MeshStandardMaterial({ color: '#ff5a10', emissive: '#ff3d00', emissiveIntensity: 2.2, roughness: .6 }) },
+  { n: 'Bedrock', h: 999, m: pbr('dark_rock', '#4a4650') }, { n: 'Grass', h: .3, m: pbr('forest_ground_04') }];
+const GEMS = [{ n: 'Coal', c: '#1c1c1c', v: 15, d: 0, e: 0 }, { n: 'Copper', c: '#c2703d', v: 30, d: 4, e: .2 }, { n: 'Silver', c: '#d6dae0', v: 60, d: 12, e: .2 }, { n: 'Gold', c: '#ffc928', v: 120, d: 22, e: .5 },
+  { n: 'Emerald', c: '#16e07a', v: 250, d: 34, e: 1.4 }, { n: 'Ruby', c: '#ff1f4b', v: 450, d: 48, e: 1.4 }, { n: 'Sapphire', c: '#2f6bff', v: 700, d: 62, e: 1.5 }, { n: 'Diamond', c: '#e6fbff', v: 1200, d: 78, e: 1.8 }, { n: 'Voltium', c: '#c04bff', v: 2500, d: 95, e: 2.5 }];
+
+/* ---------- the world: 24 wide, 120 deep ---------- */
+const CW = 24, CR = 120; let seed = LS.get('ddSeed', 0) || Math.floor(Math.random() * 1e6);
+let grid, ore;
+function gen() { grid = []; ore = []; const dug = LS.get('ddDug_' + seed, null);
+  for (let c = 0; c < CW; c++) { grid[c] = []; ore[c] = []; for (let r = 0; r < CR; r++) { let t; const h = hash(c * 977 + r * 131 + seed);
+      if (c === 0 || c === CW - 1 || r === CR - 1) t = 6; else if (r === 0) t = 7; else if (r < 8) t = h < .12 ? 2 : 1; else if (r < 25) t = h < .25 ? 3 : h < .6 ? 2 : 1; else if (r < 55) t = h < .55 ? 3 : h < .7 ? 4 : 2; else t = h < .55 ? 4 : 3;
+      if (r > 30 && hash(c * 31 + r * 17 + seed * 3) < (r > 70 ? .07 : .035)) t = 5; if (r > 1 && hash(c * 59 + r * 7 + seed + 5) < .045) t = 0;  // caves and lava pockets
+      grid[c][r] = t; let g = -1; if (t >= 1 && t <= 4 && r > 1) { const q = hash(c * 13 + r * 71 + seed * 7); if (q < .16) { const ok = GEMS.map((x, i) => [i, x]).filter(([i, x]) => r >= x.d && r < x.d + 40); if (ok.length) g = ok[Math.floor(hash(c + r * 3 + seed) * ok.length)][0]; } } ore[c][r] = g; } }
+  if (dug) for (const k of dug) { const [c, r] = k.split(',').map(Number); grid[c][r] = 0; ore[c][r] = -1; }
+  for (let c = 4; c < 9; c++) for (let r = 0; r < 1; r++) {} }
+gen();
+const SX = 2;   // a block is 2 m
+const bx = c => (c - CW / 2) * SX, by = r => -r * SX - SX / 2;
+const boxG = new THREE.BoxGeometry(SX, SX, SX * 2); boxG.attributes.uv.array.forEach((v, i, a) => a[i] = v); // 2 deep, so we see the slice in 3D
+const meshes = {}, idxOf = {};
+function build() { for (const k in meshes) { scene.remove(meshes[k]); } const m4 = new THREE.Matrix4();
+  for (let t = 1; t < T.length; t++) { const cells = []; for (let c = 0; c < CW; c++) for (let r = 0; r < CR; r++) if (grid[c][r] === t) cells.push([c, r]);
+    const im = new THREE.InstancedMesh(boxG, T[t].m, Math.max(1, cells.length)); im.count = cells.length; im.receiveShadow = true; im.castShadow = t === 7;
+    cells.forEach(([c, r], i) => { m4.makeTranslation(bx(c), by(r), 0); im.setMatrixAt(i, m4); idxOf[c + ',' + r] = [t, i]; }); scene.add(im); meshes[t] = im; }
+  // gems embedded in the front face
+  if (meshes.g) scene.remove(meshes.g); const gl = []; for (let c = 0; c < CW; c++) for (let r = 0; r < CR; r++) if (ore[c][r] >= 0 && grid[c][r]) gl.push([c, r]);
+  const gm = new THREE.InstancedMesh(new THREE.OctahedronGeometry(.32, 0), new THREE.MeshStandardMaterial({ roughness: .15, metalness: .4, emissive: '#ffffff', emissiveIntensity: 0 }), Math.max(1, gl.length * 3)); gm.count = gl.length * 3; const col = new THREE.Color();
+  gl.forEach(([c, r], i) => { const G = GEMS[ore[c][r]]; for (let k = 0; k < 3; k++) { const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(hash(i * 3 + k) * 3, hash(i + k * 7) * 3, 0)), s = .6 + hash(i * 5 + k) * .6;
+      m4.compose(new THREE.Vector3(bx(c) + (hash(i + k) - .5) * 1.1, by(r) + (hash(i * 2 + k) - .5) * 1.1, SX * .98), q, new THREE.Vector3(s, s, s)); gm.setMatrixAt(i * 3 + k, m4); gm.setColorAt(i * 3 + k, col.set(G.c)); } idxOf['g' + c + ',' + r] = i; });
+  scene.add(gm); meshes.g = gm; }
+build();
+// the back wall behind dug tunnels
+const back = new THREE.Mesh(new THREE.PlaneGeometry(CW * SX, CR * SX), pbr('dark_rock', '#5d544a')); back.material.map.repeat.set(CW / 2, CR / 2); back.material.normalMap.repeat.set(CW / 2, CR / 2); back.material.roughnessMap.repeat.set(CW / 2, CR / 2);
+back.position.set(bx(CW / 2) - SX / 2, -CR * SX / 2, -SX + .01); back.receiveShadow = true; scene.add(back);
+T.forEach(t => { if (t && t.m.map) { t.m.map.repeat.set(.5, .5); t.m.normalMap.repeat.set(.5, .5); t.m.roughnessMap.repeat.set(.5, .5); } });
+// surface ground beyond the dig area + the station
+const surf = new THREE.Mesh(new THREE.BoxGeometry(400, 2, 200), pbr('forest_ground_04')); surf.material.map.repeat.set(100, 50); surf.material.normalMap.repeat.set(100, 50); surf.material.roughnessMap.repeat.set(100, 50);
+surf.position.set(0, -1, -101); surf.receiveShadow = true; scene.add(surf);
+for (const s of [-1, 1]) { const side = new THREE.Mesh(new THREE.BoxGeometry(200, CR * SX, 200), new THREE.MeshStandardMaterial({ color: '#2a2018', roughness: 1 })); side.position.set(s * (CW * SX / 2 + 100) - SX / 2, -CR * SX / 2 - 0.0, 0); scene.add(side);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(200, 2, 4), pbr('forest_ground_04')); top.position.set(s * (CW * SX / 2 + 100) - SX / 2, -1, 0); top.receiveShadow = true; scene.add(top); }
+const station = new THREE.Group(); scene.add(station); const PADC = 5; station.position.set(bx(PADC), 0, 0);
+{ const m = new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: .7, envMapIntensity: .4 }), r = new THREE.MeshStandardMaterial({ color: '#991b1b', roughness: .6, envMapIntensity: .4 });
+  const shed = new THREE.Mesh(new THREE.BoxGeometry(7, 4.5, 4), m); shed.position.set(-1, 2.25, -4); shed.castShadow = true; station.add(shed);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(7.6, .4, 4.6), r); roof.position.set(-1, 4.7, -4); station.add(roof);
+  const sc = document.createElement('canvas'); sc.width = 512; sc.height = 96; const x = sc.getContext('2d'); x.fillStyle = '#1f2937'; x.fillRect(0, 0, 512, 96); x.fillStyle = '#fde68a'; x.font = '900 54px system-ui'; x.textAlign = 'center'; x.fillText('DIG STATION', 256, 68);
+  const sg = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc) })); sg.material.map.colorSpace = THREE.SRGBColorSpace; sg.position.set(-1, 3.4, -1.98); station.add(sg);
+  const pump = new THREE.Mesh(new THREE.BoxGeometry(.8, 2, .6), r); pump.position.set(3.4, 1, -2.4); pump.castShadow = true; station.add(pump);
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, .1, 32), new THREE.MeshStandardMaterial({ color: '#facc15', roughness: .5 })); pad.position.set(0, .06, 0); station.add(pad); }
+
+/* ---------- the drill rig ---------- */
+const rig = new THREE.Group(); scene.add(rig);
+const paint = new THREE.MeshPhysicalMaterial({ color: '#f5b300', metalness: .35, roughness: .35, clearcoat: 1, clearcoatRoughness: .1 });
+const dark = new THREE.MeshStandardMaterial({ color: '#25282d', metalness: .8, roughness: .4 });
+{ const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, .8, 1.3), paint); body.position.y = .2; body.castShadow = true; rig.add(body);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(.8, .6, 1.1), new THREE.MeshPhysicalMaterial({ color: '#1b2a3a', metalness: .9, roughness: .05, clearcoat: 1 })); cab.position.set(-.2, .85, 0); rig.add(cab);
+  for (const z of [-.62, .62]) { const tr = new THREE.Mesh(new THREE.CapsuleGeometry(.24, 1.2, 4, 12), dark); tr.rotation.z = Math.PI / 2; tr.position.set(0, -.32, z); tr.castShadow = true; rig.add(tr); }
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(.12, .16, .3), new THREE.MeshBasicMaterial({ color: '#fff8e0', toneMapped: false })); lamp.position.set(.78, .45, 0); rig.add(lamp); }
+const drillG = new THREE.Group(); rig.add(drillG); const bit = new THREE.Mesh(new THREE.ConeGeometry(.42, 1.1, 18, 1), new THREE.MeshStandardMaterial({ color: '#c8ccd2', metalness: 1, roughness: .25 }));
+bit.rotation.z = -Math.PI / 2; bit.position.x = .55; drillG.add(bit); for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.TorusGeometry(.3 - i * .06, .03, 6, 18), dark); f.rotation.y = Math.PI / 2; f.position.x = .2 + i * .22; bit.add(f); f.position.set(0, -.3 + i * .22, 0); f.rotation.set(Math.PI / 2, 0, 0); }
+drillG.position.set(.75, .15, 0);
+const head = new THREE.SpotLight('#fff1d0', 80, 40, .7, .5, 1.5); head.position.set(.8, .4, 1); rig.add(head); const ht = new THREE.Object3D(); ht.position.set(6, -1, 0); rig.add(ht); head.target = ht;
+const glow = new THREE.PointLight('#ffd9a0', 25, 14, 1.6); glow.position.set(0, 1.5, 2.5); rig.add(glow);
+const jet = new THREE.Mesh(new THREE.ConeGeometry(.22, .9, 12), new THREE.MeshBasicMaterial({ color: '#7cc7ff', transparent: true, opacity: .85, blending: THREE.AdditiveBlending, toneMapped: false })); jet.rotation.x = Math.PI; jet.position.y = -.85; jet.visible = false; rig.add(jet);
+const dust = new THREE.InstancedMesh(new THREE.BoxGeometry(.12, .12, .12), new THREE.MeshStandardMaterial({ color: '#7a5c3a', roughness: 1 }), 300); dust.frustumCulled = false; scene.add(dust); const DU = [];
+
+/* ---------- save state ---------- */
+const UP = { drill: [1, 1.5, 2.2, 3.2, 4.5], tank: [100, 150, 220, 320, 450], cargo: [10, 16, 24, 34, 50], hull: [100, 150, 220, 300, 400], rad: [0, 1, 2, 3] };
+const COST = { drill: [0, 300, 900, 2500, 6000], tank: [0, 250, 700, 1800, 4000], cargo: [0, 300, 800, 2000, 5000], hull: [0, 350, 900, 2200, 5000], rad: [0, 500, 1500, 4000] };
+let S = Object.assign({ cash: 0, lv: { drill: 0, tank: 0, cargo: 0, hull: 0, rad: 0 }, best: 0 }, LS.get('ddSave', {}));
+const P = { x: bx(PADC), y: .6, vx: 0, vy: 0, fuel: 0, hull: 0, cargo: [], digging: null, face: 1, ground: false };
+function maxF() { return UP.tank[S.lv.tank]; } function maxH() { return UP.hull[S.lv.hull]; } function maxC() { return UP.cargo[S.lv.cargo]; }
+function save() { LS.set('ddSave', S); }
+let dugList = LS.get('ddDug_' + seed, []);
+function cellAt(x, y) { return [Math.round(x / SX + CW / 2), Math.floor(-y / SX)]; }
+function solid(c, r) { if (r < 0) return false; if (c < 0 || c >= CW) return true; if (r >= CR) return true; const t = grid[c][r]; return t > 0 && t !== 5; }
+
+let G = null, open = false;
+function startGame() { LS.set('ddSeed', seed); P.fuel = maxF(); P.hull = maxH(); P.cargo = []; P.x = bx(PADC); P.y = .6; P.vx = P.vy = 0; P.left = false; P.digging = null; G = { t: 0, over: false }; $('menu').style.display = 'none'; show('⛏️ Drive off the pad and drill down!', 2); }
+$('go').onclick = startGame; $('reset').onclick = () => { if (!confirm('Start a brand new dig site? (Your cash and upgrades stay.)')) return; LS.set('ddDug_' + seed, null); seed = Math.floor(Math.random() * 1e6); LS.set('ddSeed', seed); dugList = []; gen(); build(); startGame(); };
+$('lb').onclick = () => showBoards(); boards('deepdig', [['dddepth', '⛏️ Deep Dig · deepest (m)', 'max'], ['ddcash', '💵 Deep Dig · biggest sale', 'max']]);
+$('rec').textContent = S.best ? `Deepest: ${S.best} m · Cash: $${S.cash}` : '';
+const touch = matchMedia('(pointer:coarse)').matches; if (touch) $('tc').style.display = 'block';
+const tb = {}; for (const [id, k] of [['tL', 'l'], ['tR', 'r'], ['tD', 'd'], ['tU', 'u']]) { const e = $(id); e.addEventListener('pointerdown', ev => { ev.preventDefault(); tb[k] = 1; }); for (const u of ['pointerup', 'pointercancel', 'pointerleave']) e.addEventListener(u, () => tb[k] = 0); }
+
+/* ---------- station ---------- */
+function shop() { open = true; $('shop').style.display = 'flex'; let val = 0; P.cargo.forEach(g => val += GEMS[g].v); const fuelNeed = Math.ceil(maxF() - P.fuel), hullNeed = Math.ceil(maxH() - P.hull);
+  const row = (l, b, id, dis) => `<div class="r"><span>${l}</span><button id="${id}" ${dis ? 'disabled' : ''}>${b}</button></div>`;
+  let h = row(`📦 Sell cargo (${P.cargo.length} items)`, `Sell for $${val}`, 'sSell', !val) + row(`⛽ Refuel (${fuelNeed} L)`, `$${Math.ceil(fuelNeed * .5)}`, 'sFuel', !fuelNeed || S.cash < Math.ceil(fuelNeed * .5)) + row(`🔧 Repair hull (${hullNeed})`, `$${hullNeed * 2}`, 'sFix', !hullNeed || S.cash < hullNeed * 2);
+  const nm = { drill: '⚙️ Drill power', tank: '⛽ Fuel tank', cargo: '📦 Cargo bay', hull: '🛡️ Hull armour', rad: '📡 Gem radar' };
+  for (const k in nm) { const lv = S.lv[k], c = COST[k][lv + 1]; h += row(`${nm[k]} · level ${lv + 1}/${COST[k].length}`, c ? `Upgrade $${c}` : 'MAX', 'u_' + k, !c || S.cash < c); }
+  $('shopIn').innerHTML = `<p style="margin:0 0 8px;font:800 15px system-ui">Cash: <b style="color:#86efac">$${S.cash}</b></p>` + h;
+  $('sSell').onclick = () => { S.cash += val; const coins = Math.min(300, Math.round(val / 8)); pay(coins, 'Deep Dig'); post('ddcash', val, '$' + val); result('deepdig', { sold: val }); P.cargo = []; save(); tone(880, .2, 'triangle', .06); show(`💵 Sold for $${val} (+${coins} coins)`, 1.4); shop(); };
+  $('sFuel').onclick = () => { S.cash -= Math.ceil(fuelNeed * .5); P.fuel = maxF(); save(); shop(); }; $('sFix').onclick = () => { S.cash -= hullNeed * 2; P.hull = maxH(); save(); shop(); };
+  for (const k in nm) { const b = $('u_' + k); if (b) b.onclick = () => { const c = COST[k][S.lv[k] + 1]; if (!c || S.cash < c) return; S.cash -= c; S.lv[k]++; if (k === 'tank') P.fuel = maxF(); if (k === 'hull') P.hull = maxH(); save(); tone(660, .15, 'square', .05); shop(); }; } }
+$('shopX').onclick = () => { open = false; $('shop').style.display = 'none'; P.x += SX * 1.2; };
+function lose(why) { G.over = true; show(why, 2.5); const lost = P.cargo.length; P.cargo = []; setTimeout(() => { $('menu').style.display = ''; $('rec').innerHTML = `<b style="font-size:20px;color:#fca5a5">${why}</b><br>${lost ? 'You lost ' + lost + ' cargo items. ' : ''}Your upgrades and cash are safe.<br>Deepest: ${S.best} m · Cash: $${S.cash}`; }, 2000); }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(), m4 = new THREE.Matrix4(), zero = new THREE.Matrix4().makeScale(0, 0, 0); let last = performance.now(), idle = 0;
+function dig(c, r) { const t = grid[c][r]; const k = idxOf[c + ',' + r]; if (k) { meshes[k[0]].setMatrixAt(k[1], zero); meshes[k[0]].instanceMatrix.needsUpdate = true; }
+  const g = ore[c][r]; if (g >= 0) { const gi = idxOf['g' + c + ',' + r]; for (let q = 0; q < 3; q++) meshes.g.setMatrixAt(gi * 3 + q, zero); meshes.g.instanceMatrix.needsUpdate = true;
+    if (P.cargo.length < maxC()) { P.cargo.push(g); show(`💎 ${GEMS[g].n} ($${GEMS[g].v})`, .8); tone(1200 + g * 100, .12, 'triangle', .05); } else show('📦 Cargo full! Fly up and sell.', 1.2); }
+  grid[c][r] = 0; ore[c][r] = -1; dugList.push(c + ',' + r); if (dugList.length % 10 === 0) LS.set('ddDug_' + seed, dugList);
+  for (let i = 0; i < 18; i++) DU.push({ x: bx(c) + (Math.random() - .5) * 1.5, y: by(r) + (Math.random() - .5) * 1.5, z: (Math.random() - .2) * 2, vx: (Math.random() - .5) * 4, vy: Math.random() * 3, t: .6 + Math.random() * .4 }); }
+function step(dt) {
+  if (open) return; const g = G; g.t += dt;
+  const L = keys.has('KeyA') || keys.has('ArrowLeft') || tb.l, R = keys.has('KeyD') || keys.has('ArrowRight') || tb.r, D = keys.has('KeyS') || keys.has('ArrowDown') || tb.d, U = keys.has('KeyW') || keys.has('ArrowUp') || tb.u || keys.has('Space');
+  const [c, r] = cellAt(P.x, P.y - .01);
+  if (P.digging) { const d = P.digging; d.t += dt; const u = clamp(d.t / d.dur); P.x = lerp(d.x0, d.x1, u); P.y = lerp(d.y0, d.y1, u); P.fuel -= dt * .9; bit.rotation.x += dt * 40; g.shake = .12;
+    if (Math.random() < dt * 30) DU.push({ x: bx(d.c) + (Math.random() - .5), y: by(d.r) + (Math.random() - .5), z: 1.4, vx: (Math.random() - .5) * 5, vy: Math.random() * 4, t: .5 });
+    if (u >= 1) { dig(d.c, d.r); P.digging = null; P.vx = P.vy = 0; } if (Math.floor(g.t * 12) !== Math.floor((g.t - dt) * 12)) noise(.06, .025); }
+  else if (!g.over) {
+    // try to start drilling
+    const under = r + 1, grounded = P.ground;
+    if (D && grounded && solid(c, under) && grid[c][under] !== 6 && Math.abs(P.x - bx(c)) >= .25) { P.vx = clamp((bx(c) - P.x) * 6, -4, 4); P.x += P.vx * dt; }
+    else if (D && grounded && solid(c, under) && grid[c][under] !== 6) { const t = grid[c][under]; P.digging = { c, r: under, t: 0, dur: T[t].h / UP.drill[S.lv.drill] + .15, x0: P.x, x1: bx(c), y0: P.y, y1: by(under) - SX / 2 + .6 }; P.face = 0; }
+    else if ((L || R) && grounded) { const dir = R ? 1 : -1; P.face = dir; const nc = c + dir; if (solid(nc, r) && grid[nc][r] !== 6 && Math.abs(P.x - bx(c)) < .5 && r >= 0) { const t = grid[nc][r]; P.digging = { c: nc, r, t: 0, dur: T[t].h / UP.drill[S.lv.drill] + .15, x0: P.x, x1: bx(nc), y0: P.y, y1: P.y }; } else P.vx = lerp(P.vx, dir * 7, Math.min(1, dt * 8)); }
+    else if (L || R) { P.face = R ? 1 : -1; P.vx = lerp(P.vx, P.face * 5, Math.min(1, dt * 4)); }
+    else P.vx = lerp(P.vx, 0, Math.min(1, dt * (grounded ? 10 : 2)));
+    if (U && P.fuel > 0) { P.vy = Math.min(P.vy + 24 * dt, 7); P.fuel -= dt * 1.6; jet.visible = true; jet.scale.y = .8 + Math.random() * .5; } else jet.visible = false;
+    P.vy -= 14 * dt; P.fuel -= dt * .12;
+    // move with collision against the grid (rig is ~1.6 x 1.2)
+    const hw = .75, hh = .6; P.x += P.vx * dt; for (const sy of [-hh + .05, hh - .05]) for (const sx of [-hw, hw]) { const [cc, rr] = cellAt(P.x + sx, P.y + sy); if (solid(cc, rr)) { P.x = bx(cc) - Math.sign(sx) * (SX / 2 + hw + .001); P.vx = 0; } }
+    const vy0 = P.vy; P.y += P.vy * dt; P.ground = false;
+    for (const sx of [-hw + .05, hw - .05]) { const [cc, rr] = cellAt(P.x + sx, P.y - hh); if (solid(cc, rr) || (rr < 0 && P.y - hh < 0)) { P.y = (rr < 0 ? 0 : -(rr) * SX) + hh; if (vy0 < -9) { const dmg = Math.round((-vy0 - 9) * 6); P.hull -= dmg; show(`💥 Hard landing! -${dmg}`, .8); noise(.2, .06); } P.vy = Math.max(0, P.vy); P.ground = true; }
+      const [c2, r2] = cellAt(P.x + sx, P.y + hh); if (r2 >= 0 && solid(c2, r2)) { P.y = -(r2 + 1) * SX - hh; P.vy = Math.min(0, P.vy); } }
+    if (P.y > 30) P.y = 30;
+    // lava
+    for (const [sx, sy] of [[0, 0], [-hw, 0], [hw, 0], [0, -hh]]) { const [cc, rr] = cellAt(P.x + sx, P.y + sy); if (rr >= 0 && rr < CR && cc >= 0 && cc < CW && grid[cc][rr] === 5) { P.hull -= dt * 60; if (Math.random() < dt * 6) show('🔥 LAVA!', .4); } }
+    if (P.hull <= 0) { lose('💥 Your rig broke down!'); P.hull = 0; } else if (P.fuel <= 0 && !P.ground) {} else if (P.fuel <= 0) { lose('⛽ Out of fuel!'); }
+    // station
+    if (P.y < -1) P.left = true; if (P.left && P.y > -.1 && P.y < 1.5 && Math.abs(P.x - bx(PADC)) < 1.6 && P.ground && Math.abs(P.vx) < 1 && !g.over) { P.left = false; shop(); }
+  }
+  const depth = Math.max(0, Math.round(-P.y / SX * 3)); if (depth > S.best) { S.best = depth; if (depth % 10 === 0) { save(); post('dddepth', depth, depth + ' m'); } }
+  // rig visuals
+  rig.position.set(P.x, P.y, 0); rig.rotation.y = P.face < 0 ? Math.PI : 0; drillG.rotation.z = P.digging && P.digging.r > cellAt(P.x, P.y)[1] ? -Math.PI / 2 : P.face === 0 ? -Math.PI / 2 : 0; if (!P.digging) bit.rotation.x += dt * 2;
+  // light gets darker underground
+  const dk = clamp(-P.y / 30, 0, 1); hemi.intensity = lerp(.6, .05, dk); sun.intensity = lerp(1.3, 0, dk); const ei = lerp(.6, .04, dk); if (Math.abs(ei - (step.ei || 0)) > .01) { step.ei = ei; for (const m of DIM) m.envMapIntensity = ei; } renderer.toneMappingExposure = lerp(1, 1.25, dk);
+  // radar: gems near you glow brighter
+  meshes.g.material.emissiveIntensity = S.lv.rad * .08 * dk;
+  // dust
+  let k = 0; for (let i = DU.length - 1; i >= 0; i--) { const d = DU[i]; d.t -= dt; if (d.t <= 0) { DU.splice(i, 1); continue; } d.vy -= 9 * dt; d.x += d.vx * dt; d.y += d.vy * dt; if (k < 300) { m4.makeTranslation(d.x, d.y, d.z); dust.setMatrixAt(k++, m4); } } dust.count = k; dust.instanceMatrix.needsUpdate = true;
+  // camera
+  camP.lerp(new THREE.Vector3(P.x * .85, P.y + 2.5, 15), Math.min(1, dt * 4)); camera.position.copy(camP); if (g.shake > 0) { camera.position.x += (Math.random() - .5) * g.shake; camera.position.y += (Math.random() - .5) * g.shake; g.shake -= dt; } camera.lookAt(P.x * .85, P.y, 0);
+  sun.target.position.set(P.x, P.y, 0); sun.position.set(P.x + 20, Math.max(P.y, 0) + 40, 30);
+  // HUD
+  $('dep').textContent = depth; $('cash').textContent = S.cash; $('fuel').style.width = clamp(P.fuel / maxF() * 100, 0, 100) + '%'; $('hull').style.width = clamp(P.hull / maxH() * 100, 0, 100) + '%'; $('cg').style.width = P.cargo.length / maxC() * 100 + '%'; $('cgN').textContent = P.cargo.length + '/' + maxC();
+  const cnt = {}; P.cargo.forEach(x => cnt[x] = (cnt[x] || 0) + 1); $('cargo').innerHTML = Object.keys(cnt).map(i => `<div><span style="color:${GEMS[i].c}">◆</span> ${GEMS[i].n} ×${cnt[i]}</div>`).join('') || '<div style="opacity:.6">Cargo empty</div>';
+  if (P.fuel < maxF() * .2 && Math.floor(g.t * 2) !== Math.floor((g.t - dt) * 2)) { tone(440, .08, 'square', .03); if (Math.floor(g.t) % 4 === 0) show('⛽ Low fuel! Head back up.', .8); }
+}
+const DIM = [...T.filter(Boolean).map(t => t.m), back.material, paint, dark];
+$('load').remove();
+function frame(now) { const dt = Math.min(.033, (now - last) / 1000); last = now; if (G && !G.over) step(dt); else { idle += dt; rig.position.set(bx(PADC), .6, 0); camera.position.set(bx(PADC) + Math.sin(idle * .2) * 4, 3 - (idle * .5 % 20), 16); camera.lookAt(bx(PADC), -4 - (idle * .5 % 20), 0); }
+  st.composer.render(); requestAnimationFrame(frame); }
+requestAnimationFrame(t => { last = t; frame(t); });
+if (TEST) window.__DD = { get G() { return G; }, start: startGame, step, P, S, grid };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
