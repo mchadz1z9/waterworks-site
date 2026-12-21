@@ -20,6 +20,12 @@ export async function loadKit(onProgress = () => {}) {
   const kit = {}; let n = 0; const keys = Object.keys(list);
   await Promise.all(keys.map(async k => { kit[k] = await load(list[k]); onProgress(++n / (keys.length + 1)); }));
   kit.hdr = await new Promise((ok, no) => new RGBELoader().load(A + 'night.hdr', ok, undefined, no)); onProgress(1);
+  // the scanned road barrier is ~61k triangles; swap in a same-size low-poly Jersey barrier with the scanned concrete texture
+  { const bb = new THREE.Box3().setFromObject(kit.barrier.scene), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3()), alongX = sz.x >= sz.z;
+    const L = Math.max(sz.x, sz.z), w = Math.min(sz.x, sz.z) / 2, h = sz.y, sh = new THREE.Shape();
+    sh.moveTo(-w, 0); sh.lineTo(w, 0); sh.lineTo(w, h * .1); sh.lineTo(w * .45, h * .34); sh.lineTo(w * .3, h); sh.lineTo(-w * .3, h); sh.lineTo(-w * .45, h * .34); sh.lineTo(-w, h * .1); sh.closePath();
+    const g = new THREE.ExtrudeGeometry(sh, { depth: L, bevelEnabled: true, bevelSize: .02, bevelThickness: .02, bevelSegments: 1 }); g.translate(0, 0, -L / 2); if (alongX) g.rotateY(Math.PI / 2); g.translate(c.x, bb.min.y, c.z);
+    const m = pbr('concrete_pavement', [.6, .6]); m.color = new THREE.Color('#c9c4bb'); const mesh = new THREE.Mesh(g, m); mesh.castShadow = mesh.receiveShadow = true; const sc = new THREE.Group(); sc.add(mesh); kit.barrier = { scene: sc }; }
   // every Mixamo clip we have, keyed by name (they all share the mixamorig skeleton)
   // every mocap clip, retargeted onto every body (they differ in bone axes, so we go through world space)
   const BASES = ['soldier', 'xbot', 'michelle'], srcClips = [];
@@ -68,9 +74,10 @@ export function buildStreet(scene, kit, { z0 = -90, z1 = 40, half = 11, floors =
   const kinds = { wallW: P('wall_window_centered_large_01'), winW: P('window_centered_large_01'), wallD: P('wall_window_centered_double_01'), winD: P('window_centered_double_01'),
     wallS: P('wall_window_centered_small_01'), winS: P('window_centered_small_01'), wallDoor: P('wall_door_centered_large_01'), door: P('door_centered_large_01'),
     base: P('base_standard_01'), cornice: P('cornice_standard_standard_01'), crown: P('crown_standard_standard_01'), pier: P('wall_pier_standard_01') };
-  const mats = {}; for (const k in kinds) mats[k] = [];
+  const mats = {};
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0);
-  const put = (k, x, y, z, ry) => { q.setFromAxisAngle(Y, ry); mats[k].push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, one)); };
+  // instanced per 30 m block and side, so blocks off screen get culled
+  const put = (k, x, y, z, ry) => { q.setFromAxisAngle(Y, ry); const key = k + '|' + Math.sign(x) + '|' + Math.floor((z - z0) / 30); (mats[key] = mats[key] || []).push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, one)); };
   const lit = [];  // window glow quads
   for (const s of [-1, 1]) {
     // walls face the street: kit pieces span x in [-3,0] and face +z, so rotate them to face across the street
@@ -93,7 +100,7 @@ export function buildStreet(scene, kit, { z0 = -90, z1 = 40, half = 11, floors =
     // a big dark block behind the facade so roofs and sides read as solid buildings
     const back = new THREE.Mesh(new THREE.BoxGeometry(30, 24, len), new THREE.MeshStandardMaterial({ color: '#1d1e24', roughness: .9 })); back.position.set(s * (half + 15.2), 12, (z0 + z1) / 2); back.castShadow = back.receiveShadow = true; scene.add(back);
   }
-  for (const k in kinds) if (kinds[k] && mats[k].length) instanced(scene, kinds[k], mats[k]);
+  for (const key in mats) { const k = key.split('|')[0]; if (kinds[k] && mats[key] && mats[key].length) { const im = instanced(scene, kinds[k], mats[key]); im.castShadow = false; im.computeBoundingSphere(); } }
   // lit rooms behind the glass: warm/cool emissive cards, some dark
   const cardM = new THREE.MeshBasicMaterial({ color: '#fff' });
   const cards = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.9, 2.0), cardM, lit.length); const cc = new THREE.Color();
@@ -102,7 +109,7 @@ export function buildStreet(scene, kit, { z0 = -90, z1 = 40, half = 11, floors =
   cards.instanceColor.needsUpdate = true; scene.add(cards); S.cards = cards; S.cardM = cardM;
   // street furniture
   for (let z = z0 + 6, i = 0; z < z1; z += 14, i++) for (const s of [-1, 1]) {
-    const lp = cloneAt(scene, kit.lamp, [s * (half - 3.0), .18, z + (s > 0 ? 7 : 0)], s < 0 ? Math.PI / 2 : -Math.PI / 2);
+    const lp = cloneAt(scene, kit.lamp, [s * (half - 3.0), .18, z + (s > 0 ? 7 : 0)], s < 0 ? Math.PI / 2 : -Math.PI / 2); lp.traverse(c => { if (c.isMesh) c.castShadow = false; });
     if (i % 2 === 0) { const L = new THREE.PointLight('#ffcf8a', 420, 26, 2); L.position.set(s * (half - 4.3), 5.6, z + (s > 0 ? 7 : 0)); scene.add(L); S.lights.push(L); }
     if ((i + (s > 0)) % 3 === 0) cloneAt(scene, kit.hydrant, [s * (half - 2.7), .18, z + 3], hash(i) * 6);
     if ((i + (s > 0)) % 3 === 1) cloneAt(scene, kit.can, [s * (half - 2.6), .18, z + 4], hash(i + 3) * 6);

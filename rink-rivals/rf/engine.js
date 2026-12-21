@@ -46,8 +46,24 @@ export function makeStage(canvas, W, H) {
   composer.addPass(glitch);
   composer.addPass(new OutputPass());
   const fxaa = new ShaderPass(FXAAShader); fxaa.material.uniforms.resolution.value.set(1 / W, 1 / H); composer.addPass(fxaa);
-  function resize(w, h) { renderer.setSize(w, h, false); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); fxaa.material.uniforms.resolution.value.set(1 / w, 1 / h); bloom.resolution.set(w, h); }
-  return { renderer, scene, camera, composer, bloom, glitch, resize };
+  let cw = W, ch = H;
+  function resize(w, h) { cw = w; ch = h; renderer.setSize(w, h, false); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); const pr = renderer.getPixelRatio(); fxaa.material.uniforms.resolution.value.set(1 / (w * pr), 1 / (h * pr)); bloom.resolution.set(w, h); }
+  /* auto quality for the games: measure real frame times and step down (resolution, then glow, then shadows) until it runs smoothly */
+  const weak = (typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches) || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
+  const PR = [Math.min(1.5, (typeof devicePixelRatio !== 'undefined' && devicePixelRatio) || 1), 1, .85, .7, .55];
+  const Q = { tier: weak ? 2 : 1, last: 0, acc: 0, n: 0, good: 0, dropped: false, shadowsOff: false };
+  function applyQ() { const pr = PR[Q.tier]; renderer.setPixelRatio(pr); composer.setPixelRatio(pr); resize(cw, ch);
+    if (Q.tier >= 4 && !Q.shadowsOff) { Q.shadowsOff = true; scene.traverse(o => { if (o.isLight && o.castShadow) o.castShadow = false; }); } }
+  let menuEl, lastMenuDraw = 0;
+  function render() { const now = performance.now();
+    // while a menu is up, the 3D scene is only a backdrop: draw it ~8 times a second so buttons stay snappy
+    menuEl = menuEl || document.getElementById('menu'); if (menuEl && menuEl.style.display !== 'none') { Q.last = 0; Q.acc = Q.n = 0; if (now - lastMenuDraw < 120) return; lastMenuDraw = now; if (Q.tier >= 3) renderer.render(scene, camera); else composer.render(); return; }
+    if (Q.last) { const ft = Math.min(.25, (now - Q.last) / 1000); if (ft < .2 && !document.hidden) { Q.acc += ft; Q.n++; } } Q.last = now;
+    if (Q.acc > 2.5) { const avg = Q.acc / Q.n; Q.acc = 0; Q.n = 0;
+      if (avg > .026 && Q.tier < 4) { Q.tier++; Q.dropped = true; Q.good = 0; applyQ(); }
+      else if (avg < .013 && !Q.dropped && Q.tier > 0) { if (++Q.good >= 2) { Q.tier--; Q.good = 0; applyQ(); } } }
+    if (Q.tier >= 3) renderer.render(scene, camera); else composer.render(); }
+  return { renderer, scene, camera, composer, bloom, glitch, resize, render, Q, startQuality() { applyQ(); } };
 }
 
 /* ---------------- textures ---------------- */
