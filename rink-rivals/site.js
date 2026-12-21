@@ -106,7 +106,7 @@
     if(hi&&!v&&gl.parentNode){ v=document.createElement('div'); v.id='rrVig'; v.style.cssText='position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 55%,rgba(0,0,0,.34) 100%);border-radius:inherit'; gl.insertAdjacentElement('afterend',v); }
     if(!hi&&v) v.remove();
     const tools=document.querySelector('.tools'); if(tools&&!document.getElementById('rrGfxBtn')){ const b=document.createElement('button'); b.id='rrGfxBtn'; b.title='Graphics quality: Low (fastest) → High → Ultra 4K (sharpest, needs a strong computer)'; tools.appendChild(b); b.onclick=()=>{ ls.set('rrGfx',{low:'high',high:'ultra',ultra:'low'}[GFX()]); location.reload(); }; }
-    const b=document.getElementById('rrGfxBtn'); if(b) b.textContent=GFX()==='ultra'?'💎 Graphics: Ultra 4K':hi?'✨ Graphics: High':'⚡ Graphics: Low'; }
+    const b=document.getElementById('rrGfxBtn'); if(b) b.textContent=innerWidth<=760?(GFX()==='ultra'?'💎':hi?'✨':'⚡'):(GFX()==='ultra'?'💎 Graphics: Ultra 4K':hi?'✨ Graphics: High':'⚡ Graphics: Low'); }
   if(PAGE!=='admin'){ if(document.readyState==='loading') addEventListener('DOMContentLoaded',gfxApply); else gfxApply(); }
   /* ---------- admin controls that reach every page ---------- */
   const admDev=()=>!!ls.get('rrAdmUrl');
@@ -602,4 +602,29 @@ body.rrHasBanner #rrTourBtn{top:48px}
   const st=document.createElement('style'); st.textContent='html.rr-play #rrCoin,html.rr-play #rrAcctB,html.rr-play #rrMtB,html.rr-play #rrpF,html.rr-play #rrcF,html.rr-play #rrLiveBar,html.rr-play #rrBug,html.rr-play #rrSpinB,html.rr-play #rrEvPill,html.rr-play #rrGfxBtn,html.rr-play #rrTourBtn{opacity:0!important;pointer-events:none!important;transition:opacity .25s}';
   (document.head||document.documentElement).appendChild(st);
   setInterval(()=>{ const m=document.getElementById('menu'); const play=!!m&&getComputedStyle(m).display==='none'&&!document.getElementById('load'); document.documentElement.classList.toggle('rr-play',play); },400);
+}catch(e){} })();
+
+/* Phones: keep the bottom of pages and game menus from ending up under the floating coin / chat buttons
+   (adds room to scroll them clear), and hide the keyboard-bindings button on touch screens (no keyboard). */
+(function(){ try{ if(!matchMedia('(max-width:760px)').matches) return;
+  const st=document.createElement('style'); st.textContent='@media(pointer:coarse){#btnKeys{display:none!important}}'; (document.head||document.documentElement).appendChild(st);
+  const room=e=>{ const pb=parseFloat(getComputedStyle(e).paddingBottom)||0; if(pb<70) e.style.paddingBottom=(pb+72)+'px'; e.dataset.rrPb=1; };
+  const fix=()=>{ if(!document.body) return; const H=innerHeight;
+    if(!document.body.dataset.rrPb&&document.documentElement.scrollHeight>H+10) room(document.body);
+    for(const e of [document.getElementById('menu'),...document.body.children]){ if(!e||e.dataset.rrPb||e.id&&/^rr/.test(e.id)) continue; const cs=getComputedStyle(e);
+      if(cs.position!=='fixed'||cs.display==='none'||e.offsetHeight<H*.8) continue; if(e.scrollHeight>e.clientHeight+10) room(e); } };
+  setTimeout(fix,800); setInterval(fix,2000);
+}catch(e){} })();
+
+/* Phones: if a floating site button (coin, chat, party, trophy) sits on top of one of the page's own
+   buttons (game controls like boost / jump / send), hide that floater while they overlap so taps reach the game. */
+(function(){ try{ if(!matchMedia('(max-width:760px)').matches) return;
+  const st=document.createElement('style'); st.textContent='.rrOvH{visibility:hidden!important;pointer-events:none!important}'; (document.head||document.documentElement).appendChild(st);
+  const F=['rrCoin','rrcF','rrpF','rrMtB'];
+  const hit=(a,b)=>a.left<b.right-2&&b.left<a.right-2&&a.top<b.bottom-2&&b.top<a.bottom-2;
+  const chk=()=>{ if(document.hidden||!document.body) return; const fl=F.map(i=>document.getElementById(i)).filter(Boolean); if(!fl.length) return;
+    const FR=fl.map(f=>f.getBoundingClientRect()); const pin=e=>{ for(let n=e;n&&n!==document.body;n=n.parentElement){ const p=getComputedStyle(n).position; if(p==='fixed'||p==='sticky') return true; } return document.documentElement.scrollHeight<=innerHeight+10; };
+    const ctl=[]; for(const e of document.querySelectorAll('button,a[href],input,select,textarea,[onclick],[role=button]')){ const r=e.getBoundingClientRect(); if(r.width<4||r.height<4||r.bottom<0||r.top>innerHeight||!FR.some(q=>hit(q,r))||e.closest('[id^="rr"]')) continue; const cs=getComputedStyle(e); if(cs.visibility==='hidden'||+cs.opacity===0||!pin(e)) continue; ctl.push(r); }
+    for(const f of fl){ const r=f.getBoundingClientRect(); const on=r.width>0&&ctl.some(c=>hit(r,c)); f.classList.toggle('rrOvH',on); } };
+  setTimeout(chk,600); setInterval(chk,1000);
 }catch(e){} })();

@@ -42,7 +42,7 @@
   `:''}`;
   (document.head||document.documentElement).appendChild(css);
   /* ---------- the dock: one tidy row for all the floating buttons, bottom-left ---------- */
-  const DOCK=['rrPhotoB','rrEmoB','rrSceneB','rrVibeB','rrpF','rrCoin','rrAcctB'];
+  const DOCK=['rrPhotoB','rrEmoB','rrSceneB','rrVibeB','rrpF','rrMtB','rrCoin','rrAcctB'];
   let dockOpen=false;
   function dock(){ const side=document.getElementById('rrSide'), sw=side&&getComputedStyle(side).display!=='none'&&side.getBoundingClientRect().height>300?Math.min(side.offsetWidth,80):0;
     const narrow=innerWidth<700, navH=narrow?64:0, y=12+navH;
