@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Last Base</title>
+<link rel="stylesheet" href="g3d.css">
+<style>body{background:#0b0d18;--acc:#22c55e;--m1:#bbf7d0cc;--m2:#04140aee;--b1:#16a34a;--b2:#0891b2}
+#gl{position:fixed;inset:0;width:100vw;height:100vh;display:block;cursor:crosshair}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:900 22px system-ui;color:#fff;background:#0b0d18;z-index:20}
+#base{position:fixed;left:50%;top:60px;transform:translateX(-50%);width:240px;height:14px;border-radius:8px;background:#0009;border:1px solid #fff4;z-index:4;overflow:hidden}#base i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#22c55e,#a3e635)}
+#build{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:none;gap:8px;z-index:6;flex-wrap:wrap;justify-content:center}
+#build button{border:0;border-radius:12px;padding:10px 14px;font:900 14px system-ui;color:#fff;background:#0009;border:2px solid #fff3;cursor:pointer}#build button.on{border-color:#fde047;background:#fde04733}
+#ready{background:linear-gradient(135deg,#ef4444,#f59e0b)!important}
+#pads{position:fixed;inset:auto 0 80px 0;display:none;justify-content:space-between;padding:0 18px;z-index:5;pointer-events:none}
+#joy{width:130px;height:130px;border-radius:50%;background:#ffffff18;border:2px solid #fff4;pointer-events:auto;position:relative;touch-action:none}
+#nub{position:absolute;left:40px;top:40px;width:50px;height:50px;border-radius:50%;background:#fff8}
+#fire{width:96px;height:96px;border-radius:50%;border:0;font:900 16px system-ui;color:#fff;background:#ef4444cc;pointer-events:auto;touch-action:none}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load">Loading the city… 🌃</div>
+<a class="bk" href="./" title="Back">←</a>
+<div id="hud"><span class="pill" id="ph">☀️ Day <b id="wv">1</b></span><span class="pill">⏱ <b id="tm">30</b></span><span class="pill">🔩 <b id="scrap">0</b></span><span class="pill">🤖 <b id="left">0</b></span></div>
+<div id="base"><i id="baseI"></i></div><div id="msg"></div>
+<div id="build"><button data-b="wall" class="on">🧱 Barrier · 20🔩</button><button data-b="turret">🔫 Turret · 60🔩</button><button data-b="fix">🔧 Repair base · 30🔩</button><button id="ready">🌙 Start the night</button></div>
+<div id="pads"><div id="joy"><div id="nub"></div></div><button id="fire">FIRE</button></div>
+<div id="menu"><div class="box">
+  <h1>LAST BASE</h1>
+  <p>Rogue robots come out at night, and your power generator is all that keeps this street lit. <b>By day</b>, spend scrap on concrete barriers and turrets. <b>At night</b>, blast the robots before they reach the generator. Your teammates Mia and Spark have your back!</p>
+  <div class="row"><button class="btn" data-m="normal">🛡️ Start</button><button class="btn" data-m="hard" style="--b1:#dc2626;--b2:#7c2d12">💀 Hard Mode<small>more robots, less scrap</small></button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys"><b>WASD</b> move · <b>mouse</b> aim · <b>click / hold</b> fire · <b>R</b> reload<br>Day: pick a build, then click the street to place it</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, joystick, keys, axis } from './g3d.js';
+import { makeStage, hash, clamp, lerp } from './rf/engine.js';
+import { THREE, loadKit, lightStage, setEnvI, buildStreet, makeActor, driveActor, attach } from './rf/real.js';
+
+const W = () => innerWidth, H = () => innerHeight;
+const st = makeStage($('gl'), W(), H()); st.renderer.setPixelRatio(Math.min(1.5, devicePixelRatio || 1)); st.bloom.strength = .4; st.bloom.threshold = .88;
+addEventListener('resize', () => st.resize(W(), H())); st.resize(W(), H());
+const { scene, camera } = st; camera.fov = 45; camera.updateProjectionMatrix();
+const kit = await loadKit(); lightStage(st, kit, { envI: .35, exposure: 1.0 });
+scene.background = new THREE.Color('#0a0c18'); scene.fog = new THREE.FogExp2('#14121f', .012);
+const hemi = new THREE.HemisphereLight('#a8b8e0', '#2a2018', .5); scene.add(hemi);
+const sun = new THREE.DirectionalLight('#ffe6c0', 1.6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 40, bottom: -40, near: 1, far: 140 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .04; sun.position.set(-30, 60, 20); scene.add(sun, sun.target);
+const street = buildStreet(scene, kit, { z0: -70, z1: 70, half: 12, floors: 6 }); street.lights.forEach(l => l.intensity = 500);
+const HX = 8.6, ZE = 58;   // playable street width and the spawn ends
+
+/* ---------- generator in the middle of the street ---------- */
+const gen = new THREE.Group(); scene.add(gen);
+{ const m = new THREE.MeshStandardMaterial({ color: '#4b5563', metalness: .8, roughness: .35 }); const b = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.4, 1.6), m); b.position.y = .7; b.castShadow = b.receiveShadow = true; gen.add(b);
+  for (let i = 0; i < 5; i++) { const f = new THREE.Mesh(new THREE.BoxGeometry(2.42, .05, 1.2), new THREE.MeshStandardMaterial({ color: '#1f2937', metalness: .6 })); f.position.y = .4 + i * .18; gen.add(f); }
+  const tank = new THREE.Mesh(new THREE.CylinderGeometry(.45, .45, 1.8, 20), new THREE.MeshStandardMaterial({ color: '#b45309', metalness: .5, roughness: .4 })); tank.rotation.z = Math.PI / 2; tank.position.set(0, 1.65, 0); tank.castShadow = true; gen.add(tank); }
+const core = new THREE.Mesh(new THREE.SphereGeometry(.32, 20, 14), new THREE.MeshStandardMaterial({ color: '#a3ff8a', emissive: '#4ade80', emissiveIntensity: 3 })); core.position.set(0, 2.35, 0); gen.add(core);
+const genL = new THREE.PointLight('#7dff9a', 60, 18, 2); genL.position.y = 2.6; gen.add(genL);
+
+/* ---------- people ---------- */
+const blaster = () => { const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.BoxGeometry(.07, .12, .5), new THREE.MeshStandardMaterial({ color: '#1f2937', metalness: .8, roughness: .3 })); b.position.z = .15; g.add(b);
+  const t = new THREE.Mesh(new THREE.CylinderGeometry(.025, .025, .25, 10), new THREE.MeshStandardMaterial({ color: '#4ade80', emissive: '#22c55e', emissiveIntensity: 2 })); t.rotation.x = Math.PI / 2; t.position.z = .45; g.add(t); return g; };
+function hero(base, col, h) { const c = makeActor(scene, kit, { base, height: h, paint(m) { if (!col) return; const j = m.name.includes('Joints'); m.color = new THREE.Color(base === 'xbot' && j ? '#222' : col); } }); const gun = blaster(); attach(c, 'handR', gun, [0, .08, .04], [Math.PI / 2, 0, 0]); return c; }
+const P = { c: hero('soldier', '#86a8ff', 1.85), x: 0, z: 4, face: Math.PI, t: 0, cd: 0, ammo: 24, rel: 0, hp: 100, down: 0 };
+const mates = [{ name: 'Mia', c: hero('michelle', null, 1.6), x: -3, z: -3, face: 0, t: 1, cd: 0, rate: .55 }, { name: 'Spark', c: hero('soldier', '#b8ffd0', 1.8), x: 3, z: -3, face: 0, t: 2, cd: 0, rate: .45 }];
+
+/* ---------- robots ---------- */
+const bots = []; for (let i = 0; i < 26; i++) { const big = i >= 23; const c = makeActor(scene, kit, { base: 'xbot', height: big ? 3.4 : 1.9, keepEmissive: 1, paint(m) { const j = m.name.includes('Joints'); m.color = new THREE.Color(j ? '#ff3b3b' : big ? '#3f1d1d' : '#3a3f4b'); m.metalness = .8; m.roughness = .3; if (j) { m.emissive = new THREE.Color('#ff1a1a'); m.emissiveIntensity = 1.2; } } });
+  const eye = new THREE.Mesh(new THREE.BoxGeometry(.16, .035, .05), new THREE.MeshStandardMaterial({ color: '#ff2b2b', emissive: '#ff2b2b', emissiveIntensity: 5 })); attach(c, 'head', eye, [0, .06, .1]); c.g.visible = false; bots.push({ c, big, on: false }); }
+
+/* ---------- builds: concrete barriers (Poly Haven) and turrets ---------- */
+const builds = []; const ghost = new THREE.Group(); scene.add(ghost); ghost.visible = false;
+const bar0 = kit.barrier.scene; const bb = new THREE.Box3().setFromObject(bar0), bsz = bb.getSize(new THREE.Vector3());
+function barrierMesh() { const o = bar0.clone(true); o.traverse(c => { if (c.isMesh) { c.castShadow = c.receiveShadow = true; } }); const s = 2.4 / Math.max(bsz.x, bsz.z); o.scale.setScalar(s); if (bsz.z > bsz.x) o.rotation.y = Math.PI / 2; const g = new THREE.Group(); g.add(o); return g; }
+function turretMesh() { const g = new THREE.Group(); const m = new THREE.MeshStandardMaterial({ color: '#6b7280', metalness: .85, roughness: .3 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(.55, .7, .6, 16), m); base.position.y = .3; base.castShadow = true; g.add(base);
+  const head = new THREE.Group(); head.position.y = .9; g.add(head); const hb = new THREE.Mesh(new THREE.BoxGeometry(.6, .4, .7), m); hb.castShadow = true; head.add(hb);
+  for (const x of [-.14, .14]) { const br = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, .8, 10), new THREE.MeshStandardMaterial({ color: '#111', metalness: .9 })); br.rotation.x = Math.PI / 2; br.position.set(x, 0, .6); head.add(br); }
+  const led = new THREE.Mesh(new THREE.SphereGeometry(.06, 8, 6), new THREE.MeshBasicMaterial({ color: '#22d3ee', toneMapped: false })); led.position.set(0, .22, .2); head.add(led); g.userData.head = head; return g; }
+const COST = { wall: 20, turret: 60, fix: 30 };
+
+/* ---------- bolts + fx ---------- */
+const bolts = []; const boltG = new THREE.CylinderGeometry(.04, .04, .9, 6); boltG.rotateX(Math.PI / 2);
+const boltM = { p: new THREE.MeshBasicMaterial({ color: '#7cffb0', toneMapped: false }), e: new THREE.MeshBasicMaterial({ color: '#ff4040', toneMapped: false }) };
+function fire(x, y, z, dx, dz, team, dmg, sp = 38) { const m = new THREE.Mesh(boltG, boltM[team]); m.position.set(x, y, z); m.lookAt(x + dx, y, z + dz); scene.add(m); bolts.push({ m, x, y, z, dx, dz, team, dmg, life: 1.2, sp }); }
+const sparks = new THREE.InstancedMesh(new THREE.BoxGeometry(.06, .06, .06), new THREE.MeshBasicMaterial({ color: '#fff', toneMapped: false }), 500); sparks.frustumCulled = false; scene.add(sparks); const SP = [];
+function burst(x, y, z, col, n) { const c = new THREE.Color(col); for (let i = 0; i < n; i++) SP.push({ x, y, z, vx: (Math.random() - .5) * 7, vy: Math.random() * 6, vz: (Math.random() - .5) * 7, t: .4 + Math.random() * .4, c }); }
+const scrapM = new THREE.MeshStandardMaterial({ color: '#d1d5db', metalness: 1, roughness: .3, emissive: '#facc15', emissiveIntensity: .4 }); const drops = [];
+
+/* ---------- state ---------- */
+let G = null, sel = 'wall';
+const touch = matchMedia('(pointer:coarse)').matches; if (touch) $('pads').style.display = 'flex';
+const joy = joystick($('joy'), $('nub'), 50); let fireBtn = 0; $('fire').addEventListener('pointerdown', e => { e.preventDefault(); fireBtn = 1; }); for (const u of ['pointerup', 'pointercancel']) $('fire').addEventListener(u, () => fireBtn = 0);
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), aimP = new THREE.Vector3(0, 0, -10); let mdown = false;
+$('gl').addEventListener('pointermove', e => { mouse.set(e.clientX / W() * 2 - 1, -e.clientY / H() * 2 + 1); });
+$('gl').addEventListener('pointerdown', e => { mouse.set(e.clientX / W() * 2 - 1, -e.clientY / H() * 2 + 1); ray.setFromCamera(mouse, camera); ray.ray.intersectPlane(ground, aimP); if (G && G.phase === 'day') place(); else mdown = true; });
+addEventListener('pointerup', () => mdown = false);
+document.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { if (b.dataset.b === 'fix') { buy('fix'); return; } sel = b.dataset.b; document.querySelectorAll('[data-b]').forEach(x => x.classList.toggle('on', x === b)); });
+$('ready').onclick = () => { if (G && G.phase === 'day') night(); };
+document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => start(b.dataset.m));
+$('lb').onclick = () => showBoards(); boards('lastbase', [['lastbase', '🛡️ Last Base · nights survived', 'max']]);
+const rec = LS.get('lbRec', 0); $('rec').textContent = rec ? `Best: survived ${rec} nights` : '';
+
+function start(mode) {
+  builds.forEach(b => scene.remove(b.g)); builds.length = 0; bots.forEach(b => { b.on = false; b.c.g.visible = false; }); drops.forEach(d => scene.remove(d.m)); drops.length = 0;
+  G = { mode, wave: 0, scrap: mode === 'hard' ? 50 : 80, base: 100, phase: 'day', t: 30, spawnQ: [], spawnT: 0, kills: 0, over: false, shake: 0 };
+  Object.assign(P, { x: 0, z: 4, hp: 100, ammo: 24, rel: 0, down: 0 }); mates[0].x = -3; mates[0].z = -3; mates[1].x = 3; mates[1].z = -3;
+  $('menu').style.display = 'none'; day();
+}
+function day() { G.phase = 'day'; G.t = 30; G.wave++; $('ph').innerHTML = `☀️ Day <b>${G.wave}</b>`; $('build').style.display = 'flex'; show(`☀️ Day ${G.wave} — build your defenses!`, 2); tone(523, .2, 'triangle', .05); setTimeout(() => tone(784, .3, 'triangle', .05), 150); }
+function night() { G.phase = 'night'; $('build').style.display = 'none'; ghost.visible = false; $('ph').innerHTML = `🌙 Night <b>${G.wave}</b>`;
+  const n = Math.round((5 + G.wave * 3) * (G.mode === 'hard' ? 1.4 : 1)); G.spawnQ = []; for (let i = 0; i < n; i++) G.spawnQ.push(i === n - 1 && G.wave % 3 === 0 ? 'big' : 'bot'); G.spawnT = 1;
+  show(`🌙 Night ${G.wave} — here they come! (${n} robots)`, 2); tone(196, .6, 'sawtooth', .05); }
+function buy(k) { if (!G || G.phase !== 'day') return false; if (G.scrap < COST[k]) { show('Not enough scrap 🔩', .8); return false; } if (k === 'fix') { if (G.base >= 100) return false; G.base = Math.min(100, G.base + 25); } G.scrap -= COST[k]; tone(660, .08, 'square', .04); return true; }
+function place() { const x = clamp(aimP.x, -HX + .6, HX - .6), z = clamp(aimP.z, -ZE + 6, ZE - 6); if (Math.hypot(x, z) < 2.4) { show('Too close to the generator', .8); return; } if (builds.some(b => Math.hypot(b.x - x, b.z - z) < (sel === 'wall' ? 1.6 : 1.4))) return;
+  if (!buy(sel)) return; const g = sel === 'wall' ? barrierMesh() : turretMesh(); g.position.set(x, 0, z); scene.add(g); builds.push({ g, k: sel, x, z, hp: sel === 'wall' ? 160 : 100, cd: 0 }); burst(x, .5, z, '#d6d3d1', 14); noise(.15, .05); }
+function end() { G.over = true; const n = G.wave - 1; const coins = Math.min(500, n * 40 + G.kills * 2); pay(coins, 'Last Base'); const r = Math.max(LS.get('lbRec', 0), n); LS.set('lbRec', r); post('lastbase', n, n + ' nights'); result('lastbase', { nights: n, kills: G.kills });
+  show('⚡ The generator is down!', 2.2); setTimeout(() => { $('menu').style.display = ''; $('build').style.display = 'none'; $('rec').innerHTML = `<b style="font-size:20px;color:#fca5a5">The generator fell on night ${G.wave}</b><br>You survived ${n} nights · ${G.kills} robots · +${coins} coins<br>Best: ${r} nights`; }, 2000); }
+
+/* ---------- robots: walk to the nearest wall in the way, else the generator ---------- */
+function spawnBot(kind) { const b = bots.find(x => !x.on && x.big === (kind === 'big')); if (!b) return; const side = Math.random() < .5 ? -1 : 1; Object.assign(b, { on: true, x: (Math.random() - .5) * 2 * (HX - 1), z: side * ZE, hp: kind === 'big' ? 260 + G.wave * 20 : 30 + G.wave * 6, sp: kind === 'big' ? 1.6 : 2.2 + Math.random() * .8 + G.wave * .05, t: Math.random() * 5, atk: 0, die: 0, face: side > 0 ? Math.PI : 0, hitT: 0 }); b.c.g.visible = true; b.c.g.rotation.set(0, 0, 0); }
+function damageBot(b, d) { b.hp -= d; b.hitT = .12; if (b.hp <= 0 && !b.die) { b.die = 1.2; G.kills++; burst(b.x, 1.2, b.z, '#ff5a3a', b.big ? 60 : 24); noise(.2, .06); const n = b.big ? 6 : 1 + (Math.random() < .5 ? 1 : 0); for (let i = 0; i < n; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(.22, .12, .22), scrapM); m.position.set(b.x + (Math.random() - .5), .1, b.z + (Math.random() - .5)); m.castShadow = true; scene.add(m); drops.push({ m, v: G.mode === 'hard' ? 4 : 5 }); } } }
+
+/* ---------- loop ---------- */
+const v3 = new THREE.Vector3(); let last = performance.now(), camP = new THREE.Vector3(0, 18, 16), idle = 0;
+function step(dt) {
+  const g = G, T = performance.now() / 1000;
+  // daylight to night
+  const nightK = g.phase === 'night' ? 1 : g.phase === 'day' && g.t < 4 ? 1 - g.t / 4 : 0; sun.intensity = lerp(1.6, .12, nightK); hemi.intensity = lerp(.5, .1, nightK); scene.background.set(nightK > .5 ? '#0a0c18' : '#3b4a6b').lerp(new THREE.Color('#0a0c18'), nightK);
+  scene.fog.color.copy(scene.background); street.cardM.color.setScalar(lerp(.35, 1, nightK)); street.lights.forEach(l => l.intensity = 220 * nightK); st.renderer.toneMappingExposure = lerp(1, .72, nightK);
+  if (!g.over) {
+    if (g.phase === 'day') { g.t -= dt; if (g.t <= 0) night(); }
+    else { if (g.spawnQ.length) { g.spawnT -= dt; if (g.spawnT <= 0) { spawnBot(g.spawnQ.shift()); g.spawnT = Math.max(.35, 1.6 - g.wave * .1) * (Math.random() + .5); } }
+      else if (!bots.some(b => b.on)) { const bonus = 30 + g.wave * 10; g.scrap += bonus; show(`🌅 Night ${g.wave} survived! +${bonus}🔩`, 2); pay(10 + g.wave * 5, 'Last Base night'); day(); } }
+  }
+  $('tm').textContent = g.phase === 'day' ? Math.ceil(g.t) : '🌙'; $('scrap').textContent = g.scrap; $('left').textContent = bots.filter(b => b.on && !b.die).length + g.spawnQ.length; $('baseI').style.width = Math.max(0, g.base) + '%';
+  // aim + player
+  ray.setFromCamera(mouse, camera); ray.ray.intersectPlane(ground, aimP);
+  const a = axis(); let mx = a.x + joy.x, mz = a.y + joy.y; const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
+  let tgt = null; if (touch) { let bd = 18; for (const b of bots) if (b.on && !b.die) { const d = Math.hypot(b.x - P.x, b.z - P.z); if (d < bd) { bd = d; tgt = b; } } if (tgt) aimP.set(tgt.x, 0, tgt.z); else if (ml > .1) aimP.set(P.x + mx * 5, 0, P.z + mz * 5); }
+  P.x = clamp(P.x + mx * 6 * dt, -HX, HX); P.z = clamp(P.z + mz * 6 * dt, -ZE + 2, ZE - 2);
+  for (const b of builds) { const dx = P.x - b.x, dz = P.z - b.z, d = Math.hypot(dx, dz), r = b.k === 'wall' ? 1.3 : .8; if (d < r) { P.x = b.x + dx / d * r; P.z = b.z + dz / d * r; } }
+  if (Math.hypot(P.x, P.z) < 1.6) { const d = Math.hypot(P.x, P.z) || 1; P.x *= 1.6 / d; P.z *= 1.6 / d; }
+  P.face = Math.atan2(aimP.x - P.x, aimP.z - P.z); P.cd -= dt; P.t += dt;
+  if (keys.has('KeyR') && P.ammo < 24 && P.rel <= 0) { P.rel = 1.1; tone(300, .1, 'square', .03); }
+  if (P.rel > 0) { P.rel -= dt; if (P.rel <= 0) P.ammo = 24; }
+  const shooting = g.phase === 'night' && !g.over && (mdown || fireBtn || (touch && tgt && fireBtn)) && P.rel <= 0;
+  if (shooting && P.cd <= 0) { if (P.ammo <= 0) { P.rel = 1.1; tone(300, .1, 'square', .03); } else { P.cd = .14; P.ammo--; const dx = Math.sin(P.face), dz = Math.cos(P.face); fire(P.x + dx * .7, 1.35, P.z + dz * .7, dx + (Math.random() - .5) * .04, dz, 'p', 12); tone(880, .05, 'square', .025, -1); } }
+  driveActor(P.c, { clip: ml > .1 ? 'run' : 'idle', t: P.t, ct: P.t * 1.1, pose: g.phase === 'night' ? 'cast' : 'none', pw: 1 }); P.c.g.position.set(P.x, 0, P.z); P.c.g.rotation.y = P.face;
+  // teammates: stay near the generator, shoot the closest robot
+  for (const m of mates) { let bt = null, bd = 16; for (const b of bots) if (b.on && !b.die) { const d = Math.hypot(b.x - m.x, b.z - m.z); if (d < bd) { bd = d; bt = b; } }
+    const home = m === mates[0] ? [-3, bt ? Math.sign(bt.z) * 3 : -3] : [3, bt ? Math.sign(bt.z) * 3 : 3]; const hx = home[0] - m.x, hz = home[1] - m.z, hd = Math.hypot(hx, hz); let moving = false;
+    if (hd > .4) { m.x += hx / hd * 4 * dt; m.z += hz / hd * 4 * dt; moving = true; m.face = Math.atan2(hx, hz); }
+    m.t += dt; m.cd -= dt; if (bt && g.phase === 'night') { m.face = Math.atan2(bt.x - m.x, bt.z - m.z); if (m.cd <= 0) { m.cd = m.rate; const dx = Math.sin(m.face), dz = Math.cos(m.face); fire(m.x + dx * .6, 1.3, m.z + dz * .6, dx, dz, 'p', 7); } }
+    driveActor(m.c, { clip: moving ? 'run' : 'idle', t: m.t, pose: bt && g.phase === 'night' ? 'cast' : 'none', pw: 1 }); m.c.g.position.set(m.x, 0, m.z); m.c.g.rotation.y = m.face; }
+  // turrets
+  for (const b of builds) if (b.k === 'turret') { b.cd -= dt; let bt = null, bd = 14; for (const r of bots) if (r.on && !r.die) { const d = Math.hypot(r.x - b.x, r.z - b.z); if (d < bd) { bd = d; bt = r; } }
+    if (bt) { const ang = Math.atan2(bt.x - b.x, bt.z - b.z); b.g.userData.head.rotation.y = ang; if (b.cd <= 0 && g.phase === 'night') { b.cd = .32; fire(b.x + Math.sin(ang) * .9, .9, b.z + Math.cos(ang) * .9, Math.sin(ang), Math.cos(ang), 'p', 8); tone(1200, .03, 'square', .015); } } }
+  // robots
+  for (const b of bots) { if (!b.on) continue; b.t += dt; const c = b.c;
+    if (b.die) { b.die -= dt; c.g.rotation.x = -Math.min(1.5, (1.2 - b.die) * 3); c.g.position.y = Math.min(0, b.die - .4); if (b.die <= 0) { b.on = false; c.g.visible = false; } driveActor(c, { clip: 'idle', t: b.t, pose: 'hit', pw: 1 }); continue; }
+    // target: a build in the way, else the generator
+    let tx = 0, tz = 0, tb = null; for (const w of builds) { if (Math.sign(w.z) !== Math.sign(b.z) || Math.abs(w.z) > Math.abs(b.z)) continue; if (Math.abs(w.x - b.x) < (w.k === 'wall' ? 1.6 : 1) && Math.abs(w.z - b.z) < 6) { tb = w; break; } }
+    const pd = Math.hypot(P.x - b.x, P.z - b.z); if (tb) { tx = tb.x; tz = tb.z; } else if (pd < 3.5) { tx = P.x; tz = P.z; }
+    const dx = tx - b.x, dz = tz - b.z, d = Math.hypot(dx, dz), reach = tb ? 1.6 : (tx === 0 && tz === 0 ? 2.2 : 1.1) * (b.big ? 1.6 : 1);
+    b.face = Math.atan2(dx, dz); let walking = false;
+    if (d > reach) { b.x += dx / d * b.sp * dt; b.z += dz / d * b.sp * dt; walking = true; b.atk = 0; }
+    else { b.atk += dt; if (b.atk > (b.big ? 1.1 : .8)) { b.atk = 0; const dmg = b.big ? 22 : 7; noise(.1, .05); g.shake = b.big ? .6 : .15;
+        if (tb) { tb.hp -= dmg * 2; burst(tb.x, .8, tb.z, '#d6d3d1', 8); if (tb.hp <= 0) { scene.remove(tb.g); builds.splice(builds.indexOf(tb), 1); show(tb.k === 'wall' ? '🧱 A barrier broke!' : '🔫 A turret was wrecked!', 1); } }
+        else if (tx === 0 && tz === 0) { g.base -= dmg * .5; burst(0, 1.5, 0, '#4ade80', 10); tone(150, .15, 'square', .05); if (g.base <= 0 && !g.over) end(); }
+        else { P.hp -= dmg; show('💢 Ouch!', .4); } } }
+    for (const o of bots) if (o !== b && o.on && !o.die) { const ex = b.x - o.x, ez = b.z - o.z, e = Math.hypot(ex, ez), r = b.big || o.big ? 1.4 : .7; if (e < r && e > 0) { b.x += ex / e * (r - e) * .5; b.z += ez / e * (r - e) * .5; } }
+    c.g.position.set(b.x, 0, b.z); c.g.rotation.set(0, b.face, 0);
+    driveActor(c, { clip: walking ? 'walk' : 'idle', t: b.t, ct: b.t * (b.big ? .7 : 1.1), pose: !walking ? (b.atk > .5 ? 'punch' : 'windup') : 'none', pw: 1 });
+    c.mats.forEach(mt => { if (mt.name.includes('Joints')) mt.emissiveIntensity = b.hitT > 0 ? 6 : 1.2; }); b.hitT -= dt; }
+  if (P.hp <= 0) { P.hp = 100; P.x = 0; P.z = 3; show('😵 You got knocked down — back on your feet!', 1.2); }
+  // bolts
+  for (let i = bolts.length - 1; i >= 0; i--) { const o = bolts[i]; o.life -= dt; o.x += o.dx * o.sp * dt; o.z += o.dz * o.sp * dt; o.m.position.set(o.x, o.y, o.z); let hit = o.life <= 0 || Math.abs(o.x) > HX + 2;
+    if (!hit && o.team === 'p') for (const b of bots) { if (!b.on || b.die) continue; const r = b.big ? 1 : .5; if (Math.hypot(b.x - o.x, b.z - o.z) < r) { damageBot(b, o.dmg); burst(o.x, o.y, o.z, '#9dffc0', 5); hit = true; break; } }
+    if (hit) { scene.remove(o.m); bolts.splice(i, 1); } }
+  // scrap pickups fly to the player
+  for (let i = drops.length - 1; i >= 0; i--) { const d = drops[i], dx = P.x - d.m.position.x, dz = P.z - d.m.position.z, dd = Math.hypot(dx, dz); d.m.rotation.y += dt * 3;
+    if (dd < 6 || g.phase === 'day') { d.m.position.x += dx / dd * 12 * dt; d.m.position.z += dz / dd * 12 * dt; } if (dd < .6) { g.scrap += d.v; scene.remove(d.m); drops.splice(i, 1); tone(1400, .04, 'sine', .03); } }
+  // sparks
+  let k = 0; const m4 = new THREE.Matrix4(); for (let i = SP.length - 1; i >= 0; i--) { const s = SP[i]; s.t -= dt; if (s.t <= 0) { SP.splice(i, 1); continue; } s.vy -= 14 * dt; s.x += s.vx * dt; s.y = Math.max(.03, s.y + s.vy * dt); s.z += s.vz * dt; if (k < 500) { m4.makeTranslation(s.x, s.y, s.z); sparks.setMatrixAt(k, m4); sparks.setColorAt(k, s.c); k++; } }
+  sparks.count = k; sparks.instanceMatrix.needsUpdate = true; if (sparks.instanceColor) sparks.instanceColor.needsUpdate = true;
+  // build ghost
+  if (g.phase === 'day' && !touch) { if (!ghost.children.length || ghost.userData.k !== sel) { ghost.clear(); ghost.add(sel === 'wall' ? barrierMesh() : turretMesh()); ghost.userData.k = sel; ghost.traverse(c => { if (c.isMesh) { c.material = c.material.clone(); c.material.transparent = true; c.material.opacity = .45; } }); }
+    ghost.visible = true; ghost.position.set(clamp(aimP.x, -HX + .6, HX - .6), 0, aimP.z); } else ghost.visible = false;
+  core.material.emissiveIntensity = 1 + 2 * g.base / 100 + Math.sin(T * 4) * .3; genL.intensity = 6 + g.base * .14;
+  // camera: high over the shoulder, toward where you aim
+  const ax = lerp(P.x, aimP.x, .25), az = lerp(P.z, aimP.z, .25), portrait = H() > W(); v3.set(ax * .8, portrait ? 15 : 10, az + (portrait ? 15 : 12.5)); camP.lerp(v3, Math.min(1, dt * 4)); camera.position.copy(camP);
+  if (g.shake > 0) { camera.position.x += (Math.random() - .5) * g.shake; camera.position.y += (Math.random() - .5) * g.shake; g.shake -= dt * 2; } camera.lookAt(ax * .8, .8, az - 1.5);
+  sun.target.position.set(ax, 0, az); sun.position.set(ax - 30, 60, az + 20);
+}
+$('load').remove(); setEnvI(scene, .35);
+function frame(now) { const dt = Math.min(.033, (now - last) / 1000); last = now;
+  if (G) step(dt); else { idle += dt; camera.position.set(Math.sin(idle * .1) * 16, 9, Math.cos(idle * .1) * 16); camera.lookAt(0, 1, 0); for (const m of [P, ...mates]) { m.t += dt; driveActor(m.c, { clip: 'idle', t: m.t, pw: 1 }); m.c.g.position.set(m.x, 0, m.z); } }
+  st.composer.render(); requestAnimationFrame(frame); }
+requestAnimationFrame(t => { last = t; frame(t); });
+if (TEST) window.__LB = { get G() { return G; }, start, step, night, P, aimP, place: (x, z, k) => { sel = k; aimP.set(x, 0, z); place(); } };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
