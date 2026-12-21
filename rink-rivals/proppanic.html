@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Prop Panic</title>
+<link rel="stylesheet" href="g3d.css">
+<style>body{background:#0a0c18;--acc:#f59e0b;--m1:#33415599;--m2:#0b1020ee;--b1:#f59e0b;--b2:#ef4444}
+#gl{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:900 22px system-ui;color:#fff;background:#0a0c18;z-index:20}
+#tags{position:fixed;inset:0;pointer-events:none;z-index:4}.tg{position:absolute;transform:translate(-50%,-100%);font:900 26px system-ui;text-shadow:0 2px 6px #000}
+#hint{position:fixed;left:50%;bottom:130px;transform:translateX(-50%);z-index:5;font:800 15px system-ui;color:#fde047;text-shadow:0 2px 6px #000;pointer-events:none;text-align:center;white-space:nowrap}
+#acts{position:fixed;right:14px;bottom:18px;display:none;gap:10px;z-index:6;flex-direction:column;align-items:flex-end}
+.ab{border:0;border-radius:16px;padding:14px 18px;font:900 16px system-ui;color:#fff;cursor:pointer;background:#0b1220cc;border:2px solid #fff4;touch-action:none}
+#pads{position:fixed;left:18px;bottom:18px;z-index:5;display:none}
+#joy{width:130px;height:130px;border-radius:50%;background:#ffffff18;border:2px solid #fff4;position:relative;touch-action:none}
+#nub{position:absolute;left:40px;top:40px;width:50px;height:50px;border-radius:50%;background:#fff8}
+#alert{position:fixed;inset:0;pointer-events:none;z-index:3;box-shadow:inset 0 0 0 0 #ef4444;transition:box-shadow .2s}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load">Turning off the street lights… 🔦</div>
+<a class="bk" href="./" title="Back">←</a>
+<div id="hud" style="display:none"><span class="pill">⏱ <b id="tm">90</b></span><span class="pill" id="p2">⭐ <b id="sc">0</b></span><span class="pill" id="p3">🙈 <b id="dis">Box</b></span></div>
+<div id="alert"></div><div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="pads"><div id="joy"><div id="nub"></div></div></div>
+<div id="acts"><button class="ab" id="aT" style="background:#7c3aedcc">📢 Taunt</button><button class="ab" id="aR">🔄 Turn</button><button class="ab" id="aE" style="background:#f59e0bcc">🪄 Copy prop</button></div>
+<div id="menu"><div class="box">
+  <h1>PROP PANIC</h1>
+  <p>It's night on Maple Street. <b>Hide</b> by turning into a fire hydrant, a trash can, a bench, a traffic cone… even a car! Seekers with flashlights are coming — don't move while they're looking. Or switch sides and <b>seek</b> the sneaky hiders yourself.</p>
+  <div class="row"><button class="btn" data-m="hide">🙈 Hide<small>survive 90 seconds</small></button><button class="btn" data-m="seek" style="--b1:#0ea5e9;--b2:#2563eb">🔦 Seek<small>find 4 hiders</small></button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys"><b>Hide:</b> WASD to move · <b>E</b> copy the nearest prop · <b>Q</b> turn · <b>T</b> taunt for points (but they'll hear you!)<br><b>Seek:</b> WASD to move · <b>Space / click</b> to check the object in front of you. Wrong guesses cost 3 seconds.</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, joystick, keys, axis } from './g3d.js';
+import { makeStage, hash, clamp, lerp } from './rf/engine.js';
+import { THREE, loadKit, lightStage, setEnvI, buildStreet, makeActor, driveActor, attach } from './rf/real.js';
+
+const W = () => innerWidth, H = () => innerHeight;
+const st = makeStage($('gl'), W(), H()); st.renderer.setPixelRatio(Math.min(1.5, devicePixelRatio || 1)); st.bloom.strength = .5; st.bloom.threshold = .8;
+addEventListener('resize', () => st.resize(W(), H())); st.resize(W(), H());
+const { scene, camera, renderer } = st; camera.fov = 50; camera.far = 400; camera.updateProjectionMatrix();
+const kit = await loadKit(); lightStage(st, kit, { envI: .4, exposure: 1.05 });
+scene.background = new THREE.Color('#0a0c18'); scene.fog = new THREE.FogExp2('#11121e', .012);
+scene.add(new THREE.HemisphereLight('#4a5a8a', '#1a140e', .75)); const moon = new THREE.DirectionalLight('#9fb0ff', .35); moon.position.set(-10, 30, 5); scene.add(moon);
+const before = new Set(scene.children);
+const S = buildStreet(scene, kit, { z0: -48, z1: 48, half: 11, floors: 4 });
+S.lights.forEach((l, k) => { if (k % 2) l.parent.remove(l); else l.intensity = 520; });
+const v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), ZL = 46, XL = 10.2;
+
+/* ---------- props: the street's own furniture + extra ones we place ---------- */
+const GEO2K = new Map(); for (const k of ['hydrant', 'can', 'bench', 'car', 'barrier']) kit[k].scene.traverse(c => { if (c.isMesh) GEO2K.set(c.geometry, k); });
+const coneM = new THREE.MeshStandardMaterial({ color: '#ff5a14', roughness: .5 }), stripeM = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: .3, emissive: '#666', emissiveIntensity: .3 });
+const boxTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.fillStyle = '#b5895a'; x.fillRect(0, 0, 256, 256); for (let i = 0; i < 400; i++) { x.fillStyle = `rgba(80,50,20,${hash(i) * .08})`; x.fillRect(hash(i + 1) * 256, 0, 2, 256); } x.fillStyle = '#c9a272'; x.fillRect(118, 0, 20, 256); x.fillStyle = '#4b3420'; x.font = '900 30px system-ui'; x.fillText('↑ UP', 20, 60); x.strokeStyle = '#7a5530'; x.lineWidth = 3; x.strokeRect(2, 2, 252, 252); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const boxM = new THREE.MeshStandardMaterial({ map: boxTex, roughness: .9 });
+const KINDS = { hydrant: 'Fire hydrant', can: 'Trash can', bench: 'Bench', car: 'Covered car', barrier: 'Road barrier', cone: 'Traffic cone', box: 'Cardboard box' };
+const SPEED = { hydrant: 3, can: 3, bench: 2.2, car: 1.6, barrier: 2, cone: 3.6, box: 3.4 };
+function makeProp(k) { let o;
+  if (k === 'cone') { o = new THREE.Group(); const c = new THREE.Mesh(new THREE.ConeGeometry(.2, .7, 20, 1, true), coneM); c.position.y = .4; const s = new THREE.Mesh(new THREE.CylinderGeometry(.105, .135, .09, 20, 1, true), stripeM); s.position.y = .48; const b = new THREE.Mesh(new THREE.BoxGeometry(.46, .04, .46), coneM); b.position.y = .02; o.add(c, s, b); }
+  else if (k === 'box') { o = new THREE.Group(); const s = .5 + Math.random() * .25; const b = new THREE.Mesh(new THREE.BoxGeometry(s, s * .8, s * 1.1), boxM); b.position.y = s * .4; b.rotation.y = (Math.random() - .5) * .2; o.add(b); }
+  else o = kit[k].scene.clone(true);
+  o.traverse(c => { if (c.isMesh) { c.castShadow = c.receiveShadow = true; } }); return o; }
+const PROPS = [];
+const radiusOf = o => { const b = new THREE.Box3().setFromObject(o), s = b.getSize(v3); return Math.max(.25, Math.min(s.x, s.z) * .5, Math.max(s.x, s.z) * .38); };
+function addProp(o, k, extra = {}) { const p = Object.assign({ o, k, r: 0, home: 1 }, extra); o.updateMatrixWorld(true); p.r = radiusOf(o); PROPS.push(p); return p; }
+for (const o of scene.children) if (!before.has(o)) { let k = null; o.traverse(c => { if (c.isMesh && GEO2K.has(c.geometry)) k = GEO2K.get(c.geometry); }); if (k) addProp(o, k); }
+{ let seed = 1; const R = () => hash(seed++ * 7.13);
+  const place = (k, x, z, ry) => { const o = makeProp(k); o.position.set(x, x * x > 7.8 * 7.8 ? .18 : 0, z); o.rotation.y = ry; scene.add(o); addProp(o, k); };
+  for (let i = 0; i < 46; i++) { const k = ['hydrant', 'can', 'cone', 'box', 'box', 'barrier', 'cone', 'can', 'bench', 'car'][i % 10]; const side = R() < .5 ? -1 : 1, z = -42 + R() * 84;
+    let x = k === 'car' ? side * 6.2 : k === 'barrier' || k === 'cone' ? side * (4.5 + R() * 2.2) : side * (8.2 + R() * 1.8); if (k === 'bench') x = side * 9.6;
+    if (PROPS.some(p => Math.hypot(p.o.position.x - x, p.o.position.z - z) < p.r + 1.4)) continue; place(k, x, z, k === 'car' ? (side < 0 ? 0 : Math.PI) : k === 'bench' ? (side < 0 ? Math.PI / 2 : -Math.PI / 2) : R() * 6.28); } }
+
+/* ---------- people ---------- */
+const flash = (C, col = '#fff4d6') => { const L = new THREE.SpotLight(col, 40, 24, .4, .5, 1.5); L.position.set(0, 1.4, .3); const tg = new THREE.Object3D(); tg.position.set(0, -.2, 8); C.g.add(L, tg); L.target = tg;
+  const beam = new THREE.Mesh(new THREE.ConeGeometry(2.6, 9, 20, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .05, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); beam.rotation.x = -Math.PI / 2 - .02; beam.position.set(0, 1.25, 4.8); C.g.add(beam);
+  const torch = new THREE.Mesh(new THREE.CylinderGeometry(.035, .045, .22, 10), new THREE.MeshStandardMaterial({ color: '#222', metalness: .8, roughness: .3 })); torch.rotation.x = Math.PI / 2; attach(C, 'handR', torch, [0, .08, .05], [0, 0, 0]); return L; };
+const SEEK = [0, 1, 2].map(i => { const C = makeActor(scene, kit, { base: 'soldier', height: 1.8 }); const L = flash(C); C.g.visible = false; const tag = document.createElement('div'); tag.className = 'tg'; $('tags').appendChild(tag); return { C, L, tag, x: 0, z: 0, a: 0, st: 'patrol', alert: 0, tgt: null, chk: 0, t: i * 2, mem: new Map(), spd: 0 }; });
+const ME = makeActor(scene, kit, { base: 'soldier', height: 1.8 }); const myL = flash(ME, '#e6f3ff'); ME.g.visible = false; myL.visible = false;
+const FOUNDP = makeActor(scene, kit, { base: 'michelle', height: 1.65 }); FOUNDP.g.visible = false;
+
+/* ---------- game ---------- */
+let G = { mode: 'menu', t: 0 }; const PL = { x: 0, z: 0, a: 0, vx: 0, vz: 0, moving: 0, obj: null, k: 'box', prop: null, moved: 0 };
+const joy = joystick($('joy'), $('nub'), 50);
+const touch = matchMedia('(pointer:coarse)').matches;
+function setDisguise(k, ry) { if (PL.obj) scene.remove(PL.obj); PL.k = k; PL.obj = makeProp(k); scene.add(PL.obj); if (ry !== undefined) PL.a = ry; if (PL.prop) PROPS.splice(PROPS.indexOf(PL.prop), 1); PL.prop = addProp(PL.obj, k, { me: 1 }); PL.obj.position.set(PL.x, Math.abs(PL.x) > 7.8 ? .18 : 0, PL.z); $('dis').textContent = KINDS[k]; }
+function start(mode) { $('menu').style.display = 'none'; $('hud').style.display = ''; G = { mode, t: 0, time: mode === 'hide' ? 90 : 120, score: 0, taunts: 0, over: false, found: 0, hideT: mode === 'hide' ? 8 : 0, wrong: 0 };
+  for (const p of PROPS.filter(p => p.bot || p.me)) { scene.remove(p.o); PROPS.splice(PROPS.indexOf(p), 1); } PL.prop = null; PL.obj = null; FOUNDP.g.visible = false;
+  $('acts').style.display = 'flex'; $('pads').style.display = touch ? '' : 'none';
+  if (mode === 'hide') { PL.x = (Math.random() - .5) * 12; PL.z = (Math.random() - .5) * 30; setDisguise('box', 0); ME.g.visible = false; myL.visible = false; $('p3').style.display = ''; $('aT').style.display = $('aR').style.display = ''; $('aE').textContent = '🪄 Copy prop';
+    SEEK.forEach((s, i) => { s.x = (i - 1) * 4; s.z = i % 2 ? ZL + 4 : -ZL - 4; s.st = 'wait'; s.alert = 0; s.tgt = null; s.mem.clear(); s.C.g.visible = true; s.L.visible = true; });
+    show('Hide! Seekers come out in 8 seconds…<small>Walk to a prop and press E (🪄) to look just like it</small>', 3); }
+  else { PL.x = 0; PL.z = 0; PL.a = 0; ME.g.visible = true; myL.visible = true; $('p3').style.display = 'none'; $('aT').style.display = $('aR').style.display = 'none'; $('aE').textContent = '🔦 Check';
+    SEEK.forEach(s => { s.C.g.visible = false; s.L.visible = false; s.tag.textContent = ''; });
+    // four hiders disguise as copies of real props, in believable spots
+    const pool = PROPS.filter(p => !p.me && p.k !== 'car'); for (let i = 0; i < 4; i++) { for (let tries = 0; tries < 50; tries++) { const ref = pool[Math.floor(Math.random() * pool.length)]; const k = ref.k; const x = clamp(ref.o.position.x + (Math.random() - .5) * 6, -XL, XL), z = clamp(ref.o.position.z + (Math.random() - .5) * 14, -ZL, ZL);
+      if (Math.hypot(x, z) < 8 || PROPS.some(p => Math.hypot(p.o.position.x - x, p.o.position.z - z) < p.r + 1.2)) continue; const o = makeProp(k); o.position.set(x, Math.abs(x) > 7.8 ? .18 : 0, z); o.rotation.y = ref.o.rotation.y + (Math.random() < .5 ? 0 : Math.PI); scene.add(o); addProp(o, k, { bot: 1, wig: 6 + Math.random() * 10 }); break; } }
+    show('Find the 4 hiders! 🔦<small>Watch for props that wiggle or hop…</small>', 3); }
+  tone(523, .15, 'triangle', .05); }
+function nearestProp(x, z, max, filt = () => true) { let b = null, bd = max; for (const p of PROPS) if (filt(p)) { const d = Math.hypot(p.o.position.x - x, p.o.position.z - z) - p.r; if (d < bd) { bd = d; b = p; } } return b; }
+function copyProp() { if (G.mode !== 'hide' || G.over) return; const p = nearestProp(PL.x, PL.z, 3, p => !p.me); if (!p) { show('Get closer to a prop to copy it!', 1.2); return; } setDisguise(p.k, p.o.rotation.y); tone(880, .12, 'sine', .05, 400); burstAt(PL.x, .6, PL.z, '#c4b5fd'); }
+function taunt() { if (G.mode !== 'hide' || G.over || G.hideT > 0 || G.tauntCd > 0) return; G.taunts++; G.score += 5; G.tauntCd = 3; for (let i = 0; i < 3; i++) setTimeout(() => tone(700 + i * 180, .12, 'square', .045), i * 110);
+  const s = SEEK.reduce((a, b) => Math.hypot(a.x - PL.x, a.z - PL.z) < Math.hypot(b.x - PL.x, b.z - PL.z) ? a : b); s.st = 'go'; s.tgt = { x: PL.x + (Math.random() - .5) * 8, z: PL.z + (Math.random() - .5) * 8, spot: 1 }; s.alert = .5; show('📢 +5', .7); }
+function check() { if (G.mode !== 'seek' || G.over) return; const fx = PL.x + Math.sin(PL.a) * 1.2, fz = PL.z + Math.cos(PL.a) * 1.2; const p = nearestProp(fx, fz, 1.6); driveActor(ME, { clip: 'idle', t: G.t, pose: 'reach' }); G.reachT = .4;
+  if (!p) return; if (p.bot) { G.found++; G.score += 30; scene.remove(p.o); PROPS.splice(PROPS.indexOf(p), 1); FOUNDP.g.visible = true; FOUNDP.g.position.copy(p.o.position).setY(0); FOUNDP.g.rotation.y = PL.a + Math.PI; G.popT = 1.6; burstAt(p.o.position.x, 1, p.o.position.z, '#fde047'); tone(784, .12, 'triangle', .06); setTimeout(() => tone(1175, .25, 'triangle', .06), 120);
+      show(G.found < 4 ? `Found one! ${G.found}/4 😆` : 'Found them all! 🎉', 1.4); if (G.found >= 4) end(true); }
+  else { G.time -= 3; G.wrong++; p.shakeT = .3; tone(160, .25, 'sawtooth', .04); show(`Just a ${KINDS[p.k].toLowerCase()}… −3s`, 1); } }
+$('aE').addEventListener('pointerdown', e => { e.preventDefault(); G.mode === 'hide' ? copyProp() : check(); }); $('aT').addEventListener('pointerdown', e => { e.preventDefault(); taunt(); }); $('aR').addEventListener('pointerdown', e => { e.preventDefault(); PL.a += Math.PI / 4; });
+addEventListener('keydown', e => { if (G.mode === 'menu') return; if (e.code === 'KeyE') G.mode === 'hide' ? copyProp() : check(); if (e.code === 'Space') check(); if (e.code === 'KeyQ') PL.a += Math.PI / 4; if (e.code === 'KeyT') taunt(); });
+$('gl').addEventListener('pointerdown', () => { if (G.mode === 'seek' && !touch) check(); });
+function caught(s) { if (G.over) return; s.st = 'got'; G.over = true; burstAt(PL.x, 1, PL.z, '#ef4444'); noise(.3, .06); tone(196, .5, 'sawtooth', .06); show('🔦 FOUND YOU!', 2); setTimeout(() => end(false), 1800); }
+function end(win) { G.over = true; const hide = G.mode === 'hide'; let coins, line;
+  if (hide) { G.score += Math.floor(90 - Math.max(0, G.time)) + (win ? 30 : 0); coins = Math.min(45, Math.floor(G.score / 4)); line = `${win ? '🎉 You survived!' : '🔦 You were found'} · Score <b>${G.score}</b>`; const best = Math.max(LS.get('ppHide', 0), G.score); LS.set('ppHide', best); post('pphide', G.score, G.score + ' pts'); }
+  else { G.score += Math.max(0, Math.floor(G.time)) * (win ? 1 : 0); coins = Math.min(45, Math.floor(G.score / 4)); line = `${win ? '🎉 Found everyone!' : '⏱ Time up'} · ${G.found}/4 found · Score <b>${G.score}</b>`; post('ppseek', G.score, G.score + ' pts'); }
+  pay(coins, 'Prop Panic'); result('proppanic', { mode: G.mode, win, score: G.score });
+  setTimeout(() => { $('menu').style.display = ''; $('hud').style.display = 'none'; $('acts').style.display = 'none'; $('pads').style.display = 'none'; $('hint').textContent = ''; $('alert').style.boxShadow = ''; $('rec').innerHTML = `${line} · +${coins} coins`; G.mode = 'menu'; for (const s of SEEK) s.tag.textContent = ''; }, 1600); }
+$('lb').onclick = () => showBoards(); boards('proppanic', [['pphide', '🙈 Prop Panic · hide', 'max'], ['ppseek', '🔦 Prop Panic · seek', 'max']]);
+for (const b of document.querySelectorAll('[data-m]')) b.onclick = () => start(b.dataset.m);
+
+// sparks
+const SPK = new THREE.InstancedMesh(new THREE.SphereGeometry(.06, 6, 4), new THREE.MeshBasicMaterial({ color: '#fff', toneMapped: false }), 300); SPK.count = 0; SPK.frustumCulled = false; scene.add(SPK); const SP = [];
+function burstAt(x, y, z, col, n = 20) { const c = new THREE.Color(col); for (let i = 0; i < n; i++) SP.push({ x, y, z, vx: (Math.random() - .5) * 4, vy: Math.random() * 4, vz: (Math.random() - .5) * 4, t: .6, c }); }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(0, 10, 14), camL = new THREE.Vector3(); let last = 0, idle = 0;
+function collide(x, z, r, skip) { for (const p of PROPS) { if (p === skip) continue; const dx = x - p.o.position.x, dz = z - p.o.position.z, d = Math.hypot(dx, dz), m = p.r + r; if (d < m && d > 1e-4) { x = p.o.position.x + dx / d * m; z = p.o.position.z + dz / d * m; } } return [clamp(x, -XL, XL), clamp(z, -ZL, ZL)]; }
+function step(dt) { G.t += dt; const t = G.t;
+  if (G.mode !== 'menu' && !G.over) {
+    const a = axis(); let mx = a.x + joy.x, mz = a.y + joy.y; const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
+    const hide = G.mode === 'hide', sp = hide ? SPEED[PL.k] : 4.6; PL.vx = lerp(PL.vx, mx * sp, Math.min(1, dt * 10)); PL.vz = lerp(PL.vz, mz * sp, Math.min(1, dt * 10));
+    [PL.x, PL.z] = collide(PL.x + PL.vx * dt, PL.z + PL.vz * dt, hide ? PL.prop.r * .8 : .35, PL.prop); const spd = Math.hypot(PL.vx, PL.vz); PL.moving = spd > .35; if (PL.moving) PL.moved = 2.5; else PL.moved = Math.max(0, PL.moved - dt);
+    G.time -= dt; G.tauntCd = Math.max(0, (G.tauntCd || 0) - dt); $('tm').textContent = Math.max(0, Math.ceil(G.time)); $('sc').textContent = G.mode === 'hide' ? G.score + Math.floor(90 - G.time) : `${G.found}/4`;
+    if (hide) { const y = Math.abs(PL.x) > 7.8 ? .18 : 0; PL.obj.position.set(PL.x, y + (PL.moving ? Math.abs(Math.sin(t * 12)) * .14 : 0), PL.z); PL.obj.rotation.y = PL.a + (PL.moving ? Math.sin(t * 12) * .08 : 0);
+      G.hideT -= dt; if (G.hideT <= 0 && G.hideT + dt > 0) { show('🔦 Here they come!', 1.4); tone(330, .4, 'sawtooth', .05); for (const s of SEEK) s.st = 'patrol'; }
+      let danger = 0;
+      for (const s of SEEK) { s.t += dt; const sd = Math.hypot(PL.x - s.x, PL.z - s.z);
+        if (s.st !== 'wait') { // can they see me moving?
+          const ang = Math.atan2(PL.x - s.x, PL.z - s.z); let da = ang - s.a; da = Math.atan2(Math.sin(da), Math.cos(da)); const inView = Math.abs(da) < .6 && sd < 16;
+          if (inView && PL.moving) s.alert += dt * 2.2 * (1.2 - sd / 16); else s.alert = Math.max(0, s.alert - dt * .25);
+          if (s.alert > 1 && s.st !== 'chase') { s.st = 'chase'; tone(880, .2, 'square', .05); }
+          if (s.st === 'chase') { if (inView && PL.moving) s.last = { x: PL.x, z: PL.z }; else if (s.last) { s.st = 'go'; s.tgt = { x: s.last.x, z: s.last.z, spot: 1 }; s.alert = .6; } }
+          danger = Math.max(danger, inView ? s.alert : 0); }
+        let gx = s.x, gz = s.z, run = 0;
+        if (s.st === 'patrol' || (s.st === 'go' && !s.tgt)) { // pick a prop to check, weighted by how suspicious it looks
+          let tot = 0; const ws = []; for (const p of PROPS) { const d = Math.hypot(p.o.position.x - s.x, p.o.position.z - s.z); if (d > 30) continue; let w = 1 / (1 + d * .08); const seen = s.mem.get(p); if (seen && t - seen < 25) w *= .05; if (p.me) { w *= 1 + (Math.abs(PL.x) < 5.3 && PL.k !== 'car' && PL.k !== 'cone' && PL.k !== 'barrier' ? 2 : 0) + (PL.moved > 0 ? 2 : 0); } ws.push([p, w]); tot += w; }
+          let r = Math.random() * tot; for (const [p, w] of ws) { r -= w; if (r <= 0) { s.tgt = { p, x: p.o.position.x, z: p.o.position.z }; break; } } s.st = 'go'; }
+        if (s.st === 'go' && s.tgt) { if (s.tgt.p === PL.prop) { s.tgt.x = PL.x; s.tgt.z = PL.z; } gx = s.tgt.x; gz = s.tgt.z; const d = Math.hypot(gx - s.x, gz - s.z), reach = s.tgt.p ? s.tgt.p.r + .8 : 1.2; if (d < reach) { s.st = 'check'; s.chk = 1.1; } }
+        if (s.st === 'check') { s.chk -= dt; if (s.chk <= 0) { let p = s.tgt.p; if (s.tgt.spot) p = nearestProp(s.x, s.z, 2.5); if (p) { s.mem.set(p, t); if (p.me) { caught(s); } } s.st = 'patrol'; s.tgt = null; } }
+        if (s.st === 'chase') { gx = PL.x; gz = PL.z; run = 1; if (sd < PL.prop.r + .9) caught(s); }
+        const dx = gx - s.x, dz = gz - s.z, d = Math.hypot(dx, dz); const v = s.st === 'wait' || s.st === 'check' || s.st === 'got' ? 0 : run ? 4.4 : 2.4;
+        if (d > .3 && v) { const m = Math.min(d, v * dt); [s.x, s.z] = collide(s.x + dx / d * m, s.z + dz / d * m, .35, s.tgt?.p); const wa = Math.atan2(dx, dz); let da = wa - s.a; da = Math.atan2(Math.sin(da), Math.cos(da)); s.a += da * Math.min(1, dt * 6); }
+        else if (s.st === 'check' && s.tgt) { s.a += Math.atan2(Math.sin(Math.atan2(s.tgt.x - s.x, s.tgt.z - s.z) - s.a), Math.cos(Math.atan2(s.tgt.x - s.x, s.tgt.z - s.z) - s.a)) * Math.min(1, dt * 6); }
+        else if (s.st === 'patrol' || s.st === 'wait') s.a += Math.sin(t * .8 + s.t) * dt * .6;
+        s.spd = d > .3 && v ? v : 0; s.C.g.position.set(s.x, 0, s.z); s.C.g.rotation.y = s.a + (s.st === 'check' ? Math.sin(t * 3) * .25 : 0);
+        driveActor(s.C, { clip: s.spd > 3 ? 'run' : s.spd > 0 ? 'walk' : 'idle', t: t + s.t, ct: (t + s.t) * (s.spd > 3 ? 1 : .9), pose: s.st === 'check' ? 'reach' : 'point', pw: s.st === 'check' ? 1 : .85 });
+        s.tag.textContent = s.st === 'chase' ? '❗' : s.alert > .25 ? '❓' : ''; s.tag.style.color = s.st === 'chase' ? '#ef4444' : '#fde047';
+        v3.set(s.x, 2.2, s.z).project(camera); s.tag.style.left = (v3.x * .5 + .5) * W() + 'px'; s.tag.style.top = (-v3.y * .5 + .5) * H() + 'px'; s.tag.style.display = v3.z < 1 ? '' : 'none'; }
+      $('alert').style.boxShadow = danger > .2 ? `inset 0 0 ${40 + danger * 80}px ${danger * 30}px #ef4444aa` : '';
+      const np = nearestProp(PL.x, PL.z, 3, p => !p.me); $('hint').textContent = G.hideT > 0 ? `Hide! ${Math.ceil(G.hideT)}…` : danger > .2 ? '😬 Freeze! Someone is looking!' : np && np.k !== PL.k ? `🪄 E: become a ${KINDS[np.k].toLowerCase()}` : '';
+      if (G.time <= 0) { show('⏰ You survived! 🎉', 2); tone(784, .4, 'triangle', .06); end(true); } }
+    else { // seek
+      if (PL.moving) PL.a = Math.atan2(PL.vx, PL.vz); ME.g.position.set(PL.x, 0, PL.z); ME.g.rotation.y = PL.a; G.reachT = Math.max(0, (G.reachT || 0) - dt);
+      driveActor(ME, { clip: PL.moving ? 'run' : 'idle', t, ct: t * (PL.moving ? 1 : 1), pose: G.reachT > 0 ? 'reach' : 'point', pw: .85 });
+      for (const p of PROPS) if (p.bot) { p.wig -= dt; const far = Math.hypot(p.o.position.x - PL.x, p.o.position.z - PL.z);
+        if (p.wig <= 0) { p.wig = 9 + Math.random() * 12; p.wT = .7; const vol = clamp(1 - far / 30, .01, 1); tone(500 + Math.random() * 300, .08, 'triangle', .05 * vol); setTimeout(() => tone(700, .06, 'triangle', .04 * vol), 90);
+          if (far > 14 && Math.random() < .5) { // sneak to a new spot
+            const nx = clamp(p.o.position.x + (Math.random() - .5) * 6, -XL, XL), nz = clamp(p.o.position.z + (Math.random() - .5) * 8, -ZL, ZL); if (!PROPS.some(q => q !== p && Math.hypot(q.o.position.x - nx, q.o.position.z - nz) < q.r + p.r + .6)) { p.o.position.x = nx; p.o.position.z = nz; p.o.position.y = Math.abs(nx) > 7.8 ? .18 : 0; } } }
+        if (p.wT > 0) { p.wT -= dt; p.o.rotation.z = Math.sin(p.wT * 40) * .12 * (p.wT / .7); p.o.position.y = (Math.abs(p.o.position.x) > 7.8 ? .18 : 0) + Math.abs(Math.sin(p.wT * 20)) * .15; } else p.o.rotation.z = 0; }
+      for (const p of PROPS) if (p.shakeT > 0) { p.shakeT -= dt; p.o.position.x += Math.sin(p.shakeT * 90) * .01; }
+      if (G.popT > 0) { G.popT -= dt; driveActor(FOUNDP, { clip: 'sambadance', t, pose: 'none' }); if (G.popT <= 0) FOUNDP.g.visible = false; }
+      const fx = PL.x + Math.sin(PL.a) * 1.2, fz = PL.z + Math.cos(PL.a) * 1.2, np = nearestProp(fx, fz, 1.6); $('hint').textContent = np ? `🔦 ${touch ? 'Check' : 'Space'}: is this ${KINDS[np.k].toLowerCase()} a hider?` : '';
+      if (G.time <= 0) { show(`⏰ Time's up! ${G.found}/4 found`, 2); end(false); } }
+  }
+  // camera
+  const portrait = H() > W(); if (G.mode === 'menu') { idle += dt; camP.set(Math.sin(idle * .1) * 6, 7, Math.cos(idle * .1) * 18); camL.set(0, 1, 0); }
+  else { v3.set(PL.x * .3, portrait ? 13 : 8.5, PL.z + (portrait ? 13 : 10.5)); camP.lerp(v3, Math.min(1, dt * 4)); camL.lerp(v4.set(PL.x, .6, PL.z - 1.5), Math.min(1, dt * 6)); }
+  camera.position.copy(camP); camera.lookAt(camL);
+  let k = 0; const m4 = new THREE.Matrix4(); for (let i = SP.length - 1; i >= 0; i--) { const s = SP[i]; s.t -= dt; if (s.t <= 0) { SP.splice(i, 1); continue; } s.vy -= 9 * dt; s.x += s.vx * dt; s.y = Math.max(.05, s.y + s.vy * dt); s.z += s.vz * dt; m4.makeTranslation(s.x, s.y, s.z); SPK.setMatrixAt(k, m4); SPK.setColorAt(k++, s.c); if (k >= 300) break; }
+  SPK.count = k; SPK.instanceMatrix.needsUpdate = true; if (SPK.instanceColor) SPK.instanceColor.needsUpdate = true; }
+$('load').remove(); setEnvI(scene, .4);
+function frame(now) { const dt = Math.min(.033, (now - last) / 1000); last = now; step(dt); st.composer.render(); requestAnimationFrame(frame); }
+requestAnimationFrame(t => { last = t; frame(t); });
+if (TEST) window.__PP = { get G() { return G; }, PL, PROPS, SEEK, start, step, copyProp, check, taunt };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
