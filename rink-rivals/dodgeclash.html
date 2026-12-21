@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Dodge Clash</title>
+<link rel="stylesheet" href="g3d.css">
+<style>body{background:#1a1410;--acc:#dc2626;--m1:#fecacacc;--m2:#1c1917ee;--b1:#dc2626;--b2:#f59e0b}
+#gl{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:900 22px system-ui;color:#fff;background:#1a1410;z-index:20}
+#hint{position:fixed;left:50%;bottom:130px;transform:translateX(-50%);z-index:5;font:800 15px system-ui;color:#fde047;text-shadow:0 2px 6px #000;pointer-events:none;white-space:nowrap}
+#acts{position:fixed;right:14px;bottom:18px;display:none;gap:10px;z-index:6;flex-direction:column;align-items:flex-end}
+.ab{border:0;border-radius:50%;width:84px;height:84px;font:900 14px system-ui;color:#fff;cursor:pointer;background:#0b1220cc;border:2px solid #fff4;touch-action:none}
+#pads{position:fixed;left:18px;bottom:18px;z-index:5;display:none}
+#joy{width:130px;height:130px;border-radius:50%;background:#ffffff18;border:2px solid #fff4;position:relative;touch-action:none}
+#nub{position:absolute;left:40px;top:40px;width:50px;height:50px;border-radius:50%;background:#fff8}
+#tags{position:fixed;inset:0;pointer-events:none;z-index:4}.tg{position:absolute;transform:translate(-50%,-100%);font:900 12px system-ui;color:#fff;text-shadow:0 1px 4px #000;white-space:nowrap}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load">Pumping up the dodgeballs… 🔴</div>
+<a class="bk" href="./" title="Back">←</a>
+<div id="hud" style="display:none"><span class="pill">🔵 <b id="sA">0</b> – <b id="sB">0</b> 🔴</span><span class="pill">Round <b id="rd">1</b></span></div>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="pads"><div id="joy"><div id="nub"></div></div></div>
+<div id="acts"><button class="ab" id="aC" style="background:#16a34acc">✋ Catch</button><button class="ab" id="aD" style="background:#7c3aedcc">💨 Dodge</button><button class="ab" id="aT" style="background:#dc2626cc;width:100px;height:100px;font-size:16px">🔴 Throw</button></div>
+<div id="menu"><div class="box">
+  <h1>DODGE CLASH</h1>
+  <p>3 vs 3 dodgeball in the Rivals gym! Grab a ball, throw it at the other team, and <b>dodge</b> what comes back. <b>Catch</b> a throw to knock the thrower out and bring a teammate back in. First team to win 2 rounds wins!</p>
+  <div class="row"><button class="btn ghost" data-d="easy">Easy</button><button class="btn ghost" data-d="normal">Normal</button><button class="btn ghost" data-d="hard">Hard</button></div>
+  <div class="row"><button class="btn" id="play">🔴 Play</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys"><b>WASD</b> move · <b>Space / click</b> throw (aims at the robot nearest your mouse) · <b>C</b> catch (time it as a ball arrives!) · <b>Shift</b> dodge</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, joystick, keys, axis } from './g3d.js';
+import { makeStage, hash, clamp, lerp } from './rf/engine.js';
+import { THREE, loadKit, setEnvI, makeActor, driveActor, attach } from './rf/real.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+
+const W = () => innerWidth, H = () => innerHeight;
+const st = makeStage($('gl'), W(), H()); st.renderer.setPixelRatio(Math.min(1.5, devicePixelRatio || 1)); st.bloom.strength = .3; st.bloom.threshold = .9;
+addEventListener('resize', () => st.resize(W(), H())); st.resize(W(), H()); st.startQuality();
+const { scene, camera, renderer } = st; camera.fov = 48; camera.far = 200; camera.updateProjectionMatrix();
+const [kit, hdr] = await Promise.all([loadKit(), new Promise(ok => new RGBELoader().load('rf/a/day.hdr', ok))]);
+hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(hdr).texture; scene.background = new THREE.Color('#1a1410'); renderer.toneMappingExposure = 1;
+const v3 = new THREE.Vector3(), v4 = new THREE.Vector3();
+const HX = 6, HZ = 9;   // court half-width (x) and half-length (z); your team plays at z > 0
+
+/* ---------- the gym ---------- */
+const TL = new THREE.TextureLoader(); const tx = (n, r, s, srgb) => { const t = TL.load('rf/a/tex/' + n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(r, s); t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+const FLOOR = (() => { const c = document.createElement('canvas'); c.width = 1024; c.height = 1024; const x = c.getContext('2d'); for (let r = 0; r < 32; r++) { let px = -hash(r) * 300; while (px < 1024) { const l = 180 + hash(px + r * 13) * 260; x.fillStyle = `hsl(${30 + hash(px * 3 + r) * 6},${45 + hash(px + r * 7) * 10}%,${55 + hash(px * 7 + r) * 10}%)`; x.fillRect(px, r * 32, l - 2, 30);
+      for (let g = 0; g < 14; g++) { x.fillStyle = `rgba(90,50,20,${hash(g + px + r) * .12})`; x.fillRect(px, r * 32 + hash(g * 5 + px) * 30, l - 2, 1); } px += l; } }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); t.anisotropy = 8; return t; })();
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 26), new THREE.MeshPhysicalMaterial({ map: FLOOR, roughness: .5, clearcoat: .35, clearcoatRoughness: .35 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const lineM = new THREE.MeshBasicMaterial({ color: '#f8fafc' }), line = (w, d, x, z, m = lineM) => { const l = new THREE.Mesh(new THREE.PlaneGeometry(w, d), m); l.rotation.x = -Math.PI / 2; l.position.set(x, .006, z); scene.add(l); };
+line(HX * 2, .1, 0, HZ); line(HX * 2, .1, 0, -HZ); line(.1, HZ * 2, HX, 0); line(.1, HZ * 2, -HX, 0); line(HX * 2, .14, 0, 0, new THREE.MeshBasicMaterial({ color: '#dc2626' }));
+{ const ring = new THREE.Mesh(new THREE.RingGeometry(1.7, 1.8, 48), new THREE.MeshBasicMaterial({ color: '#f8fafc' })); ring.rotation.x = -Math.PI / 2; ring.position.y = .006; scene.add(ring);
+  const paint = (z, col) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(HX * 2 - .1, 3), new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: .35, roughness: .4 })); p.rotation.x = -Math.PI / 2; p.position.set(0, .004, z); scene.add(p); }; paint(HZ - 1.5, '#2563eb'); paint(-HZ + 1.5, '#dc2626'); }
+const brick = new THREE.MeshStandardMaterial({ map: tx('brick_wall_09_Diffuse.jpg', 8, 3, 1), normalMap: tx('brick_wall_09_nor_gl.jpg', 8, 3), roughnessMap: tx('brick_wall_09_Rough.jpg', 8, 3), color: '#e8e2da', side: THREE.BackSide });
+const room = new THREE.Mesh(new THREE.BoxGeometry(30, 10, 26), [brick, brick, new THREE.MeshStandardMaterial({ color: '#2a2622', side: THREE.BackSide, roughness: .9 }), new THREE.MeshBasicMaterial({ visible: false }), brick, brick]); room.position.y = 5; room.receiveShadow = true; scene.add(room);
+// ceiling light panels + lights
+for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j += 2) { const p = new THREE.Mesh(new THREE.PlaneGeometry(3, 1.2), new THREE.MeshBasicMaterial({ color: '#fff8ec', toneMapped: false })); p.rotation.x = Math.PI / 2; p.position.set(i * 7, 9.9, j * 5); scene.add(p); }
+const key = new THREE.DirectionalLight('#fff6e8', 1.8); key.position.set(4, 18, 6); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -15, right: 15, top: 14, bottom: -14, near: 1, far: 40 }); key.shadow.bias = -.0004; key.shadow.normalBias = .03; scene.add(key);
+scene.add(new THREE.HemisphereLight('#fff5e6', '#5a4030', .7)); for (const z of [-6, 6]) { const l = new THREE.PointLight('#fff2dc', 60, 30, 1.6); l.position.set(0, 8.5, z); scene.add(l); }
+// bleachers with fans along both long sides
+const FANS = []; { const bm = new THREE.MeshStandardMaterial({ color: '#8a6a48', roughness: .6 }), sm = new THREE.MeshStandardMaterial({ color: '#9ca3af', metalness: .6, roughness: .4 });
+  const body = new THREE.InstancedMesh(new THREE.CapsuleGeometry(.19, .38, 4, 8), new THREE.MeshStandardMaterial({ color: '#fff', roughness: .8 }), 260), head = new THREE.InstancedMesh(new THREE.SphereGeometry(.15, 12, 10), new THREE.MeshStandardMaterial({ color: '#fff', roughness: .6 }), 260); let k = 0; const c = new THREE.Color(), SK = ['#f1c27d', '#c68642', '#8d5524', '#e0ac69', '#ffdbac'];
+  for (const s of [-1, 1]) for (let r = 0; r < 4; r++) { const x = s * (9.2 + r * .9), y = .4 + r * .55; const b = new THREE.Mesh(new THREE.BoxGeometry(.85, .1, 20), bm); b.position.set(x, y, 0); b.castShadow = b.receiveShadow = true; scene.add(b); const rs = new THREE.Mesh(new THREE.BoxGeometry(.06, y, 20), sm); rs.position.set(x - s * .4, y / 2, 0); scene.add(rs);
+    for (let i = 0; i < 32; i++) { if (hash(i * 3 + r * 50 + s * 7) < .2 || k >= 260) continue; const z = -9.5 + i * .62 + hash(i + r) * .1; FANS.push({ k, x, y: y + .45, z, ph: hash(i * 9 + r) * 6, s }); body.setColorAt(k, c.set(['#2563eb', '#dc2626', '#f59e0b', '#16a34a', '#e5e7eb', '#7c3aed', '#111827'][Math.floor(hash(i + r * 9 + s) * 7)])); head.setColorAt(k, c.set(SK[Math.floor(hash(i * 5 + r) * 5)])); k++; } }
+  body.count = head.count = k; body.castShadow = true; scene.add(body, head); FANS.body = body; FANS.head = head; }
+// scoreboard on the far wall
+const SB = document.createElement('canvas'); SB.width = 512; SB.height = 192; const sbx = SB.getContext('2d'); const sbT = new THREE.CanvasTexture(SB); sbT.colorSpace = THREE.SRGBColorSpace;
+const sbm = new THREE.Mesh(new THREE.PlaneGeometry(5, 1.9), new THREE.MeshBasicMaterial({ map: sbT, toneMapped: false })); sbm.position.set(0, 6.4, -12.9); scene.add(sbm);
+function drawSB(a, b, rd) { sbx.fillStyle = '#0a0a0a'; sbx.fillRect(0, 0, 512, 192); sbx.strokeStyle = '#444'; sbx.lineWidth = 8; sbx.strokeRect(4, 4, 504, 184); sbx.font = '900 34px monospace'; sbx.textAlign = 'center'; sbx.fillStyle = '#60a5fa'; sbx.fillText('RIVALS', 128, 52); sbx.fillStyle = '#f87171'; sbx.fillText('BOLTS', 384, 52); sbx.font = '900 90px monospace'; sbx.fillStyle = '#fbbf24'; sbx.fillText(a, 128, 150); sbx.fillText(b, 384, 150); sbx.font = '900 26px monospace'; sbx.fillStyle = '#fff'; sbx.fillText('RD ' + rd, 256, 120); sbT.needsUpdate = true; }
+drawSB(0, 0, 1);
+
+/* ---------- players + balls ---------- */
+const ringG = new THREE.RingGeometry(.42, .55, 32);
+function mkPlayer(team, i, look) { const C = makeActor(scene, kit, { base: look.base, height: look.h || 1.75, keepEmissive: look.base === 'xbot', paint(m) { if (look.base === 'xbot') { const j = m.name.includes('Joints'); m.color = new THREE.Color(j ? '#ff3b3b' : '#2a2d35'); m.metalness = .7; m.roughness = .3; if (j) { m.emissive = new THREE.Color('#ff2020'); m.emissiveIntensity = .7; } } else if (look.tint) m.color = new THREE.Color(look.tint); } });
+  const ring = new THREE.Mesh(ringG, new THREE.MeshBasicMaterial({ color: team > 0 ? '#3b82f6' : '#ef4444', transparent: true, opacity: .85 })); ring.rotation.x = -Math.PI / 2; ring.position.y = .01; scene.add(ring);
+  const tag = document.createElement('div'); tag.className = 'tg'; $('tags').appendChild(tag);
+  return { team, i, C, ring, tag, name: look.n, x: 0, z: 0, a: 0, vx: 0, vz: 0, ball: null, out: false, wind: 0, hitT: 0, dodge: 0, dodgeCd: 0, catchT: 0, think: 0, gx: 0, gz: 0, throwT: 0, cool: 0, me: !!look.me }; }
+const TEAM = [mkPlayer(1, 0, { base: 'soldier', n: 'You', me: 1 }), mkPlayer(1, 1, { base: 'michelle', n: 'Mia', h: 1.68 }), mkPlayer(1, 2, { base: 'soldier', n: 'Leo', tint: '#cfe0ff' }), mkPlayer(-1, 0, { base: 'xbot', n: 'Bolt-1', h: 1.8 }), mkPlayer(-1, 1, { base: 'xbot', n: 'Bolt-2', h: 1.85 }), mkPlayer(-1, 2, { base: 'xbot', n: 'Bolt-3', h: 1.78 })];
+const ME = TEAM[0];
+const BUMP = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#808080'; x.fillRect(0, 0, 128, 128); for (let i = 0; i < 900; i++) { x.fillStyle = hash(i) < .5 ? '#9a9a9a' : '#6a6a6a'; x.beginPath(); x.arc(hash(i + 1) * 128, hash(i + 2) * 128, 1 + hash(i + 3) * 1.5, 0, 7); x.fill(); } const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 2); return t; })();
+const ballM = new THREE.MeshPhysicalMaterial({ color: '#d62828', roughness: .55, bumpMap: BUMP, bumpScale: 1.5, sheen: .4, sheenColor: new THREE.Color('#ff8080') }), BR = .19;
+const BALLS = []; for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(BR, 28, 18), ballM); m.castShadow = true; scene.add(m); BALLS.push({ m, x: 0, y: BR, z: 0, vx: 0, vy: 0, vz: 0, live: 0, by: null, holder: null, spin: 0 }); }
+
+/* ---------- game ---------- */
+let diff = 'normal', G = { mode: 'menu', t: 0 }; const DIFF = { easy: { aim: 1.4, dodge: .2, catch: .05, react: .9, sp: 4.2 }, normal: { aim: .8, dodge: .4, catch: .12, react: .55, sp: 4.8 }, hard: { aim: .4, dodge: .6, catch: .2, react: .35, sp: 5.4 } };
+for (const b of document.querySelectorAll('[data-d]')) b.onclick = () => { diff = b.dataset.d; for (const o of document.querySelectorAll('[data-d]')) o.style.outline = o === b ? '3px solid #fde047' : ''; tone(600, .05); };
+document.querySelector('[data-d=normal]').style.outline = '3px solid #fde047';
+const joy = joystick($('joy'), $('nub'), 50), touch = matchMedia('(pointer:coarse)').matches;
+function setupRound() { G.cd = 2.6; G.over = false; G.roundOver = false; $('rd').textContent = G.round; drawSB(G.sA, G.sB, G.round);
+  for (const p of TEAM) { p.out = false; p.ball = null; p.x = (p.i - 1) * 3.2; p.z = p.team * (HZ - 1); p.a = p.team > 0 ? Math.PI : 0; p.vx = p.vz = 0; p.wind = 0; p.hitT = 0; p.dodge = 0; p.C.g.visible = true; p.cool = 0; p.think = .3 + Math.random() * .4; }
+  BALLS.forEach((b, i) => { Object.assign(b, { x: (i - 2) * 2.4, y: BR, z: 0, vx: 0, vy: 0, vz: 0, live: 0, by: null, holder: null }); });
+  G.outQ = { 1: [], '-1': [] }; show(`Round ${G.round}`, 1.2); }
+function start() { $('menu').style.display = 'none'; $('hud').style.display = ''; $('acts').style.display = touch ? 'flex' : 'none'; $('pads').style.display = touch ? '' : 'none'; G = { mode: 'play', t: 0, sA: 0, sB: 0, round: 1, outs: 0, catches: 0 }; $('sA').textContent = 0; $('sB').textContent = 0; setupRound(); }
+$('play').onclick = start; $('lb').onclick = () => showBoards(); boards('dodgeclash', [['dcwins', '🔴 Dodge Clash · wins', 'max']]);
+{ const r = LS.get('dcRec', null); if (r) $('rec').innerHTML = `Record: <b>${r.w}</b> wins · ${r.l} losses`; }
+const alive = t => TEAM.filter(p => p.team === t && !p.out);
+// aiming: mouse ground point
+const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), mouse = new THREE.Vector2(), aimPt = new THREE.Vector3(0, 0, -5); let mouseOn = false;
+addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; mouse.set(e.clientX / W() * 2 - 1, -e.clientY / H() * 2 + 1); mouseOn = true; });
+function aimTarget(p) { const foes = alive(-p.team); if (!foes.length) return null; if (p.me && mouseOn) { ray.setFromCamera(mouse, camera); ray.ray.intersectPlane(plane, aimPt); return foes.reduce((a, b) => Math.hypot(a.x - aimPt.x, a.z - aimPt.z) < Math.hypot(b.x - aimPt.x, b.z - aimPt.z) ? a : b); }
+  if (p.me) return foes.reduce((a, b) => Math.abs(a.x - p.x) + Math.abs(a.z - p.z) * .3 < Math.abs(b.x - p.x) + Math.abs(b.z - p.z) * .3 ? a : b); return foes[Math.floor(Math.random() * foes.length)]; }
+function throwBall(p, err = 0) { const b = p.ball; if (!b) return; const tg = aimTarget(p); if (!tg) return; p.ball = null; b.holder = null; const sp = 19 + Math.random() * 3; const hx = p.x + Math.sin(p.a) * .3, hz = p.z + Math.cos(p.a) * .3;
+  const d = Math.hypot(tg.x - hx, tg.z - hz), T = d / sp; const tx_ = tg.x + tg.vx * T * .8 + (Math.random() - .5) * err, tz_ = tg.z + tg.vz * T * .8 + (Math.random() - .5) * err * .6, ty = .9 + (Math.random() - .5) * err * .3;
+  Object.assign(b, { x: hx, y: 1.5, z: hz, live: 1, by: p }); b.vx = (tx_ - hx) / T; b.vz = (tz_ - hz) / T; b.vy = (ty - 1.5 + 4.9 * T * T) / T; b.spin = 20; p.throwT = .35; p.a = Math.atan2(tg.x - p.x, tg.z - p.z); tone(300, .1, 'triangle', .05, -80); noise(.08, .03); }
+function knockOut(p, by) { if (p.out) return; p.out = true; p.hitT = .7; if (p.ball) { const b = p.ball; b.holder = null; b.vx = (Math.random() - .5) * 2; b.vz = 0; b.vy = 2; b.x = p.x; b.z = p.z; b.y = 1; p.ball = null; } G.outQ[p.team].push(p); noise(.15, .07); tone(180, .25, 'square', .05, -60);
+  if (by && by.me) G.outs++; if (p.me) show('You\'re out! 😵<small>Your team can bring you back with a catch</small>', 1.6); }
+function revive(team) { const q = G.outQ[team]; const p = q.shift(); if (!p) return; p.out = false; p.x = (Math.random() - .5) * 6; p.z = team * (HZ - 1.2); tone(700, .2, 'triangle', .05); if (p.me) show('You\'re back in! 🙌', 1.2); }
+function tryCatch(p) { p.catchT = .3; }
+function act(kind) { if (G.mode !== 'play' || ME.out) return; if (kind === 'throw' && ME.ball && ME.throwT <= 0) throwBall(ME, .25); if (kind === 'catch') tryCatch(ME); if (kind === 'dodge' && ME.dodgeCd <= 0) { ME.dodge = .25; ME.dodgeCd = 1; const a = axis(); let dx = a.x + joy.x, dz = a.y + joy.y; if (!dx && !dz) dx = 1; const l = Math.hypot(dx, dz); ME.vx = dx / l * 13; ME.vz = dz / l * 13; tone(500, .1, 'sine', .04, 300); } }
+$('aT').addEventListener('pointerdown', e => { e.preventDefault(); act('throw'); }); $('aC').addEventListener('pointerdown', e => { e.preventDefault(); act('catch'); }); $('aD').addEventListener('pointerdown', e => { e.preventDefault(); act('dodge'); });
+addEventListener('keydown', e => { if (e.code === 'Space') act('throw'); if (e.code === 'KeyC') act('catch'); if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') act('dodge'); });
+$('gl').addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && G.mode === 'play') act('throw'); });
+function endRound(winTeam) { G.roundOver = true; if (winTeam > 0) G.sA++; else G.sB++; $('sA').textContent = G.sA; $('sB').textContent = G.sB; drawSB(G.sA, G.sB, G.round); tone(winTeam > 0 ? 784 : 220, .5, 'triangle', .06);
+  for (const f of FANS) f.cheer = 2.5;
+  if (G.sA >= 2 || G.sB >= 2) { const win = G.sA >= 2; show(win ? '🏆 YOU WIN THE MATCH!' : '🤖 The Bolts win the match…', 2.6); G.over = true; const coins = (win ? { easy: 40, normal: 70, hard: 110 }[diff] : 10) + G.outs * 4 + G.catches * 6; pay(coins, 'Dodge Clash');
+    const r = LS.get('dcRec', { w: 0, l: 0 }); if (win) { r.w++; post('dcwins', r.w, r.w + ' wins'); } else r.l++; LS.set('dcRec', r); result('dodgeclash', { win, diff });
+    setTimeout(() => { $('menu').style.display = ''; $('hud').style.display = 'none'; $('acts').style.display = 'none'; $('pads').style.display = 'none'; $('hint').textContent = ''; G.mode = 'menu'; for (const p of TEAM) p.tag.textContent = ''; $('rec').innerHTML = `<b style="font-size:20px;color:${win ? '#fde047' : '#fca5a5'}">${win ? '🏆 Victory!' : 'Defeat'}</b> ${G.sA}–${G.sB} · ${G.outs} hits · ${G.catches} catches · +${coins} coins<br>Record: ${r.w} wins · ${r.l} losses`; }, 2800); }
+  else { show(winTeam > 0 ? 'Round to the Rivals! 🔵' : 'Round to the Bolts! 🔴', 1.8); setTimeout(() => { G.round++; setupRound(); }, 2200); } }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(0, 9, 20), camL = new THREE.Vector3(); let last = 0, idle = 0;
+function step(dt) { G.t += dt; const t = G.t, D = DIFF[diff];
+  for (const f of FANS) { f.cheer = Math.max(0, (f.cheer || 0) - dt); const j = f.cheer > 0 ? Math.abs(Math.sin(t * 9 + f.ph)) * .25 : Math.sin(t * 1.5 + f.ph) * .02; FANS.body.setMatrixAt(f.k, new THREE.Matrix4().makeTranslation(f.x, f.y + j, f.z)); FANS.head.setMatrixAt(f.k, new THREE.Matrix4().makeTranslation(f.x, f.y + .5 + j, f.z)); }
+  FANS.body.instanceMatrix.needsUpdate = FANS.head.instanceMatrix.needsUpdate = true;
+  const play = G.mode === 'play' && !G.roundOver;
+  if (play && G.cd > 0) { const before = Math.ceil(G.cd); G.cd -= dt; if (Math.ceil(G.cd) !== before && G.cd > 0) { show(Math.ceil(G.cd) + '', .5); tone(440, .1, 'square', .04); } if (G.cd <= 0) { show('GO! 🔴', .7); tone(880, .3, 'square', .05); for (const f of FANS) f.cheer = 1.5; } }
+  if (G.mode === 'play') for (const p of TEAM) {
+    p.throwT = Math.max(0, p.throwT - dt); p.catchT = Math.max(0, p.catchT - dt); p.dodgeCd = Math.max(0, p.dodgeCd - dt); p.hitT = Math.max(0, p.hitT - dt);
+    let mx = 0, mz = 0, sp = p.me ? 5 : D.sp;
+    if (p.out) { const bx = (p.team > 0 ? 1 : -1) * (HX + 1.2), bz = p.team * (3 + G.outQ[p.team].indexOf(p) * 1.1); if (p.hitT <= 0) { const dx = bx - p.x, dz = bz - p.z, d = Math.hypot(dx, dz); if (d > .2) { mx = dx / d; mz = dz / d; sp = 2.2; } else { p.a = lerp(p.a, p.team > 0 ? -Math.PI / 2 : Math.PI / 2, .1); } } }
+    else if (G.cd <= 0 && play) {
+      if (p.me) { const a = axis(); mx = a.x + joy.x; mz = a.y + joy.y; const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; } if (p.ball) { const tg = aimTarget(p); if (tg) p.aimA = Math.atan2(tg.x - p.x, tg.z - p.z); } }
+      else { p.think -= dt;
+        // dodge or catch an incoming live ball
+        for (const b of BALLS) if (b.live && b.by && b.by.team !== p.team) { const dx = p.x - b.x, dz = p.z - b.z, d = Math.hypot(dx, dz), clos = -(dx * b.vx + dz * b.vz) / Math.max(.1, d); if (d < 5 && clos > 4 && !p.react) { p.react = 1; const r = Math.random(); if (r < D.catch && !p.ball) p.catchT = .45; else if (r < D.catch + D.dodge && p.dodgeCd <= 0) { p.dodge = .25; p.dodgeCd = 1.2; const s = Math.random() < .5 ? -1 : 1; p.vx = s * 12; p.vz = 0; } } }
+        if (!BALLS.some(b => b.live && b.by && b.by.team !== p.team)) p.react = 0;
+        if (p.ball) { if (p.think <= 0 && !p.wind) { p.wind = D.react + Math.random() * .6; p.gx = (Math.random() - .5) * HX * 1.6; p.gz = p.team * (1 + Math.random() * 3); } if (p.wind) { p.wind -= dt; if (p.wind <= 0) { p.wind = 0; throwBall(p, D.aim * 2.2); p.think = .8 + Math.random(); } } }
+        else { const free = BALLS.filter(b => !b.holder && (b.z * p.team > -.2) && !b.live && Math.abs(b.x) < HX + .5).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+          if (free && !TEAM.some(q => q !== p && q.team === p.team && !q.out && q.goBall === free && Math.hypot(free.x - q.x, free.z - q.z) < Math.hypot(free.x - p.x, free.z - p.z))) { p.goBall = free; p.gx = free.x; p.gz = free.z; }
+          else if (p.think <= 0) { p.goBall = null; p.gx = (Math.random() - .5) * HX * 1.6; p.gz = p.team * (3 + Math.random() * 5); p.think = 1 + Math.random() * 1.5; } }
+        const dx = p.gx - p.x, dz = p.gz - p.z, d = Math.hypot(dx, dz); if (d > .3) { mx = dx / d; mz = dz / d; if (p.wind) { mx *= .3; mz *= .3; } } }
+    }
+    if (p.dodge > 0) { p.dodge -= dt; } else { p.vx = lerp(p.vx, mx * sp, Math.min(1, dt * 10)); p.vz = lerp(p.vz, mz * sp, Math.min(1, dt * 10)); }
+    p.x += p.vx * dt; p.z += p.vz * dt; if (!p.out) { p.x = clamp(p.x, -HX + .3, HX - .3); p.z = p.team > 0 ? clamp(p.z, .35, HZ - .3) : clamp(p.z, -HZ + .3, -.35); }
+    for (const q of TEAM) if (q !== p && !q.out && !p.out) { const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz); if (d < .7 && d > 0) { p.x += dx / d * (.7 - d) * .5; p.z += dz / d * (.7 - d) * .5; } }
+    const spd = Math.hypot(p.vx, p.vz); if (p.ball && (p.me ? p.aimA !== undefined : true) && (p.wind || p.me)) p.a = p.me && p.aimA !== undefined ? p.aimA : Math.atan2(-p.x * .2, -p.team); else if (spd > .5) p.a = Math.atan2(p.vx, p.vz); else if (!p.out) { let da = (p.team > 0 ? Math.PI : 0) - p.a; da = Math.atan2(Math.sin(da), Math.cos(da)); p.a += da * Math.min(1, dt * 3); }
+    p.C.g.position.set(p.x, 0, p.z); p.C.g.rotation.y = p.a; p.ring.position.set(p.x, .01, p.z); p.ring.visible = !p.out;
+    const pose = p.hitT > 0 ? 'hit' : p.throwT > 0 ? 'punch' : p.catchT > 0 ? 'block' : p.wind ? 'windup' : p.ball ? 'carry' : p.out ? 'handsHips' : 'ready';
+    driveActor(p.C, { clip: spd > 3 ? 'run' : spd > .5 ? 'walk' : 'idle', t: t + p.i, ct: (t + p.i) * (spd > 3 ? spd / 5 : 1), pose, pw: pose === 'ready' ? (spd > 1 ? 0 : .7) : 1 });
+    if (!p.out && !p.ball && !p.cool) for (const b of BALLS) if (!b.holder && !b.live && b.y < .6 && Math.hypot(b.x - p.x, b.z - p.z) < .6 && b.z * p.team > -.3) { p.ball = b; b.holder = p; p.think = .4 + Math.random() * .6; tone(520, .05, 'sine', .04); break; }
+    v3.set(p.x, 2.15, p.z).project(camera); p.tag.style.left = (v3.x * .5 + .5) * W() + 'px'; p.tag.style.top = (-v3.y * .5 + .5) * H() + 'px'; p.tag.textContent = G.mode === 'play' ? (p.me ? '▼ YOU' : p.out ? '' : p.name) : ''; p.tag.style.color = p.me ? '#fde047' : '#fff'; }
+  // balls
+  for (const b of BALLS) { if (b.holder) { const p = b.holder; v3.set(.25, 1.05, .35).applyAxisAngle(new THREE.Vector3(0, 1, 0), p.a); b.x = p.x + v3.x; b.y = p.wind || (p.me && p.throwT <= 0) ? 1.35 : 1.0; b.z = p.z + v3.z; b.m.position.set(b.x, b.y, b.z); continue; }
+    b.vy -= 9.8 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.m.rotation.x += b.vz * dt / BR; b.m.rotation.z -= b.vx * dt / BR;
+    if (b.y < BR) { b.y = BR; if (b.vy < -1.5) { tone(120, .05, 'sine', .04 * Math.min(1, -b.vy / 8)); } b.vy = -b.vy * .55; b.vx *= .8; b.vz *= .8; if (Math.abs(b.vy) < .6) b.vy = 0; b.live = 0; }
+    if (b.y <= BR + .001) { b.vx *= Math.pow(.4, dt); b.vz *= Math.pow(.4, dt); }
+    if (Math.abs(b.x) > 14.6) { b.x = Math.sign(b.x) * 14.6; b.vx *= -.5; b.live = 0; } if (Math.abs(b.z) > 12.6) { b.z = Math.sign(b.z) * 12.6; b.vz *= -.5; b.live = 0; }
+    // out of bounds dead balls roll back toward the court
+    if (!b.live && b.vy === 0 && Math.hypot(b.vx, b.vz) < .3 && (Math.abs(b.x) > HX || Math.abs(b.z) > HZ)) { b.vx = -Math.sign(b.x) * (Math.abs(b.x) > HX ? 2 : 0); b.vz = -Math.sign(b.z) * (Math.abs(b.z) > HZ ? 2 : 0); }
+    if (b.live && G.mode === 'play') for (const p of TEAM) { if (p.out || p.team === b.by.team) continue; const d = Math.hypot(b.x - p.x, b.z - p.z); if (d < .45 && b.y < 1.85 && b.y > 0) {
+        if (p.catchT > 0 && !p.ball) { b.live = 0; b.vx = b.vy = b.vz = 0; p.ball = b; b.holder = p; p.catchT = 0; tone(880, .15, 'triangle', .06); setTimeout(() => tone(1320, .2, 'triangle', .05), 100); show(p.me ? 'CAUGHT IT! 🙌' : `${p.name} caught it!`, 1.1); if (p.me) G.catches++; knockOut(b.by); revive(p.team); for (const f of FANS) f.cheer = 1.5; }
+        else if (p.dodge > 0 && Math.random() < .7) { /* slipped past */ }
+        else { knockOut(p, b.by); b.live = 0; b.vx = -b.vx * .3; b.vz = -b.vz * .3; b.vy = 3; for (const f of FANS) if (Math.random() < .5) f.cheer = 1; } break; } }
+    b.m.position.set(b.x, b.y, b.z); }
+  if (G.mode === 'play' && !G.roundOver && G.cd <= 0) { if (!alive(-1).length) endRound(1); else if (!alive(1).length) endRound(-1);
+    $('hint').textContent = ME.out ? '😵 You\'re out — cheer on your team!' : ME.ball ? (touch ? '🔴 Throw!' : '🔴 Space / click to throw') : BALLS.some(b => b.live && b.by.team < 0 && Math.hypot(b.x - ME.x, b.z - ME.z) < 4) ? '✋ C to catch! 💨 Shift to dodge!' : '' }
+  // camera
+  const portrait = H() > W(); if (G.mode === 'menu') { idle += dt; camP.set(Math.sin(idle * .1) * 12, 6, Math.cos(idle * .1) * 12); camL.set(0, 1, 0); }
+  else { v3.set(ME.x * .4, portrait ? 13 : 8.2, portrait ? 21 : 16.5); camP.lerp(v3, Math.min(1, dt * 3)); camL.lerp(v4.set(ME.x * .3, .5, -1), Math.min(1, dt * 4)); }
+  camera.position.copy(camP); camera.lookAt(camL); }
+$('load').remove(); setEnvI(scene, .6);
+function frame(now) { const dt = Math.min(.033, (now - last) / 1000); last = now; step(dt); st.render(); requestAnimationFrame(frame); }
+requestAnimationFrame(t => { last = t; frame(t); });
+if (TEST) window.__DC = { get G() { return G; }, TEAM, BALLS, start, step, act };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
