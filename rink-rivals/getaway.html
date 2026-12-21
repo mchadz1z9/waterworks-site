@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Getaway City</title>
+<link rel="stylesheet" href="g3d.css">
+<style>body{background:#0b0d18;--acc:#3b82f6;--m1:#bfdbfecc;--m2:#0b1220ee;--b1:#2563eb;--b2:#06b6d4}
+#gl{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:900 22px system-ui;color:#fff;background:#0b0d18;z-index:20}
+#spd{position:fixed;right:18px;bottom:18px;z-index:4;text-align:right;color:#fff;font:900 46px system-ui;text-shadow:0 2px 8px #000;pointer-events:none}#spd small{font-size:16px;opacity:.8}
+#nos{position:fixed;right:18px;bottom:86px;width:150px;height:12px;border-radius:8px;background:#0008;border:1px solid #fff4;z-index:4;overflow:hidden}#nos i{display:block;height:100%;background:linear-gradient(90deg,#06b6d4,#a855f7);width:100%}
+#hp{position:fixed;left:18px;bottom:18px;z-index:4;font:900 22px system-ui;color:#fff;text-shadow:0 2px 6px #000}
+#tc{position:fixed;inset:auto 0 0 0;height:45vh;display:none;z-index:5}
+#tc div{position:absolute;bottom:20px;width:84px;height:84px;border-radius:50%;background:#ffffff22;border:2px solid #fff5;color:#fff;font:900 16px system-ui;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none}
+#tL{left:16px}#tR{left:112px}#tB{right:112px;background:#ef444455!important}#tG{right:16px;background:#22c55e55!important}#tN{right:64px;bottom:116px!important;background:#a855f755!important}
+#arrow{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:4;font:900 15px system-ui;color:#fde047;text-shadow:0 2px 6px #000;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load">Loading the city… 🌃</div>
+<a class="bk" href="./" title="Back">←</a>
+<div id="hud"><span class="pill">📍 <b id="dist">0</b> m</span><span class="pill">💰 <b id="sc">0</b></span><span class="pill" id="wantP" style="display:none">🚨 <b id="want">★</b></span></div>
+<div id="arrow"></div><div id="msg"></div>
+<div id="spd">0<small> km/h</small></div><div id="nos"><i id="nosI"></i></div><div id="hp">🚗 100%</div>
+<div id="tc"><div id="tL">◀</div><div id="tR">▶</div><div id="tN">NOS</div><div id="tB">BRAKE</div><div id="tG">GAS</div></div>
+<div id="menu"><div class="box">
+  <h1>GETAWAY CITY</h1>
+  <p>Night in the city. Weave through traffic, grab the cash, and don't let the cops box you in. Close calls earn bonus cash!</p>
+  <div class="row"><button class="btn" data-m="chase">🚨 Getaway<small>lose the police</small></button><button class="btn" data-m="deliver" style="--b1:#f59e0b;--b2:#ef4444">📦 Rush Delivery<small>beat the clock</small></button><button class="btn" data-m="cruise" style="--b1:#22c55e;--b2:#06b6d4">🌃 Free Cruise<small>no cops, no timer</small></button></div>
+  <div class="row" id="cars"></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys"><b>W/↑</b> gas · <b>S/↓</b> brake · <b>A D / ← →</b> steer · <b>Shift</b> nitro · <b>C</b> camera</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys } from './g3d.js';
+import { makeStage, hash, clamp, lerp } from './rf/engine.js';
+import { THREE, loadKit, lightStage, setEnvI, buildStreet } from './rf/real.js';
+
+const W = () => innerWidth, H = () => innerHeight;
+const st = makeStage($('gl'), W(), H()); st.renderer.setPixelRatio(Math.min(1.5, devicePixelRatio || 1)); st.bloom.strength = .45; st.bloom.threshold = .85;
+addEventListener('resize', () => st.resize(W(), H())); st.resize(W(), H());
+const { scene, camera } = st; camera.far = 900; camera.updateProjectionMatrix();
+const kit = await loadKit(); lightStage(st, kit, { envI: .45, exposure: 1.05 });
+scene.background = new THREE.Color('#0a0c18'); scene.fog = new THREE.FogExp2('#12121f', .0075);
+scene.add(new THREE.HemisphereLight('#7f8fc0', '#2a2018', .2));
+const moon = new THREE.DirectionalLight('#b9c6ff', .45); moon.castShadow = true; moon.shadow.mapSize.set(2048, 2048); Object.assign(moon.shadow.camera, { left: -25, right: 25, top: 40, bottom: -40, near: 1, far: 120 }); moon.shadow.bias = -.0004; moon.shadow.normalBias = .04; scene.add(moon, moon.target);
+
+/* ---------- the endless boulevard: three 200 m city blocks that leapfrog ahead ---------- */
+const CL = 200, HALF = 11, RX = 7.3, chunks = [];
+for (let i = 0; i < 3; i++) { const g = new THREE.Group(); scene.add(g); const s = buildStreet(g, kit, { z0: -CL / 2, z1: CL / 2, half: HALF, floors: 6 + i });
+  // keep only a few real lights per block (they're expensive); the lamp heads still glow
+  s.lights.forEach((l, k) => { if (k % 3) l.parent.remove(l); else l.intensity = 700; });
+  // the props near the curb can be hit
+  g.position.z = -i * CL; chunks.push({ g, obs: [[-6.2, -20], [6.1, -48], [-6.3, 12], [6.0, 22]].map(([x, z]) => ({ x, z })) }); }
+
+/* ---------- cars: built from real materials (clear-coat paint, glass, rubber, chrome) ---------- */
+function makeCar(col, kind = 'car') {
+  const g = new THREE.Group(), L = kind === 'van' ? 5 : 4.4, Wd = kind === 'van' ? 2 : 1.85;
+  const paint = new THREE.MeshPhysicalMaterial({ color: col, metalness: .55, roughness: .32, clearcoat: 1, clearcoatRoughness: .06 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#2a3a52', metalness: .9, roughness: .04, clearcoat: 1 });
+  const prof = new THREE.Shape(), h0 = .32, h1 = kind === 'van' ? 1.25 : .95;
+  prof.moveTo(-L / 2 + .1, h0); prof.quadraticCurveTo(-L / 2 - .05, h0 + .1, -L / 2, h1 - .25); prof.quadraticCurveTo(-L / 2 + .02, h1 - .02, -L / 2 + .5, h1); prof.lineTo(L / 2 - 1.1, h1 + .02); prof.quadraticCurveTo(L / 2 - .2, h1 - .05, L / 2, h1 - .42); prof.quadraticCurveTo(L / 2 + .04, h0 + .05, L / 2 - .1, h0); prof.lineTo(-L / 2 + .1, h0);
+  const body = new THREE.Mesh(new THREE.ExtrudeGeometry(prof, { depth: Wd - .16, bevelEnabled: true, bevelThickness: .08, bevelSize: .08, bevelSegments: 4, curveSegments: 10 }), paint);
+  body.geometry.translate(0, 0, -(Wd - .16) / 2); body.rotation.y = -Math.PI / 2; body.castShadow = true; g.add(body);
+  const cab = new THREE.Shape(), c0 = h1 - .02, c1 = kind === 'van' ? 1.95 : 1.48, cl = kind === 'van' ? -L / 2 + .2 : -L / 2 + .75, cr = kind === 'van' ? L / 2 - 1.1 : L / 2 - 1.55;
+  cab.moveTo(cl, c0); cab.lineTo(cl + (kind === 'van' ? 0 : .35), c1); cab.lineTo(cr - .15, c1); cab.lineTo(cr + .55, c0); cab.lineTo(cl, c0);
+  const cabin = new THREE.Mesh(new THREE.ExtrudeGeometry(cab, { depth: Wd - .4, bevelEnabled: true, bevelThickness: .05, bevelSize: .05, bevelSegments: 3 }), glass);
+  cabin.geometry.translate(0, 0, -(Wd - .4) / 2); cabin.rotation.y = -Math.PI / 2; g.add(cabin);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(Wd - .42, .05, (cr - cl) - .3), paint); roof.position.set(0, c1 + .02, -((cl + cr) / 2 - .1)); g.add(roof);
+  const tyre = new THREE.MeshStandardMaterial({ color: '#151515', roughness: .9 }), rim = new THREE.MeshStandardMaterial({ color: '#c8ccd2', metalness: 1, roughness: .25 });
+  const wheels = [];
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const w = new THREE.Group(); const t = new THREE.Mesh(new THREE.CylinderGeometry(.36, .36, .26, 24), tyre); t.rotation.z = Math.PI / 2; w.add(t);
+    const r = new THREE.Mesh(new THREE.CylinderGeometry(.22, .22, .27, 12), rim); r.rotation.z = Math.PI / 2; w.add(r); w.position.set(x * (Wd / 2 - .08), .36, z * (L / 2 - .85)); g.add(w); wheels.push(w); }
+  const hl = new THREE.MeshBasicMaterial({ color: '#fff7e0', toneMapped: false }), tl = new THREE.MeshBasicMaterial({ color: '#ff2020', toneMapped: false });
+  for (const s of [-1, 1]) { const a = new THREE.Mesh(new THREE.BoxGeometry(.38, .12, .05), hl); a.position.set(s * (Wd / 2 - .3), h1 - .45, -L / 2 - .06); g.add(a);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(.4, .12, .05), tl); b.position.set(s * (Wd / 2 - .3), h1 - .3, L / 2 + .06); g.add(b); }
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(Wd - .9, .16, .04), new THREE.MeshStandardMaterial({ color: '#111', metalness: .8, roughness: .3 })); grille.position.set(0, h1 - .5, -L / 2 - .07); g.add(grille);
+  let bar = null; if (kind === 'police') { bar = new THREE.Group(); const r = new THREE.Mesh(new THREE.BoxGeometry(.5, .12, .25), new THREE.MeshBasicMaterial({ color: '#ff1a1a', toneMapped: false })), b = new THREE.Mesh(new THREE.BoxGeometry(.5, .12, .25), new THREE.MeshBasicMaterial({ color: '#1a5cff', toneMapped: false })); r.position.x = -.27; b.position.x = .27; bar.add(r, b); bar.position.set(0, c1 + .1, -((cl + cr) / 2 - .1)); g.add(bar);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(Wd + .02, .22, L * .7), new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: .4 })); stripe.position.y = h0 + .3; g.add(stripe); }
+  scene.add(g); return { g, wheels, bar, L, Wd, paint };
+}
+
+/* ---------- the player's car + headlights ---------- */
+const RIDES = [{ id: 'blue', n: 'Midnight GT', c: '#1d4ed8', top: 62, acc: 15, grip: 1 }, { id: 'red', n: 'Red Fury', c: '#b91c1c', top: 70, acc: 13, grip: .9, cost: 300 }, { id: 'yel', n: 'Taxi Turbo', c: '#eab308', top: 58, acc: 17, grip: 1.15, cost: 200 }, { id: 'blk', n: 'Shadow', c: '#111318', top: 76, acc: 14, grip: 1, cost: 800 }];
+let own = LS.get('gwOwn', ['blue']), ride = LS.get('gwRide', 'blue');
+const me = makeCar('#1d4ed8'); const hlL = new THREE.SpotLight('#fff2d6', 260, 70, .42, .5, 1.6), hlR = hlL.clone(); for (const [l, x] of [[hlL, -.6], [hlR, .6]]) { l.position.set(x, .8, -2.2); me.g.add(l); const t = new THREE.Object3D(); t.position.set(x * 1.5, 0, -22); me.g.add(t); l.target = t; }
+const brakeL = new THREE.PointLight('#ff2020', 0, 6, 2); brakeL.position.set(0, .8, 2.6); me.g.add(brakeL);
+const flame = new THREE.Mesh(new THREE.ConeGeometry(.16, 1, 12), new THREE.MeshBasicMaterial({ color: '#7cf', transparent: true, opacity: .9, blending: THREE.AdditiveBlending, toneMapped: false })); flame.rotation.x = Math.PI / 2; flame.position.set(0, .45, 2.75); flame.visible = false; me.g.add(flame);
+
+/* ---------- traffic, cops, pickups ---------- */
+const TCOL = ['#e5e7eb', '#374151', '#7f1d1d', '#1e3a8a', '#14532d', '#a16207', '#4c1d95', '#0f172a', '#9ca3af'];
+const traffic = []; for (let i = 0; i < 16; i++) { const k = i % 5 === 0 ? 'van' : 'car', c = makeCar(TCOL[i % TCOL.length], k); traffic.push({ c, x: 0, z: 0, v: 0, lane: 0, on: false }); }
+const cops = []; for (let i = 0; i < 4; i++) { const c = makeCar('#0f172a', 'police'); c.g.visible = false; const L = new THREE.PointLight('#ff2020', 0, 14, 2); L.position.y = 2.2; c.g.add(L); cops.push({ c, L, x: 0, z: 0, v: 0, on: false, hitCd: 0 }); }
+const cashM = new THREE.MeshStandardMaterial({ color: '#22c55e', emissive: '#16a34a', emissiveIntensity: 1.3, metalness: .3, roughness: .3 });
+const pick = []; for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(.9, .5, .4), cashM); m.castShadow = true; scene.add(m); pick.push({ m, x: 0, z: 0, on: false }); }
+const box = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2), new THREE.MeshStandardMaterial({ color: '#b45309', emissive: '#f59e0b', emissiveIntensity: .5, roughness: .8 })); scene.add(box); box.visible = false;
+const beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 40, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#fbbf24', transparent: true, opacity: .18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); scene.add(beacon); beacon.visible = false;
+const LANES = [-5.6, -1.9, 1.9, 5.6];   // two lanes each way: left two come toward you
+
+/* ---------- state ---------- */
+let G = null, camMode = 0;
+const touch = matchMedia('(pointer:coarse)').matches; if (touch) $('tc').style.display = 'block';
+const tb = {}; for (const [id, k] of [['tL', 'l'], ['tR', 'r'], ['tB', 'b'], ['tG', 'g'], ['tN', 'n']]) { const e = $(id); e.addEventListener('pointerdown', ev => { ev.preventDefault(); tb[k] = 1; }); for (const u of ['pointerup', 'pointercancel', 'pointerleave']) e.addEventListener(u, () => tb[k] = 0); }
+addEventListener('keydown', e => { if (e.code === 'KeyC') camMode = (camMode + 1) % 3; });
+function carsUI() { $('cars').innerHTML = RIDES.map(r => `<button class="btn ghost" data-r="${r.id}" style="${r.id === ride ? 'outline:3px solid #fde047' : ''}"><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:${r.c};vertical-align:middle"></span> ${r.n}<small>${own.includes(r.id) ? 'top ' + Math.round(r.top * 3.6) + ' km/h' : '🔒 ' + r.cost + ' 🪙'}</small></button>`).join('');
+  $('cars').querySelectorAll('[data-r]').forEach(b => b.onclick = () => { const r = RIDES.find(x => x.id === b.dataset.r); if (!own.includes(r.id)) { const bal = window.RRCOIN ? RRCOIN.get() : 0; if (bal < r.cost) { show('Not enough coins yet!', 1.2); return; } try { RRCOIN.add(-r.cost, 'Getaway City car'); } catch (e) {} own.push(r.id); LS.set('gwOwn', own); } ride = r.id; LS.set('gwRide', ride); carsUI(); }); }
+carsUI(); document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => start(b.dataset.m));
+$('lb').onclick = () => showBoards(); boards('getaway', [['gwchase', '🚨 Getaway · best distance', 'max'], ['gwdeliver', '📦 Rush Delivery · deliveries', 'max']]);
+const R = LS.get('gwRec', { chase: 0, deliver: 0 }); $('rec').textContent = R.chase || R.deliver ? `Best getaway ${R.chase} m · best deliveries ${R.deliver}` : '';
+
+function start(mode) {
+  const r = RIDES.find(x => x.id === ride); me.paint.color.set(r.c);
+  G = { mode, r, x: 1.9, z: 0, v: 0, yaw: 0, steer: 0, hp: 100, nos: 1, cash: 0, dist: 0, t: 0, heat: 0, over: false, near: 0, del: 0, timer: 60, nextCop: 6, crashT: 0 };
+  traffic.forEach((t, i) => spawnTraffic(t, -40 - i * 28 - Math.random() * 15)); cops.forEach(c => { c.on = false; c.c.g.visible = false; });
+  pick.forEach((p, i) => placePick(p, -60 - i * 70)); if (mode === 'deliver') placeBox(); else { box.visible = beacon.visible = false; }
+  chunks.forEach((c, i) => c.g.position.z = -i * CL + CL / 2 - 20);
+  $('menu').style.display = 'none'; $('wantP').style.display = mode === 'chase' ? '' : 'none'; show(mode === 'chase' ? '🚨 Go go go!' : mode === 'deliver' ? '📦 Get the package to the glowing spot!' : '🌃 Enjoy the ride', 1.6);
+  startEngine();
+}
+function spawnTraffic(t, z) { const lane = Math.floor(Math.random() * 4); t.lane = lane; t.x = LANES[lane]; t.z = z; t.v = lane < 2 ? -(12 + Math.random() * 6) : 9 + Math.random() * 8; t.on = true; t.c.g.rotation.y = lane < 2 ? Math.PI : 0; t.nearDone = false; }
+function placePick(p, z) { p.x = LANES[Math.floor(Math.random() * 4)] + (Math.random() - .5); p.z = z; p.on = true; p.m.visible = true; }
+function placeBox() { G.bx = (Math.random() < .5 ? -1 : 1) * (3 + Math.random() * 3); G.bz = G.z - 300 - Math.random() * 200; box.visible = beacon.visible = true; }
+
+/* ---------- engine sound: a filtered sawtooth that follows the speed ---------- */
+let AC, osc, gain, filt; function startEngine() { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (osc) return; osc = AC.createOscillator(); osc.type = 'sawtooth'; filt = AC.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 500; gain = AC.createGain(); gain.gain.value = 0; osc.connect(filt).connect(gain).connect(AC.destination); osc.start(); } catch (e) {} }
+let sirenOn = false;
+
+function crash(power, msg) { if (G.crashT > 0) return; G.crashT = .6; G.hp -= power; G.v *= .35; noise(.35, .12); tone(80, .3, 'square', .06); G.shake = 1; if (msg) show(msg, .9); if (G.hp <= 0) end(G.mode === 'chase' ? '💥 Wrecked!' : '💥 Car wrecked!'); }
+function end(why) {
+  if (G.over) return; G.over = true; const d = Math.round(G.dist), m = G.mode; let coins = Math.round(G.cash + d / 25 + G.del * 40); coins = Math.min(coins, 600); pay(coins, 'Getaway City');
+  const r = LS.get('gwRec', { chase: 0, deliver: 0 }); if (m === 'chase') { r.chase = Math.max(r.chase, d); post('gwchase', d, d + ' m'); } if (m === 'deliver') { r.deliver = Math.max(r.deliver, G.del); post('gwdeliver', G.del, G.del + ' deliveries'); } LS.set('gwRec', r);
+  result('getaway', { mode: m, dist: d, del: G.del, coins }); show(why, 2); if (gain) gain.gain.value = 0;
+  setTimeout(() => { $('menu').style.display = ''; $('rec').innerHTML = `<b style="font-size:20px;color:#fde047">${why}</b><br>${d} m · ${m === 'deliver' ? G.del + ' deliveries · ' : ''}+${coins} coins<br>Best getaway ${r.chase} m · best deliveries ${r.deliver}`; }, 1600);
+}
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(0, 3, 8), camL = new THREE.Vector3(), v3 = new THREE.Vector3(); let last = performance.now(), idle = 0;
+function step(dt) {
+  const g = G; g.t += dt; g.crashT -= dt;
+  const gas = !g.over && (keys.has('KeyW') || keys.has('ArrowUp') || tb.g), brk = !g.over && (keys.has('KeyS') || keys.has('ArrowDown') || tb.b);
+  const st_ = g.over ? 0 : ((keys.has('KeyD') || keys.has('ArrowRight') || tb.r) ? 1 : 0) - ((keys.has('KeyA') || keys.has('ArrowLeft') || tb.l) ? 1 : 0);
+  const nos = !g.over && (keys.has('ShiftLeft') || keys.has('ShiftRight') || tb.n) && g.nos > .02;
+  const top = g.r.top * (nos ? 1.3 : 1);
+  if (gas) g.v += (nos ? g.r.acc * 1.8 : g.r.acc * (1 - g.v / top)) * dt; else if (brk) g.v -= (g.v > 0 ? 30 : 6) * dt; else g.v -= g.v * .25 * dt;
+  g.v = clamp(g.v, -8, top); if (nos) g.nos = Math.max(0, g.nos - dt * .3); else g.nos = Math.min(1, g.nos + dt * .05);
+  g.steer = lerp(g.steer, st_, Math.min(1, dt * 7)); const grip = g.r.grip * clamp(1.4 - g.v / 90, .55, 1.2);
+  g.yaw = lerp(g.yaw, -g.steer * .32 * grip, Math.min(1, dt * 5)); g.x += -Math.sin(g.yaw) * g.v * dt * 1.0; g.z -= Math.cos(g.yaw) * g.v * dt;
+  if (Math.abs(g.x) > RX) { if (Math.abs(g.v) > 12) crash(6, '🧱 Hit the curb!'); g.x = Math.sign(g.x) * RX; g.v *= .97; }
+  g.dist = Math.max(g.dist, -g.z);
+  // leapfrog blocks
+  for (const c of chunks) if (c.g.position.z - CL / 2 > g.z + 60) c.g.position.z -= CL * chunks.length;
+  // parked cars along the curb
+  for (const c of chunks) for (const o of c.obs) { const ox = o.x, oz = o.z + c.g.position.z; if (Math.abs(ox - g.x) < 1.9 && Math.abs(oz - g.z) < 3.9) { crash(15, '💥 Smashed a parked car!'); g.x += Math.sign(g.x - ox) * .6; } }
+  // traffic
+  for (const t of traffic) { t.z -= t.v * dt; if (t.z > g.z + 30 || t.z < g.z - 400) spawnTraffic(t, g.z - 250 - Math.random() * 150);
+    t.c.g.position.set(t.x, 0, t.z); t.c.wheels.forEach(w => w.rotation.x -= t.v * dt / .36);
+    const dx = Math.abs(t.x - g.x), dz = Math.abs(t.z - g.z);
+    if (dx < 1.85 && dz < 4.3) { crash(t.lane < 2 ? 30 : 18, t.lane < 2 ? '💥 Head-on!' : '💥 Rear-ended!'); t.z -= 6 * Math.sign(g.z - t.z || 1) * -1; }
+    else if (!t.nearDone && dz < 2 && dx < 3 && g.v > 25) { t.nearDone = true; g.cash += 10; g.near++; show('😮 Close call! +10', .7); tone(990, .08, 'triangle', .05); } }
+  // cash pickups
+  for (const p of pick) { if (p.z > g.z + 20) placePick(p, g.z - 300 - Math.random() * 300); p.m.position.set(p.x, .7 + Math.sin(g.t * 3 + p.z) * .15, p.z); p.m.rotation.y += dt * 2;
+    if (p.m.visible && Math.abs(p.x - g.x) < 1.6 && Math.abs(p.z - g.z) < 2.6) { p.m.visible = false; g.cash += 25; tone(1320, .1, 'sine', .06); show('💵 +25', .5); } }
+  // delivery
+  if (g.mode === 'deliver' && !g.over) { g.timer -= dt; box.position.set(g.bx, .6 + Math.sin(g.t * 2) * .1, g.bz); box.rotation.y += dt; beacon.position.set(g.bx, 20, g.bz);
+    const d = Math.round(g.z - g.bz); $('arrow').textContent = d > 0 ? `📦 ${d} m to go · ⏱ ${Math.ceil(g.timer)} s` : '⬅ You passed it! Turn back… (brake to reverse)';
+    if (Math.abs(g.bx - g.x) < 3 && Math.abs(g.bz - g.z) < 4 && Math.abs(g.v) < 30) { g.del++; g.timer += 25; g.cash += 40; show(`📦 Delivered! +40 · +25 s`, 1.2); tone(660, .15, 'triangle', .07); setTimeout(() => tone(990, .2, 'triangle', .07), 120); placeBox(); }
+    if (g.timer <= 0) end(`⏱ Time's up! ${g.del} deliveries`); } else $('arrow').textContent = g.mode === 'chase' && !g.over ? (cops.some(c => c.on) ? '🚨 Lose the cops — get 200 m ahead!' : '') : '';
+  // police
+  if (g.mode === 'chase' && !g.over) { g.nextCop -= dt; g.heat = Math.min(5, 1 + Math.floor(g.dist / 700)); $('want').textContent = '★'.repeat(g.heat);
+    const active = cops.filter(c => c.on).length; if (g.nextCop <= 0 && active < Math.min(4, g.heat)) { const c = cops.find(c => !c.on); c.on = true; c.c.g.visible = true; c.x = LANES[2 + Math.floor(Math.random() * 2)]; c.z = g.z + 70; c.v = g.v; c.hitCd = 0; g.nextCop = 9 - g.heat; show('🚨 Police!', 1); }
+    for (const c of cops) { if (!c.on) continue; const want = g.r.top * (.86 + g.heat * .03); const gap = c.z - g.z; c.v = lerp(c.v, gap > 12 ? want * 1.12 : want * .9, dt * 1.5); c.z -= c.v * dt; c.x = lerp(c.x, g.x + (gap < 10 ? Math.sign(c.x - g.x || 1) * .2 : 0), dt * (1.2 + g.heat * .2)); c.hitCd -= dt;
+      c.c.g.position.set(c.x, 0, c.z); c.c.g.rotation.y = (c.x - g.x) * .02; c.c.wheels.forEach(w => w.rotation.x -= c.v * dt / .36); const fl = Math.floor(g.t * 6) % 2; c.c.bar.children[0].visible = !!fl; c.c.bar.children[1].visible = !fl; c.L.color.set(fl ? '#ff2020' : '#2050ff'); c.L.intensity = 40;
+      if (Math.abs(c.x - g.x) < 1.9 && Math.abs(c.z - g.z) < 4.2 && c.hitCd <= 0) { c.hitCd = 1.2; crash(16, '🚓 Rammed by the cops!'); c.v *= .5; }
+      for (const t of traffic) if (Math.abs(t.x - c.x) < 1.9 && Math.abs(t.z - c.z) < 4.2) { c.v *= .3; c.z += 5; }
+      if (gap > 200) { c.on = false; c.c.g.visible = false; g.cash += 30; show('😎 Lost one! +30', 1); } } }
+  const siren = cops.some(c => c.on && Math.abs(c.z - g.z) < 120) && !g.over; if (siren && Math.floor(g.t * 2) !== Math.floor((g.t - dt) * 2)) tone(Math.floor(g.t * 2) % 2 ? 720 : 960, .45, 'sine', .025);
+  // car pose + effects
+  me.g.position.set(g.x, 0, g.z); me.g.rotation.set(0, g.yaw + g.steer * .02, -g.steer * Math.min(1, g.v / 60) * .05); me.wheels.forEach((w, i) => { w.rotation.x -= g.v * dt / .36; if (i < 2) w.rotation.y = -g.steer * .45; });
+  flame.visible = !!(nos && gas); flame.scale.set(1, .7 + Math.random() * .6, 1); brakeL.intensity = brk ? 30 : 0;
+  if (gain) { gain.gain.value = g.over ? 0 : .035; osc.frequency.value = 45 + Math.abs(g.v) * 2.2 + (nos ? 30 : 0); filt.frequency.value = 400 + Math.abs(g.v) * 18; }
+  // camera: chase / far chase / hood
+  const kph = Math.abs(g.v) * 3.6, back = camMode === 1 ? 11 : 6.5, up = camMode === 1 ? 4.2 : 2.4;
+  if (camMode === 2) { camera.position.set(g.x, 1.25, g.z - 1.2); camL.set(g.x - Math.sin(g.yaw) * 20, 1, g.z - Math.cos(g.yaw) * 20); }
+  else { v3.set(g.x + Math.sin(g.yaw) * back, up, g.z + Math.cos(g.yaw) * back + kph * .012); camP.lerp(v3, Math.min(1, dt * 6)); camera.position.copy(camP); camL.set(g.x, 1, g.z - 8); }
+  if (g.shake > 0) { camera.position.x += (Math.random() - .5) * g.shake * .4; camera.position.y += (Math.random() - .5) * g.shake * .3; g.shake -= dt * 2.5; }
+  camera.lookAt(camL); const fov = 58 + Math.min(20, kph / 9) + (nos ? 6 : 0); if (Math.abs(camera.fov - fov) > .2) { camera.fov = lerp(camera.fov, fov, .1); camera.updateProjectionMatrix(); }
+  moon.target.position.set(g.x, 0, g.z - 10); moon.position.set(g.x - 25, 50, g.z + 15);
+  $('spd').innerHTML = Math.round(kph) + '<small> km/h</small>'; $('nosI').style.width = g.nos * 100 + '%'; $('hp').textContent = '🚗 ' + Math.max(0, Math.round(g.hp)) + '%'; $('dist').textContent = Math.round(g.dist); $('sc').textContent = Math.round(g.cash);
+}
+$('load').remove(); setEnvI(scene, .45);
+function frame(now) { const dt = Math.min(.033, (now - last) / 1000); last = now;
+  if (G) step(dt); else { idle += dt; me.g.position.set(1.9, 0, -idle * 6 % 150); camera.position.set(6 + Math.sin(idle * .2) * 2, 2.2, me.g.position.z - 6); camera.lookAt(me.g.position.x, .8, me.g.position.z); }
+  st.composer.render(); requestAnimationFrame(frame); }
+requestAnimationFrame(t => { last = t; frame(t); });
+if (TEST) window.__GW = { get G() { return G; }, start, step };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
