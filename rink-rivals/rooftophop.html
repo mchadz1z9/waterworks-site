@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Rooftop Hopper</title>
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#0a0d1a;--bgc:#0a0d1a;--acc:#38bdf8;--m1:#38bdf855;--m2:#0a0d1aee;--b1:#38bdf8;--b2:#f59e0b}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Climbing the fire escape… 🏙️</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script><script>/* show the menu straight away and load the 3D world behind it: taps on the menu wait, then run the moment it's ready */(function(){var l=document.getElementById('load');if(!l)return;l.classList.add('mini');var q=[],ready=false;function hint(){var m=document.getElementById('menu');if(!m)return;var b=m.querySelector('.box')||m,h=document.getElementById('ldHint');if(!h){h=document.createElement('div');h.id='ldHint';b.appendChild(h);}h.textContent='\u23f3 Starting as soon as the 3D world is loaded\u2026';}document.addEventListener('click',function(e){if(ready||!document.getElementById('load'))return;var m=document.getElementById('menu'),t=e.target.closest&&e.target.closest('button,[data-d],[data-m]');if(!m||!t||!m.contains(t))return;e.preventDefault();e.stopImmediatePropagation();q.push(t);hint();},true);var mo=new MutationObserver(function(){if(document.getElementById('load'))return;mo.disconnect();ready=true;var h=document.getElementById('ldHint');if(h)h.remove();setTimeout(function(){q.forEach(function(t){try{t.click()}catch(e){}})},60);});mo.observe(document.body,{childList:true,subtree:true});})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="hud" style="display:none"><span class="pill">⬆️ <b id="ht">0</b> m</span><span class="pill">🪙 <b id="cn">0</b></span><span class="pill">🏆 <b id="bs">0</b> m</span></div>
+<div id="menu"><div class="box">
+  <h1>ROOFTOP HOPPER</h1>
+  <p>Bounce up the side of a city tower at night, ledge by ledge. You jump by yourself: just steer left and right. 🟫 Cracked planks break, 🔩 beams slide, 🟢 springs launch you sky high and 🎈 balloons float you up. Don't fall!</p>
+  <div class="row" id="who"></div>
+  <div class="row"><button class="btn" id="play">⬆️ Start hopping</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys"><b>←/→</b> or <b>A/D</b> to steer · on a phone hold the <b>◀ ▶</b> buttons · go off one side to come back on the other</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { boot, sun, person, drive, pads, menu, run, canvasTex, setEnvI, $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys, THREE, hash, clamp, lerp, touch, W, H } from './rf/play.js';
+
+const G = await boot({ night: true, fov: 50, exposure: 1.05, envI: .4, bg: '#070a16', bloom: .3 });
+const { scene, camera, pbr } = G;
+const XW = 4.6;   // half width of the climb; going past it wraps you to the other side
+
+/* ---------- the tower wall and the city below ---------- */
+const brick = pbr('brick_wall_09', 5, 60, { color: '#b9a89a' });
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(14, 600), brick); wall.position.set(0, 290, -1.2); wall.receiveShadow = true; scene.add(wall);
+// rows of lit windows on the wall
+const winT = canvasTex(256, 512, (x, w, h) => { x.clearRect(0, 0, w, h); for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) { const lit = hash(r * 7 + c * 3) < .55; x.fillStyle = '#1b1f2a'; x.fillRect(30 + c * 120, 30 + r * 120, 80, 90); x.fillStyle = lit ? (hash(r + c) < .5 ? '#ffd28a' : '#c7dcff') : '#0c0f18'; x.fillRect(36 + c * 120, 36 + r * 120, 68, 78); x.fillStyle = '#9ca3af'; x.fillRect(30 + c * 120, 120 + r * 120, 80, 6); } }, [3, 70]);
+const wins = new THREE.Mesh(new THREE.PlaneGeometry(14, 600), new THREE.MeshStandardMaterial({ map: winT, transparent: true, emissive: '#ffffff', emissiveMap: winT, emissiveIntensity: .22, roughness: .4, color: '#9aa3b5' })); wins.position.set(0, 290, -1.18); scene.add(wins);
+const street = new THREE.Mesh(new THREE.PlaneGeometry(60, 30), pbr('asphalt_02', 6, 3)); street.rotation.x = -Math.PI / 2; street.position.set(0, -.05, 8); street.receiveShadow = true; scene.add(street);
+// a skyline far behind
+const sky = canvasTex(1024, 512, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#050816'); g.addColorStop(1, '#1e1b4b'); x.fillStyle = g; x.fillRect(0, 0, w, h); for (let i = 0; i < 160; i++) { x.fillStyle = `rgba(255,255,255,${hash(i) * .8})`; x.fillRect(hash(i + 1) * w, hash(i + 2) * h * .6, 2, 2); } for (let i = 0; i < 40; i++) { const bw = 20 + hash(i + 4) * 50, bh = 80 + hash(i + 5) * 240, bx = hash(i + 6) * w; x.fillStyle = '#0d1226'; x.fillRect(bx, h - bh, bw, bh); for (let wy = h - bh + 6; wy < h; wy += 10) for (let wx = bx + 3; wx < bx + bw - 3; wx += 8) if (hash(wx + wy * 3) < .3) { x.fillStyle = '#ffcf8a'; x.fillRect(wx, wy, 3, 4); } } });
+const back = new THREE.Mesh(new THREE.PlaneGeometry(220, 110), new THREE.MeshBasicMaterial({ map: sky, fog: false })); back.position.set(0, 30, -80); scene.add(back);
+scene.add(new THREE.HemisphereLight('#9fb0ff', '#1a1410', .55));
+const key = sun(G, { color: '#ffe7c4', i: 1.6, pos: [4, 9, 10], size: 9 });
+
+/* ---------- platforms ---------- */
+const woodM = new THREE.MeshStandardMaterial({ color: '#8a5a33', roughness: .7 }), crackM = new THREE.MeshStandardMaterial({ color: '#5b3a22', roughness: .9 }), steelM = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: .85, roughness: .3 }), acM = new THREE.MeshStandardMaterial({ color: '#d1d5db', metalness: .4, roughness: .5 });
+const plankG = new THREE.BoxGeometry(1.7, .18, 1), acG = new THREE.BoxGeometry(1.3, .7, .9), springG = new THREE.CylinderGeometry(.16, .16, .32, 12), springM = new THREE.MeshStandardMaterial({ color: '#22c55e', emissive: '#14532d', emissiveIntensity: .8, metalness: .5 });
+const balloonM = new THREE.MeshPhysicalMaterial({ color: '#ef4444', roughness: .15, clearcoat: 1 }), coinG = new THREE.TorusGeometry(.2, .06, 8, 20), coinM = new THREE.MeshStandardMaterial({ color: '#fbbf24', metalness: 1, roughness: .25, emissive: '#7a5200', emissiveIntensity: .6 });
+const PF = [], COINS = [], BALLOONS = [];
+function addPlat(x, y, kind) { let m; if (kind === 'ac') { m = new THREE.Group(); const b = new THREE.Mesh(acG, acM); b.position.y = -.35; b.castShadow = true; m.add(b); const fan = new THREE.Mesh(new THREE.CircleGeometry(.24, 16), new THREE.MeshStandardMaterial({ color: '#374151' })); fan.position.set(0, -.35, .46); m.add(fan); }
+  else { m = new THREE.Mesh(plankG, kind === 'crack' ? crackM : kind === 'move' ? steelM : woodM); m.castShadow = m.receiveShadow = true; }
+  m.position.set(x, y, -.4); scene.add(m); const p = { m, x, y, kind, w: kind === 'ac' ? 1.3 : 1.7, broken: 0, dir: Math.random() < .5 ? -1 : 1, sp: 1.2 + Math.random() * 1.5 };
+  if (kind === 'spring') { const s = new THREE.Mesh(springG, springM); s.position.set((Math.random() - .5) * .9, .25, 0); m.add(s); p.sx = s.position.x; p.spring = s; }
+  PF.push(p); return p; }
+function addCoin(x, y) { const m = new THREE.Mesh(coinG, coinM); m.position.set(x, y, -.2); scene.add(m); COINS.push({ m, x, y }); }
+function addBalloon(x, y) { const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.SphereGeometry(.3, 16, 12), balloonM); b.scale.y = 1.2; g.add(b); const s = new THREE.Mesh(new THREE.CylinderGeometry(.005, .005, .8), new THREE.MeshBasicMaterial({ color: '#ddd' })); s.position.y = -.7; g.add(s); g.position.set(x, y, -.2); scene.add(g); BALLOONS.push({ m: g, x, y }); }
+function clearAll() { for (const a of [PF, COINS, BALLOONS]) { for (const o of a) scene.remove(o.m); a.length = 0; } }
+let topY = 0;
+function fill(upto) { while (topY < upto) { const h = Math.max(0, topY), gap = clamp(1.25 + h / 160, 1.25, 2.55) * (.75 + Math.random() * .45); topY += gap; const x = (Math.random() * 2 - 1) * (XW - 1);
+    const r = Math.random(), lvl = h / 100; let kind = 'wood';
+    if (r < .08 + lvl * .02) kind = 'spring'; else if (r < .22 + lvl * .06) kind = 'move'; else if (r < .32 + lvl * .07) kind = 'crack'; else if (r < .45) kind = 'ac';
+    addPlat(x, topY, kind); if (kind === 'crack') { topY += .5; addPlat((Math.random() * 2 - 1) * (XW - 1), topY, 'wood'); }
+    if (Math.random() < .25) addCoin(x + (Math.random() - .5), topY + .9); if (Math.random() < .015 && topY > 30) addBalloon((Math.random() * 2 - 1) * (XW - 1.5), topY + 1.5); } }
+
+/* ---------- climber ---------- */
+const LOOKS = { kai: { base: 'soldier', n: 'Kai', tint: '#ffe2c4' }, mia: { base: 'michelle', n: 'Mia' }, bolt: { base: 'xbot', n: 'Bolt', glow: '#38bdf8', tint: '#30343c' } };
+let pick = LS.get('rhWho', 'mia'); if (!LOOKS[pick]) pick = 'mia';
+$('who').innerHTML = Object.entries(LOOKS).map(([k, l]) => `<button class="btn ghost" data-w="${k}">${k === 'bolt' ? '🤖' : k === 'mia' ? '👟' : '🧢'} ${l.n}</button>`).join('');
+const MEN = {}; for (const k in LOOKS) { MEN[k] = person(G, LOOKS[k]); MEN[k].g.visible = false; }
+const markWho = () => { for (const b of document.querySelectorAll('[data-w]')) b.style.outline = b.dataset.w === pick ? '3px solid #fde047' : ''; for (const k in MEN) MEN[k].g.visible = k === pick; };
+for (const b of document.querySelectorAll('[data-w]')) b.onclick = () => { pick = b.dataset.w; LS.set('rhWho', pick); markWho(); tone(620, .05); }; markWho();
+const C = () => MEN[pick];
+
+/* ---------- game ---------- */
+let S = { mode: 'menu', t: 0 };
+const P = pads({ stick: false, buttons: [{ id: 'bR', label: '▶', color: '#2563ebcc', big: true }, { id: 'bL', label: '◀', color: '#2563ebcc', big: true }] });
+{ const a = $('acts'); a.style.flexDirection = 'row'; a.style.left = '12px'; a.style.justifyContent = 'space-between'; a.style.flexDirection = 'row-reverse'; a.style.bottom = 'max(70px, calc(env(safe-area-inset-bottom) + 60px))'; }
+function start() { clearAll(); topY = 0; addPlat(0, 0, 'wood'); fill(30); menu(false); P.show(true); S = { mode: 'play', t: 0, x: 0, y: .1, vx: 0, vy: 11, best: 0, coins: 0, camY: 0, float: 0, land: 0, face: 1 }; show('Hop! ⬆️', .7); tone(660, .15, 'triangle', .05, 990); }
+$('play').onclick = start; $('lb').onclick = () => showBoards(); boards('rooftophop', [['rhheight', '🏙️ Rooftop Hopper · highest climb (m)', 'max']]);
+const best0 = () => LS.get('rhBest', 0); $('bs').textContent = best0(); { const b = best0(); if (b) $('rec').innerHTML = `Highest climb: <b>${b} m</b>`; }
+function over() { S.mode = 'over'; P.show(false); noise(.25, .06); tone(300, .6, 'triangle', .05, 90); const h = Math.round(S.best), coins = S.coins, earn = Math.round(h / 6 + coins * 2);
+  pay(earn, 'Rooftop Hopper'); const b = best0(); if (h > b) LS.set('rhBest', h); post('rhheight', h, h + ' m'); result('rooftophop', { score: h, coins });
+  show(h > b && b ? 'New record! 🎉' : 'Whoops! 🫣', 1.6); S.after = 2;
+  S.endHtml = `<b style="font-size:20px;color:#fde047">${h} m</b> · 🪙 ${coins} coins · +${earn} arcade coins<br>Highest climb: ${Math.max(b, h)} m${h > b && b ? ' (new record!)' : ''}`; }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(0, 3, 11);
+function step(dt) { S.t += dt; const c = C();
+  for (const co of COINS) co.m.rotation.y += dt * 3; for (const b of BALLOONS) b.m.position.y = b.y + Math.sin(S.t * 2 + b.x) * .1;
+  if (S.mode === 'menu') { c.g.position.set(0, 0, 0); c.g.rotation.y = Math.sin(S.t * .4) * .5; drive(c, dt, 0, 'none'); camera.position.set(0, 2.2, 7); camera.lookAt(0, 1.6, 0); key.follow(0, 0); key.position.y = 9; return; }
+  if (S.mode === 'over') { S.after -= dt; if (S.after <= 0) { S.mode = 'menu'; menu(true); $('rec').innerHTML = S.endHtml; c.g.position.set(0, 0, 0); return; } }
+  // steering
+  const dir = (keys.has('ArrowRight') || keys.has('KeyD') || P.held.bR ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('KeyA') || P.held.bL ? 1 : 0);
+  if (S.mode === 'play') { S.vx = lerp(S.vx, dir * 6.2, Math.min(1, dt * 7)); if (dir) S.face = dir; }
+  // gravity, balloons slow the fall and lift you
+  if (S.float > 0) { S.float -= dt; S.vy = Math.min(S.vy + 30 * dt, 7.5); } else S.vy -= 22 * dt;
+  const py = S.y; S.x += S.vx * dt; S.y += S.vy * dt;
+  if (S.x > XW + .3) S.x = -XW - .3; if (S.x < -XW - .3) S.x = XW + .3;
+  // land on platforms only while falling
+  if (S.mode === 'play' && S.vy < 0) for (const p of PF) { if (p.broken) continue; const top = p.y + (p.kind === 'ac' ? 0 : .09); if (py >= top - .02 && S.y <= top && Math.abs(S.x - p.x) < p.w / 2 + .15) {
+      if (p.kind === 'crack') { p.broken = 1; noise(.12, .05); tone(180, .1, 'square', .03); continue; }
+      S.y = top; if (p.kind === 'spring' && Math.abs(S.x - (p.x + p.sx)) < .55) { S.vy = 19; p.spring.scale.y = .4; tone(520, .3, 'sine', .05, 1400); show('BOING! 🟢', .5); } else { S.vy = 11; tone(380 + Math.min(500, S.best * 2), .06, 'sine', .03); }
+      S.land = .12; break; } }
+  for (const p of PF) { if (p.kind === 'move' && !p.broken) { p.x += p.dir * p.sp * dt; if (Math.abs(p.x) > XW - .9) { p.x = Math.sign(p.x) * (XW - .9); p.dir *= -1; } }
+    if (p.broken) { p.broken += dt; p.m.position.y -= dt * 6 * p.broken; p.m.rotation.z += dt * 2; } else p.m.position.y = p.y;
+    p.m.position.x = p.x; if (p.spring) p.spring.scale.y = lerp(p.spring.scale.y, 1, dt * 8); }
+  for (let i = COINS.length - 1; i >= 0; i--) { const co = COINS[i]; if (Math.hypot(co.x - S.x, co.y - (S.y + .9)) < .7) { S.coins++; scene.remove(co.m); COINS.splice(i, 1); tone(1320, .08, 'sine', .04); tone(1760, .1, 'sine', .03); } }
+  for (let i = BALLOONS.length - 1; i >= 0; i--) { const b = BALLOONS[i]; if (Math.hypot(b.x - S.x, b.y - (S.y + 1)) < .8) { S.float = 2.4; scene.remove(b.m); BALLOONS.splice(i, 1); show('Float away! 🎈', .8); tone(880, .3, 'sine', .04, 1200); } }
+  S.best = Math.max(S.best, S.y); fill(S.best + 30);
+  // clean up far below
+  for (const a of [PF, COINS, BALLOONS]) for (let i = a.length - 1; i >= 0; i--) if (a[i].y < S.camY - 12 || (a[i].broken && a[i].broken > 2)) { scene.remove(a[i].m); a.splice(i, 1); }
+  $('ht').textContent = Math.round(S.best); $('cn').textContent = S.coins;
+  if (S.mode === 'play' && S.y < S.camY - 6.5) over();
+  // climber
+  S.land = Math.max(0, S.land - dt); const up = S.vy > 0, pose = S.mode === 'over' ? 'scared' : S.float > 0 ? 'castUp' : S.land > 0 ? 'land' : up ? 'fly' : 'reach';
+  c.g.position.set(S.x, S.y, 0); c.g.rotation.y = lerp(c.g.rotation.y, S.face * 1.1, Math.min(1, dt * 10)); drive(c, dt, 0, pose, { clip: 'idle', pw: S.land > 0 ? .6 : .85 });
+  // camera only goes up
+  const tall = H() > W(); if (S.mode === 'play') S.camY = Math.max(S.camY, S.y - (tall ? 1.5 : 1)); camP.set(0, S.camY + (tall ? 3.8 : 2.4), tall ? 13 : 9.5);
+  camera.position.lerp(camP, Math.min(1, dt * 6)); camera.lookAt(0, camera.position.y - (tall ? .9 : .6), 0); back.position.y = camera.position.y * .9 + 20; key.follow(S.x, 0); key.position.y = S.camY + 9; key.target.position.y = S.camY; }
+G.ready(); for (const m of [woodM, crackM, steelM, acM, springM, balloonM, coinM]) m.envMapIntensity = G.envI; run(G, step);
+if (TEST) window.__G = { get S() { return S; }, PF, start, step };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

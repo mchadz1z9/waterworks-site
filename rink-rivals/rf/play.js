@@ -46,7 +46,7 @@ export async function boot(o = {}) {
   const prog = () => { const l = $('load'); if (l) l.dataset.p = Math.round(Math.min(.99, (kitP * 2 + done) / steps) * 100) + '%'; };
   const hdrP = new Promise((ok, no) => new RGBELoader().load('rf/a/' + (o.night ? 'night_half.hdr' : 'day_half.hdr'), h => { done++; prog(); ok(h); }, undefined, no));
   const propP = Promise.all((o.props || []).map(k => new Promise((ok, no) => gltf.load('rf/a/' + PROPS[k], g => { done++; prog(); ok([k, g]); }, undefined, no))));
-  const [kit, hdr, props] = await Promise.all([loadKit(p => { kitP = p; prog(); }, { street: !!o.street, hdr: false }), hdrP, propP]);
+  const [kit, hdr, props] = await Promise.all([o.people === false ? (kitP = 1, Promise.resolve({})) : loadKit(p => { kitP = p; prog(); }, { street: !!o.street, hdr: false }), hdrP, propP]);  // people:false skips the 4 MB of bodies (board games)
   for (const [k, g] of props) kit[k] = g;
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   scene.environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(hdr).texture;

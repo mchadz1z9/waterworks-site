@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Flip Rivals</title>
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#0c120d;--bgc:#0c120d;--acc:#16a34a;--m1:#16a34a55;--m2:#0c120dee;--b1:#16a34a;--b2:#f59e0b}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Polishing the discs… ⚫</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script><script>/* show the menu straight away and load the 3D world behind it: taps on the menu wait, then run the moment it's ready */(function(){var l=document.getElementById('load');if(!l)return;l.classList.add('mini');var q=[],ready=false;function hint(){var m=document.getElementById('menu');if(!m)return;var b=m.querySelector('.box')||m,h=document.getElementById('ldHint');if(!h){h=document.createElement('div');h.id='ldHint';b.appendChild(h);}h.textContent='\u23f3 Starting as soon as the 3D world is loaded\u2026';}document.addEventListener('click',function(e){if(ready||!document.getElementById('load'))return;var m=document.getElementById('menu'),t=e.target.closest&&e.target.closest('button,[data-d],[data-m]');if(!m||!t||!m.contains(t))return;e.preventDefault();e.stopImmediatePropagation();q.push(t);hint();},true);var mo=new MutationObserver(function(){if(document.getElementById('load'))return;mo.disconnect();ready=true;var h=document.getElementById('ldHint');if(h)h.remove();setTimeout(function(){q.forEach(function(t){try{t.click()}catch(e){}})},60);});mo.observe(document.body,{childList:true,subtree:true});})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="hud" style="display:none"><span class="pill" id="turn">⚫ Your turn</span><span class="pill">⚫ <b id="nB">2</b> – <b id="nW">2</b> ⚪</span></div>
+<div id="menu"><div class="box">
+  <h1>FLIP RIVALS</h1>
+  <p>The classic disc-flipping strategy game on a green felt board. Place a ⚫ disc so it traps a line of ⚪ discs between two of yours, and they all <b>flip</b> to your color. When the board fills up, whoever has more discs wins. Corners can never be flipped!</p>
+  <div class="row"><button class="btn ghost" data-d="easy">Easy</button><button class="btn ghost" data-d="normal">Normal</button><button class="btn ghost" data-d="hard">Hard</button></div>
+  <div class="row"><button class="btn" id="pC">🤖 vs Computer</button><button class="btn" id="p2" style="--b1:#64748b;--b2:#16a34a">👥 2 Players</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys">Tap or click a square with a glowing dot to play there</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { boot, sun, menu, difficulty, run, woodTex, canvasTex, $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys, THREE, hash, clamp, lerp, touch, W, H } from './rf/play.js';
+
+const G = await boot({ night: true, people: false, fov: 40, exposure: .85, envI: .5, bg: '#0b0f0c', bloom: .2 });
+const { scene, camera } = G;
+const N = 8, SQ = 1, BX = c => (c - 3.5) * SQ, BZ = r => (r - 3.5) * SQ, TOPY = .32;
+
+/* ---------- room, table, board ---------- */
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ map: woodTex([6, 6], 24), roughness: .6, color: '#7a5a40' })); floor.rotation.x = -Math.PI / 2; floor.position.y = -3.2; floor.receiveShadow = true; scene.add(floor);
+const tableM = new THREE.MeshPhysicalMaterial({ map: woodTex([2, 2], 20), color: '#7c4a2a', roughness: .35, clearcoat: .6, clearcoatRoughness: .2 });
+const table = new THREE.Mesh(new THREE.BoxGeometry(16, .3, 12), tableM); table.position.y = -.15; table.receiveShadow = true; scene.add(table);
+const boardWood = new THREE.Mesh(new THREE.BoxGeometry(9.2, .3, 9.2), new THREE.MeshPhysicalMaterial({ map: woodTex([1, 1], 16), color: '#5b3420', roughness: .3, clearcoat: .7 })); boardWood.position.y = .15; boardWood.castShadow = boardWood.receiveShadow = true; scene.add(boardWood);
+const felt = canvasTex(1024, 1024, (x, w, h) => { x.fillStyle = '#166534'; x.fillRect(0, 0, w, h); for (let i = 0; i < 40000; i++) { x.fillStyle = `rgba(${hash(i) < .5 ? '0,0,0' : '255,255,255'},${hash(i + 1) * .05})`; x.fillRect(hash(i + 2) * w, hash(i + 3) * h, 2, 2); } x.strokeStyle = '#0b3d1e'; x.lineWidth = 6; for (let k = 0; k <= 8; k++) { x.beginPath(); x.moveTo(k * 128, 0); x.lineTo(k * 128, h); x.stroke(); x.beginPath(); x.moveTo(0, k * 128); x.lineTo(w, k * 128); x.stroke(); } x.fillStyle = '#0b3d1e'; for (const [a, b] of [[2, 2], [6, 2], [2, 6], [6, 6]]) { x.beginPath(); x.arc(a * 128, b * 128, 10, 0, 7); x.fill(); } });
+const top = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshStandardMaterial({ map: felt, roughness: 1 })); top.rotation.x = -Math.PI / 2; top.position.y = TOPY - .01 + .001; top.receiveShadow = true; scene.add(top);
+const lamp = new THREE.Mesh(new THREE.ConeGeometry(1.3, .9, 32, 1, true), new THREE.MeshStandardMaterial({ color: '#14532d', side: THREE.DoubleSide, metalness: .5 })); lamp.position.set(0, 21, 0); scene.add(lamp);
+const warm = new THREE.SpotLight('#fff1d6', 380, 40, .45, .5, 1.5); warm.position.set(0, 20.6, 0); warm.target.position.set(0, 0, 0); warm.castShadow = true; warm.shadow.mapSize.set(1024, 1024); scene.add(warm, warm.target);
+scene.add(new THREE.HemisphereLight('#fff1dc', '#1a120c', .3));
+
+/* ---------- discs: dark on one face, light on the other ---------- */
+const half = new THREE.CylinderGeometry(.42, .42, .06, 36), darkM = new THREE.MeshPhysicalMaterial({ color: '#111827', roughness: .25, clearcoat: .8 }), lightM = new THREE.MeshPhysicalMaterial({ color: '#f1f5f9', roughness: .25, clearcoat: .8 });
+function makeDisc() { const g = new THREE.Group(), a = new THREE.Mesh(half, darkM), b = new THREE.Mesh(half, lightM); a.position.y = .03; b.position.y = -.03; a.castShadow = b.castShadow = true; g.add(a, b); scene.add(g); return g; }
+const dotG = new THREE.CircleGeometry(.12, 20), dotM = new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: .8, toneMapped: false });
+const DOTS = []; for (let i = 0; i < 64; i++) { const d = new THREE.Mesh(dotG, dotM); d.rotation.x = -Math.PI / 2; d.position.set(BX(i % 8), TOPY + .005, BZ(i >> 3)); d.visible = false; scene.add(d); DOTS.push(d); }
+const lastMark = new THREE.Mesh(new THREE.RingGeometry(.44, .5, 32), new THREE.MeshBasicMaterial({ color: '#f97316', toneMapped: false })); lastMark.rotation.x = -Math.PI / 2; lastMark.visible = false; scene.add(lastMark);
+
+/* ---------- rules ---------- */
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+const WGT = [100, -20, 10, 5, 5, 10, -20, 100, -20, -50, -2, -2, -2, -2, -50, -20, 10, -2, 1, 1, 1, 1, -2, 10, 5, -2, 1, 0, 0, 1, -2, 5, 5, -2, 1, 0, 0, 1, -2, 5, 10, -2, 1, 1, 1, 1, -2, 10, -20, -50, -2, -2, -2, -2, -50, -20, 100, -20, 10, 5, 5, 10, -20, 100];
+function flips(b, i, p) { if (b[i]) return []; const c0 = i % 8, r0 = i >> 3, out = []; for (const [dc, dr] of DIRS) { const line = []; let c = c0 + dc, r = r0 + dr; while (c >= 0 && c < 8 && r >= 0 && r < 8 && b[r * 8 + c] === 3 - p) { line.push(r * 8 + c); c += dc; r += dr; } if (line.length && c >= 0 && c < 8 && r >= 0 && r < 8 && b[r * 8 + c] === p) out.push(...line); } return out; }
+const movesOf = (b, p) => { const m = []; for (let i = 0; i < 64; i++) if (!b[i] && flips(b, i, p).length) m.push(i); return m; };
+function evalB(b, p) { let s = 0; for (let i = 0; i < 64; i++) if (b[i] === p) s += WGT[i]; else if (b[i] === 3 - p) s -= WGT[i]; return s + (movesOf(b, p).length - movesOf(b, 3 - p).length) * 4; }
+function search(b, d, a, beta, p) { if (d === 0) return evalB(b, p); const ms = movesOf(b, p); if (!ms.length) { if (!movesOf(b, 3 - p).length) { let n = 0; for (const v of b) n += v === p ? 1 : v ? -1 : 0; return n * 1000; } return -search(b, d - 1, -beta, -a, 3 - p); }
+  let best = -1e9; for (const i of ms) { const f = flips(b, i, p), nb = b.slice(); nb[i] = p; for (const k of f) nb[k] = p; const v = -search(nb, d - 1, -beta, -a, 3 - p); if (v > best) best = v; if (v > a) a = v; if (a >= beta) break; } return best; }
+function cpuMove(b, p) { const ms = movesOf(b, p); if (!ms.length) return -1; const dd = diff(); if (dd === 'easy') { return Math.random() < .5 ? ms[Math.floor(Math.random() * ms.length)] : ms.sort((x, y) => flips(b, y, p).length - flips(b, x, p).length)[0]; }
+  const depth = dd === 'hard' ? 4 : 2; let best = -1e9, pick = ms[0]; for (const i of ms) { const f = flips(b, i, p), nb = b.slice(); nb[i] = p; for (const k of f) nb[k] = p; const v = -search(nb, depth, -1e9, 1e9, 3 - p) + Math.random() * .5; if (v > best) { best = v; pick = i; } } return pick; }
+
+/* ---------- play ---------- */
+const diff = difficulty('normal', 'fr');
+let S = { mode: 'menu', t: 0 }, BD = new Array(64).fill(0), DISC = new Array(64).fill(null);
+function setDisc(i, p, animate) { let g = DISC[i]; if (!g) { g = DISC[i] = makeDisc(); g.position.set(BX(i % 8), TOPY + .07, BZ(i >> 3)); g.userData = { rot: p === 1 ? 0 : Math.PI, from: p === 1 ? 0 : Math.PI, t: 1 }; g.rotation.x = g.userData.rot; if (animate) { g.position.y = 1.6; g.userData.drop = 1; } }
+  else { g.userData.from = g.rotation.x; g.userData.rot = p === 1 ? 0 : Math.PI; g.userData.t = 0; g.userData.delay = animate || 0; } }
+function reset() { BD.fill(0); for (const g of DISC) if (g) scene.remove(g); DISC.fill(null); for (const [i, p] of [[27, 2], [36, 2], [28, 1], [35, 1]]) { BD[i] = p; setDisc(i, p); } lastMark.visible = false; }
+function counts() { let b = 0, w = 0; for (const v of BD) { if (v === 1) b++; else if (v === 2) w++; } return [b, w]; }
+function start(two) { menu(false); reset(); S = { mode: 'play', t: 0, two, turn: 1, busy: 0, think: 0 }; hud(); show(two ? '⚫ Dark goes first' : '⚫ You go first', 1); }
+$('pC').onclick = () => start(false); $('p2').onclick = () => start(true); $('lb').onclick = () => showBoards(); boards('fliprivals', [['frwins', '⚫ Flip Rivals · wins vs computer', 'sum']]);
+{ const r = LS.get('frRec', null); if (r) $('rec').innerHTML = `Record vs computer: <b>${r.w}</b> wins · ${r.l} losses`; }
+function hud() { const [b, w] = counts(); $('nB').textContent = b; $('nW').textContent = w; $('turn').textContent = S.mode !== 'play' ? '' : S.two ? (S.turn === 1 ? '⚫ Dark to play' : '⚪ Light to play') : (S.turn === 1 ? '⚫ Your turn' : '⚪ Computer thinking…');
+  const ms = S.mode === 'play' && (S.two || S.turn === 1) && !S.busy ? movesOf(BD, S.turn) : []; DOTS.forEach((d, i) => d.visible = ms.includes(i)); }
+function play(i) { const p = S.turn, f = flips(BD, i, p); if (!f.length) return false; BD[i] = p; setDisc(i, p, true); f.forEach((k, n) => { BD[k] = p; setDisc(k, p, .25 + n * .07); }); lastMark.position.set(BX(i % 8), TOPY + .006, BZ(i >> 3)); lastMark.visible = true;
+  tone(p === 1 ? 330 : 440, .06, 'sine', .04); S.busy = .45 + f.length * .07; S.turn = 3 - p; S.moves = (S.moves || 0) + 1; hud(); return true; }
+function nextTurn() { if (!movesOf(BD, S.turn).length) { if (!movesOf(BD, 3 - S.turn).length) return end(); show(S.two ? (S.turn === 1 ? '⚫ Dark has no move: pass' : '⚪ Light has no move: pass') : (S.turn === 1 ? 'No move for you: pass' : 'Computer has to pass'), 1.2); S.turn = 3 - S.turn; }
+  hud(); if (!S.two && S.turn === 2) S.think = .5; }
+function end() { S.mode = 'over'; const [b, w] = counts(), win = b > w ? 1 : w > b ? 2 : 0; DOTS.forEach(d => d.visible = false);
+  const msg = !win ? "It's a draw! 🤝" : S.two ? (win === 1 ? `⚫ Dark wins ${b}–${w}!` : `⚪ Light wins ${w}–${b}!`) : (win === 1 ? `🏆 You win ${b}–${w}!` : `🤖 Computer wins ${w}–${b}`); show(msg, 2.4); tone(win === 1 || S.two ? 784 : 220, .5, 'triangle', .06);
+  if (!S.two) { const r = LS.get('frRec', { w: 0, l: 0 }); if (win === 1) r.w++; else if (win === 2) r.l++; LS.set('frRec', r); const coins = win === 1 ? { easy: 15, normal: 40, hard: 80 }[diff()] : 4; pay(coins, 'Flip Rivals'); if (win === 1) post('frwins', 1, 'win'); result('fliprivals', { win: win === 1, score: b, diff: diff() });
+    S.endHtml = `<b style="font-size:20px;color:${win === 1 ? '#fde047' : '#fff'}">${msg}</b> · +${coins} coins<br>Record: ${r.w} wins · ${r.l} losses`; } else S.endHtml = `<b style="font-size:20px;color:#fde047">${msg}</b>`;
+  $('turn').textContent = ''; S.after = 2.8; }
+const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -TOPY), m2 = new THREE.Vector2(), hp = new THREE.Vector3();
+$('gl').addEventListener('pointerup', e => { if (S.mode !== 'play' || S.busy > 0 || (!S.two && S.turn !== 1)) return; m2.set(e.clientX / W() * 2 - 1, -e.clientY / H() * 2 + 1); ray.setFromCamera(m2, camera); if (!ray.ray.intersectPlane(plane, hp)) return;
+  const c = Math.floor(hp.x / SQ + 4), r = Math.floor(hp.z / SQ + 4); if (c < 0 || c > 7 || r < 0 || r > 7) return; if (!play(r * 8 + c)) { tone(150, .08, 'square', .03); } });
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(); let idle = 0;
+function step(dt) { S.t += dt;
+  for (const g of DISC) { if (!g) continue; const u = g.userData; if (u.drop) { g.position.y = Math.max(TOPY + .07, g.position.y - dt * 9); if (g.position.y <= TOPY + .07) { u.drop = 0; noise(.03, .03); } }
+    if (u.t < 1) { if (u.delay > 0) { u.delay -= dt; continue; } u.t = Math.min(1, u.t + dt * 3.2); g.rotation.x = lerp(u.from, u.rot, u.t); g.position.y = TOPY + .07 + Math.sin(u.t * Math.PI) * .6; if (u.t >= 1) tone(600, .03, 'sine', .02); } }
+  if (S.mode === 'play') { if (S.busy > 0) { S.busy -= dt; if (S.busy <= 0) { S.busy = 0; nextTurn(); } }
+    else if (!S.two && S.turn === 2) { S.think -= dt; if (S.think <= 0) { const i = cpuMove(BD, 2); if (i >= 0) play(i); else nextTurn(); } } }
+  if (S.mode === 'over') { S.after -= dt; if (S.after <= 0) { S.mode = 'menu'; menu(true); $('rec').innerHTML = S.endHtml; } }
+  for (const d of DOTS) if (d.visible) d.material.opacity = .55 + Math.sin(S.t * 5) * .25;
+  const tall = H() > W(); if (S.mode === 'menu') { idle += dt; camP.set(Math.sin(idle * .15) * 9, 8, Math.cos(idle * .15) * 9); } else camP.set(0, tall ? 18 : 10.5, tall ? 7.5 : 6.5);
+  camera.position.lerp(camP, Math.min(1, dt * 3)); camera.lookAt(0, 0, S.mode === 'menu' ? 0 : .4); }
+G.ready(); for (const m of [darkM, lightM]) m.envMapIntensity = G.envI; reset(); run(G, step);
+if (TEST) window.__G = { get S() { return S; }, BD, start, step, play, cpuMove, movesOf };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
