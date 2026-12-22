@@ -12,7 +12,7 @@ export { $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, 
 /* ?test pages collect errors for the automated play-tests */
 if (TEST) { window.__errs = window.__errs || []; addEventListener('error', e => __errs.push(String(e.message) + ' @' + String(e.filename || '').split('/').pop() + ':' + e.lineno)); addEventListener('unhandledrejection', e => __errs.push('rejected: ' + String(e.reason && e.reason.message || e.reason))); }
 export const W = () => innerWidth, H = () => innerHeight;
-export const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches;
+export const touch = (typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches) || (typeof location !== 'undefined' && /[?&]touch\b/.test(location.search));
 export const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 /* extra poses the new games need (limb directions in the body's own space: [out, up, forward]) */
