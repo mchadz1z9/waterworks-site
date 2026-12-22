@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Freeze Dash</title>
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#0e1f12;--bgc:#0e1f12;--acc:#22c55e;--m1:#22c55e55;--m2:#0e1f12ee;--b1:#22c55e;--b2:#f59e0b}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Waking up the watch robot… 🚦</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="hud" style="display:none"><span class="pill">⏱ <b id="tm">75</b></span><span class="pill">📏 <b id="ds">60</b> m to go</span><span class="pill" id="lt">🟢</span></div>
+<div id="menu"><div class="box">
+  <h1>FREEZE DASH</h1>
+  <p>The playground classic with a giant robot. Run while its light is <b>green</b> and it looks away. When it turns around on <b>red</b>, freeze! Anyone it sees moving goes back to the start. Reach the finish before time runs out!</p>
+  <div class="row"><button class="btn ghost" data-d="easy">Easy</button><button class="btn ghost" data-d="normal">Normal</button><button class="btn ghost" data-d="hard">Hard</button></div>
+  <div class="row"><button class="btn" id="play">🚦 Play</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys">Hold <b>Space</b>, <b>↑</b>, the mouse button or the <b>Run</b> button to run. Let go to freeze!</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { boot, sun, person, drive, pads, menu, difficulty, run, tags, tune, grassTex, canvasTex, $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys, THREE, hash, clamp, lerp, touch, W, H } from './rf/play.js';
+
+const G = await boot({ sky: true, fov: 50, exposure: 1.0, envI: .7, bloom: .2 });
+const { scene, camera, pbr } = G;
+const FIN = -60, N = 8, laneX = i => (i - 3.5) * 1.6;
+
+/* ---------- the field ---------- */
+const field = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshStandardMaterial({ map: grassTex([40, 40], 6), roughness: 1 })); field.rotation.x = -Math.PI / 2; field.receiveShadow = true; scene.add(field);
+const chalk = new THREE.MeshBasicMaterial({ color: '#f8fafc' }); for (const z of [0, FIN]) { const l = new THREE.Mesh(new THREE.PlaneGeometry(15, .18), chalk); l.rotation.x = -Math.PI / 2; l.position.set(0, .006, z); scene.add(l); }
+{ const flag = canvasTex(256, 64, (x, w, h) => { for (let i = 0; i < 16; i++) { x.fillStyle = i % 2 ? '#111' : '#fff'; x.fillRect(i * 16, 0, 16, 32); x.fillStyle = i % 2 ? '#fff' : '#111'; x.fillRect(i * 16, 32, 16, 32); } });
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry(14, .7), new THREE.MeshBasicMaterial({ map: flag, side: THREE.DoubleSide })); banner.position.set(0, 3.3, FIN); scene.add(banner);
+  for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, 3.6, 10), new THREE.MeshStandardMaterial({ color: '#e5e7eb' })); p.position.set(s * 7, 1.8, FIN); scene.add(p); } }
+// trees and a school building in the distance
+const bark = new THREE.MeshStandardMaterial({ color: '#6b4e36', roughness: 1 }), leaf = new THREE.MeshStandardMaterial({ color: '#2f6b2d', roughness: .9 });
+for (let i = 0; i < 26; i++) { const side = i % 2 ? 1 : -1, x = side * (14 + hash(i) * 10), z = 8 - i * 3.2; const t = new THREE.Mesh(new THREE.CylinderGeometry(.2, .3, 3, 8), bark); t.position.set(x, 1.5, z); t.castShadow = true; scene.add(t);
+  const f = new THREE.Mesh(new THREE.IcosahedronGeometry(1.6 + hash(i + 3), 1), leaf); f.position.set(x, 3.8, z); f.castShadow = true; scene.add(f); }
+{ const sch = new THREE.Mesh(new THREE.BoxGeometry(40, 9, 8), pbr('brick_wall_09', 10, 3)); sch.position.set(0, 4.5, FIN - 22); sch.receiveShadow = true; scene.add(sch);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(41, .6, 9), new THREE.MeshStandardMaterial({ color: '#374151' })); roof.position.set(0, 9.2, FIN - 22); scene.add(roof); }
+scene.add(new THREE.HemisphereLight('#eaf2ff', '#3a4a2a', .55));
+const key = sun(G, { color: '#fff4de', i: 2.2, pos: [8, 20, 8], size: 14 });
+
+/* ---------- the watch robot + its traffic light ---------- */
+const BIG = person(G, { base: 'xbot', glow: '#22c55e', h: 4.4 }); BIG.g.position.set(0, 0, FIN - 5);
+const lamp = new THREE.Group(); lamp.position.set(4.5, 0, FIN - 4); scene.add(lamp);
+{ const pole = new THREE.Mesh(new THREE.CylinderGeometry(.1, .1, 3.4, 10), new THREE.MeshStandardMaterial({ color: '#374151', metalness: .7 })); pole.position.y = 1.7; lamp.add(pole);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(.6, 1.5, .4), new THREE.MeshStandardMaterial({ color: '#111827' })); box.position.y = 3.9; lamp.add(box); }
+const bulbs = ['#ef4444', '#f59e0b', '#22c55e'].map((c, i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(.17, 16, 12), new THREE.MeshBasicMaterial({ color: '#222', toneMapped: false })); m.position.set(0, 4.35 - i * .45, .21); m.c = new THREE.Color(c); lamp.add(m); return m; });
+function light(k) { bulbs.forEach((b, i) => b.material.color.copy(i === k ? b.c : new THREE.Color('#1a1a1a'))); $('lt').textContent = ['🔴 FREEZE!', '🟡', '🟢 RUN'][k];
+  for (const m of BIG.mats) if (m.name.includes('Joints')) { m.emissive = new THREE.Color(['#ff2020', '#f59e0b', '#22c55e'][k]); m.color = m.emissive.clone(); } }
+
+/* ---------- players ---------- */
+const tg = tags();
+const LOOK = [{ base: 'michelle', n: 'Ava' }, { base: 'soldier', tint: '#ffd8b8', n: 'Leo' }, { base: 'soldier', tint: '#e2ffd0', n: 'Kai' }, { base: 'soldier', tint: '#cfe0ff', n: 'You', me: 1 }, { base: 'michelle', n: 'Zoe' }, { base: 'xbot', glow: '#a855f7', n: 'Beep' }, { base: 'soldier', tint: '#fff2c6', n: 'Max' }, { base: 'michelle', n: 'Lily' }];
+const PL = LOOK.map((l, i) => { const C = person(G, l); C.g.rotation.y = Math.PI; return { C, i, name: l.n, me: !!l.me, z: 0, v: 0, react: 0, back: 0, fin: 0, place: 0, brave: 0, tag: tg.make() }; });
+const ME = PL[3];
+const music = tune([523, 659, 784, 659, 587, 698, 880, 698, 523, 659, 784, 1046, 988, 784, 659, 587], 168, 'square', .022);
+
+/* ---------- game ---------- */
+const diff = difficulty('normal', 'fd'); const D = { easy: { green: [2.6, 4.6], turn: .75, grace: .35, react: [.12, .5] }, normal: { green: [1.8, 4.2], turn: .55, grace: .22, react: [.08, .42] }, hard: { green: [1.1, 3.6], turn: .4, grace: .12, react: [.05, .32] } };
+let S = { mode: 'menu', t: 0 };
+const P = pads({ stick: false, buttons: [{ id: 'bRun', label: '🏃<br>Hold to<br>run', color: '#16a34acc', big: true }] });
+let mouseHold = false; $('gl').addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') mouseHold = true; }); addEventListener('pointerup', () => { mouseHold = false; });
+const holding = () => keys.has('Space') || keys.has('ArrowUp') || keys.has('KeyW') || mouseHold || !!P.held.bRun;
+function start() { menu(false); P.show(true); const d = D[diff()]; S = { mode: 'play', t: 0, time: 75, phase: 'green', pt: lerp(d.green[0], d.green[1], Math.random()) + 1.5, places: 0, caughtMe: 0 };
+  for (const p of PL) { p.z = 0; p.v = 0; p.back = 0; p.fin = 0; p.place = 0; p.brave = Math.random(); p.react = 0; } light(2); music.play(); show('GO! 🟢', .8); }
+$('play').onclick = start; $('lb').onclick = () => showBoards(); boards('freezedash', [['fdtime', '🚦 Freeze Dash · fastest finish (s)', 'min']]);
+{ const b = LS.get('fdBest', 0); if (b) $('rec').innerHTML = `Fastest finish: <b>${b.toFixed(1)}s</b>`; }
+function caught(p) { p.back = 1.4; p.v = 0; if (p.me) { S.caughtMe++; noise(.25, .07); tone(200, .5, 'sawtooth', .04, 90); show('Spotted! 👀<small>Back to the start</small>', 1.4); } }
+function finish(p) { p.fin = S.t; p.place = ++S.places; if (p.me) { tone(880, .4, 'triangle', .06); setTimeout(() => tone(1175, .5, 'triangle', .05), 150); show(p.place === 1 ? '🏆 First to the finish!' : `Made it! #${p.place}`, 1.6); end(true); } }
+function end(win) { if (S.mode !== 'play') return; S.mode = 'over'; music.stop(); P.show(false); const d = diff(); let coins = win ? ([0, 70, 50, 35][ME.place] || 25) * { easy: .7, normal: 1, hard: 1.5 }[d] : Math.round(-ME.z / 4);
+  coins = Math.round(coins); pay(coins, 'Freeze Dash');
+  if (win) { const best = LS.get('fdBest', 0); if (!best || ME.fin < best) LS.set('fdBest', +ME.fin.toFixed(1)); post('fdtime', +ME.fin.toFixed(1), ME.fin.toFixed(1) + 's'); } else show("Time's up! ⏰", 1.6);
+  result('freezedash', { win, place: ME.place, diff: d }); S.after = 2.6;
+  S.endHtml = win ? `<b style="font-size:20px;color:#fde047">${ME.place === 1 ? '🏆 1st place!' : 'Finished #' + ME.place}</b> in ${ME.fin.toFixed(1)}s · spotted ${S.caughtMe}× · +${coins} coins` : `<b style="font-size:20px;color:#fca5a5">Out of time</b> · ${Math.round(-ME.z)} of ${-FIN} m · +${coins} coins`; }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(0, 4, 8), camL = new THREE.Vector3(), v3 = new THREE.Vector3(); let idle = 0;
+function step(dt) { S.t += dt; const d = D[diff()];
+  if (S.mode === 'menu') { idle += dt; light(Math.floor(idle / 2) % 3 === 0 ? 0 : 2); BIG.g.rotation.y = Math.sin(idle * .5) * .3 + Math.PI; drive(BIG, dt, 0, 'none'); for (const p of PL) { p.C.g.position.set(laneX(p.i), 0, 0); drive(p.C, dt, 0); p.tag.style.display = 'none'; }
+    camera.position.set(Math.sin(idle * .15) * 6, 3, 7); camera.lookAt(0, 1.5, -10); return; }
+  if (S.mode === 'play') { S.time -= dt; $('tm').textContent = Math.max(0, Math.ceil(S.time)); if (S.time <= 0) end(false); }
+  else if (S.mode === 'over') { S.after -= dt; if (S.after <= 0) { S.mode = 'menu'; menu(true); $('rec').innerHTML = S.endHtml; } }
+  // the robot's cycle: green (looking away) -> turning -> red (watching)
+  S.pt -= dt; if (S.mode === 'play' && S.pt <= 0) {
+    if (S.phase === 'green') { S.phase = 'turn'; S.pt = d.turn; light(1); music.stop(); tone(330, .25, 'triangle', .05); for (const p of PL) if (!p.me) p.react = lerp(d.react[0], d.react[1], Math.random()) + (Math.random() < .18 ? d.turn : 0); }
+    else if (S.phase === 'turn') { S.phase = 'red'; S.pt = 1.6 + Math.random() * 1.6; S.seen = d.grace; light(0); tone(180, .35, 'square', .05); }
+    else { S.phase = 'green'; S.pt = lerp(d.green[0], d.green[1], Math.random()); light(2); music.play(); } }
+  const watching = S.phase === 'red', turning = S.phase === 'turn';
+  const facing = S.phase === 'green' ? 0 : turning ? 1 - clamp(S.pt / d.turn, 0, 1) : 1; BIG.g.rotation.y = Math.PI * (1 - facing); drive(BIG, dt, 0, watching ? 'point' : 'none', { look: 0 });
+  if (watching) S.seen -= dt;
+  for (const p of PL) { if (p.fin) { p.v = lerp(p.v, 0, dt * 5); }
+    else if (p.back > 0) { p.back -= dt; if (p.back <= 0) { p.z = 0; } }
+    else if (S.mode === 'play') { let want;
+      if (p.me) want = holding();
+      else { const greenish = S.phase === 'green', near = -p.z > 32;
+        if (greenish) want = S.pt > .15 || p.brave > .85;
+        else { p.react -= dt; want = p.react > 0 && (turning ? true : p.brave > .97); } }
+      p.v = want ? Math.min(4.6, p.v + dt * 22) : Math.max(0, p.v - dt * (p.me ? 40 : 30)); p.z -= p.v * dt;
+      if (watching && S.seen <= 0 && p.v > .25) caught(p);
+      if (p.z <= FIN) finish(p); }
+    const pose = p.back > 0 ? 'sad' : p.fin ? 'cheer' : p.v < .2 && S.mode === 'play' && S.phase !== 'green' ? 'freeze' : 'none';
+    p.C.g.position.set(laneX(p.i), 0, p.z); drive(p.C, dt, p.v, pose, { clip: p.v > .3 ? 'run' : 'idle', pw: pose === 'freeze' ? .8 : 1 });
+    tg.place(p.tag, camera, laneX(p.i), 2.25, p.z, S.mode === 'menu' ? '' : p.me ? '▼ YOU' : p.back > 0 ? '👀 ' + p.name : p.name, p.me ? '#fde047' : p.back > 0 ? '#fca5a5' : '#fff'); }
+  $('ds').textContent = Math.max(0, Math.round(-FIN + ME.z));
+  const tall = H() > W(); camP.lerp(v3.set(laneX(3) * .5, tall ? 4.2 : 3.2, ME.z + (tall ? 8.5 : 6.5)), Math.min(1, dt * 4)); camL.lerp(v3.set(0, 1.8, ME.z - 14), Math.min(1, dt * 4));
+  camera.position.copy(camP); camera.lookAt(camL); key.follow(0, ME.z - 8); }
+G.ready(); run(G, step);
+if (TEST) window.__G = { get S() { return S; }, PL, ME, start, step, setHold: v => { mouseHold = v; } };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

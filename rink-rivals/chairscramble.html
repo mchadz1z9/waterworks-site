@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Chair Scramble</title>
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#160c1e;--bgc:#160c1e;--acc:#db2777;--m1:#db277755;--m2:#160c1eee;--b1:#db2777;--b2:#f59e0b}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Blowing up the balloons… 🎈</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="hud" style="display:none"><span class="pill">🎵 Round <b id="rd">1</b></span><span class="pill">🪑 <b id="ch">5</b> chairs</span><span class="pill">🧑‍🤝‍🧑 <b id="pl">6</b> left</span></div>
+<div id="menu"><div class="box">
+  <h1>CHAIR SCRAMBLE</h1>
+  <p>Musical chairs at the party! Walk around the chairs while the music plays. The second it <b>stops</b>, grab a seat! There's always one chair too few, so whoever's left standing is out. Be the last one sitting to win.</p>
+  <div class="row"><button class="btn ghost" data-d="easy">Easy</button><button class="btn ghost" data-d="normal">Normal</button><button class="btn ghost" data-d="hard">Hard</button></div>
+  <div class="row"><button class="btn" id="play">🎵 Start the music</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys">When the music stops: press <b>Space</b> or <b>Sit!</b> to dash to the nearest free chair, or steer yourself with <b>WASD</b>/the stick.<br>Pressing Sit while the music is still playing makes you trip!</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { boot, sun, person, drive, pads, menu, difficulty, run, tags, tune, woodTex, canvasTex, $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys, THREE, hash, clamp, lerp, wrapA, touch, W, H } from './rf/play.js';
+
+const G = await boot({ night: true, fov: 46, exposure: 1.0, envI: .45, bg: '#120a18', bloom: .35 });
+const { scene, camera } = G;
+
+/* ---------- party room ---------- */
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 18), new THREE.MeshPhysicalMaterial({ map: woodTex([3, 3], 28), color: '#b08868', roughness: .5, clearcoat: .25, clearcoatRoughness: .35 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const wallT = canvasTex(512, 256, (x, w, h) => { x.fillStyle = '#5b2a6e'; x.fillRect(0, 0, w, h); for (let i = 0; i < w; i += 32) { x.fillStyle = i % 64 ? '#62307a' : '#552766'; x.fillRect(i, 0, 32, h); } x.fillStyle = '#3b1747'; x.fillRect(0, h * .72, w, h * .28); }, [6, 1]);
+const wallM = new THREE.MeshStandardMaterial({ map: wallT, side: THREE.BackSide, roughness: .9 });
+const room = new THREE.Mesh(new THREE.BoxGeometry(18, 6, 18), [wallM, wallM, new THREE.MeshStandardMaterial({ color: '#241430', side: THREE.BackSide }), new THREE.MeshBasicMaterial({ visible: false }), wallM, wallM]); room.position.y = 3; room.receiveShadow = true; scene.add(room);
+// string lights and balloons
+const bulbG = new THREE.SphereGeometry(.06, 8, 6), BULB = ['#fde047', '#f472b6', '#60a5fa', '#4ade80', '#fb923c'];
+for (let side = 0; side < 4; side++) for (let i = 0; i < 26; i++) { const u = i / 25, along = -8.6 + u * 17.2, sag = Math.sin(u * Math.PI * 3) * .25; const b = new THREE.Mesh(bulbG, new THREE.MeshBasicMaterial({ color: BULB[i % 5], toneMapped: false })); const p = [[along, 8.85], [8.85, along], [along, -8.85], [-8.85, along]][side]; b.position.set(p[0], 4.6 - Math.abs(sag), p[1]); scene.add(b); }
+const balloonM = BULB.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: .15, clearcoat: 1, sheen: .3 }));
+const BAL = []; for (let i = 0; i < 16; i++) { const a = hash(i) * Math.PI * 2, r = 6 + hash(i + 3) * 2, m = new THREE.Mesh(new THREE.SphereGeometry(.28, 18, 14), balloonM[i % 5]); m.scale.y = 1.2; m.position.set(Math.sin(a) * r, 1.6 + hash(i + 7) * 2.6, Math.cos(a) * r); m.castShadow = true; scene.add(m); BAL.push(m); }
+{ const sp = new THREE.Mesh(new THREE.BoxGeometry(.8, 1.4, .6), new THREE.MeshStandardMaterial({ color: '#111827', roughness: .6 })); sp.position.set(-7.6, .7, -7.6); scene.add(sp); for (const y of [.45, 1.0]) { const c = new THREE.Mesh(new THREE.CircleGeometry(.22, 20), new THREE.MeshStandardMaterial({ color: '#374151', metalness: .5 })); c.position.set(-7.6, y, -7.29); scene.add(c); } }
+// a bench at the side for players who are out
+const benchM = new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: .7 }); { const b = new THREE.Mesh(new THREE.BoxGeometry(5, .1, .7), benchM); b.position.set(0, .45, -7.6); b.castShadow = true; scene.add(b); }
+scene.add(new THREE.HemisphereLight('#ffd7f0', '#2a1430', .55));
+const key = sun(G, { color: '#ffe9f4', i: 1.4, pos: [3, 14, 5], size: 8 }); key.follow(0, 0);
+const disco = [new THREE.PointLight('#f472b6', 40, 14, 2), new THREE.PointLight('#60a5fa', 40, 14, 2)]; disco.forEach(l => scene.add(l));
+
+/* ---------- chairs ---------- */
+const wood = new THREE.MeshStandardMaterial({ color: '#d97706', roughness: .55 }), seatG = new THREE.BoxGeometry(.46, .06, .46), legG = new THREE.CylinderGeometry(.025, .025, .45, 8), backG = new THREE.BoxGeometry(.46, .5, .05);
+const CHAIRS = [];
+function makeChair() { const g = new THREE.Group(); const s = new THREE.Mesh(seatG, wood); s.position.y = .45; s.castShadow = s.receiveShadow = true; g.add(s); for (const [x, z] of [[-.2, -.2], [.2, -.2], [-.2, .2], [.2, .2]]) { const l = new THREE.Mesh(legG, wood); l.position.set(x, .225, z); l.castShadow = true; g.add(l); } const b = new THREE.Mesh(backG, wood); b.position.set(0, .73, -.21); b.castShadow = true; g.add(b); scene.add(g); return g; }
+function layChairs(n) { while (CHAIRS.length > n) { const c = CHAIRS.pop(); scene.remove(c.g); } while (CHAIRS.length < n) CHAIRS.push({ g: makeChair() });
+  const R = n <= 2 ? .65 : .36 / Math.sin(Math.PI / n) + .25; CHAIRS.forEach((c, i) => { const a = i / n * Math.PI * 2 + .3; c.a = a; c.x = Math.sin(a) * R; c.z = Math.cos(a) * R; c.g.position.set(c.x, 0, c.z); c.g.rotation.y = a; c.who = null; }); S.R = R; }
+
+/* ---------- players ---------- */
+const tg = tags();
+const LOOK = [{ base: 'soldier', tint: '#cfe0ff', n: 'You', me: 1 }, { base: 'michelle', n: 'Mia' }, { base: 'soldier', tint: '#ffd8b8', n: 'Leo' }, { base: 'xbot', glow: '#f472b6', n: 'Disco' }, { base: 'michelle', n: 'Ava' }, { base: 'soldier', tint: '#e2ffd0', n: 'Kai' }];
+const PL = LOOK.map((l, i) => ({ C: person(G, l), i, name: l.n, me: !!l.me, x: 0, z: 0, a: 0, vx: 0, vz: 0, out: false, seat: null, react: 0, trip: 0, tag: tg.make() }));
+const ME = PL[0];
+const music = tune([392, 523, 659, 523, 587, 494, 392, 440, 523, 659, 784, 659, 698, 587, 494, 523], 150, 'triangle', .03);
+
+/* ---------- game ---------- */
+const diff = difficulty('normal', 'cs'); const D = { easy: { react: [.55, 1.0], sp: 3.6, play: [6, 11] }, normal: { react: [.32, .7], sp: 4.0, play: [4.5, 10] }, hard: { react: [.16, .45], sp: 4.4, play: [3, 9] } };
+let S = { mode: 'menu', t: 0, R: 1.2 };
+const P = pads({ buttons: [{ id: 'bSit', label: '🪑<br>Sit!', color: '#db2777cc', big: true, onDown: () => sit() }] });
+function placeCircle() { const alive = PL.filter(p => !p.out); alive.forEach((p, k) => { const a = k / alive.length * Math.PI * 2; p.ang = a; p.x = Math.sin(a) * (S.R + 1.05); p.z = Math.cos(a) * (S.R + 1.05); p.seat = null; p.auto = false; p.trip = 0; }); }
+function start() { menu(false); P.show(true); S = { mode: 'music', t: 0, round: 1, R: 1.2, place: 0 }; for (const p of PL) { p.out = false; p.seat = null; } layChairs(PL.length - 1); placeCircle(); beginMusic(); }
+function beginMusic() { const d = D[diff()]; S.mode = 'music'; S.mt = lerp(d.play[0], d.play[1], Math.random()); music.play(); $('rd').textContent = S.round; $('ch').textContent = CHAIRS.length; $('pl').textContent = PL.filter(p => !p.out).length; $('hint').textContent = '🎵 Walk around… wait for the music to stop!'; }
+function stopMusic() { const d = D[diff()]; S.mode = 'scramble'; S.st = 0; music.stop(); noise(.08, .03); show('STOP! 🪑', .7); $('hint').textContent = touch ? 'Tap Sit! or steer to a chair' : 'Space to dash to a chair!'; for (const p of PL) if (!p.me) p.react = lerp(d.react[0], d.react[1], Math.random()); }
+$('play').onclick = start; $('lb').onclick = () => showBoards(); boards('chairscramble', [['cswins', '🪑 Chair Scramble · wins', 'max']]);
+{ const r = LS.get('csRec', null); if (r) $('rec').innerHTML = `Record: <b>${r.w}</b> wins in ${r.g} games`; }
+function sit() { if (ME.out) return; if (S.mode === 'music') { if (!ME.trip) { ME.trip = .9; tone(200, .2, 'sawtooth', .04); show('Oops, not yet! 🎵', .8); } return; } if (S.mode === 'scramble' && !ME.seat) ME.auto = true; }
+addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat) sit(); });
+const freeChairs = () => CHAIRS.filter(c => !c.who);
+function nearestFree(p) { let b = null, bd = 1e9; for (const c of freeChairs()) { const d = Math.hypot(c.x + Math.sin(c.a) * .3 - p.x, c.z + Math.cos(c.a) * .3 - p.z); if (d < bd) { bd = d; b = c; } } return b; }
+function roundOver() { const alive = PL.filter(p => !p.out), loser = alive.find(p => !p.seat); if (!loser) return; S.mode = 'out'; S.ot = 2.4; loser.out = true; loser.outT = 0; $('hint').textContent = '';
+  if (loser.me) { show('You\'re out! 😵', 1.6); tone(220, .5, 'triangle', .05); } else { show(`${loser.name} is out!`, 1.3); tone(660, .15, 'sine', .04); }
+  const left = alive.length - 1; if (loser.me) S.place = left + 1; else if (left === 1) S.place = 1; }
+function finish() { S.mode = 'over'; P.show(false); const win = S.place === 1, d = diff(); const coins = Math.round(([0, 80, 45, 30, 20, 12, 8][S.place] || 8) * { easy: .7, normal: 1, hard: 1.5 }[d]); pay(coins, 'Chair Scramble');
+  const r = LS.get('csRec', { w: 0, g: 0 }); r.g++; if (win) { r.w++; post('cswins', r.w, r.w + ' wins'); } LS.set('csRec', r); result('chairscramble', { win, place: S.place, diff: d });
+  if (win) { show('🏆 Last one sitting!', 2.4); for (const p of PL) p.cheerT = 3; }
+  S.after = 2.8; S.endHtml = `<b style="font-size:20px;color:${win ? '#fde047' : '#fff'}">${win ? '🏆 You win the party!' : 'You finished #' + S.place}</b> · +${coins} coins<br>Record: ${r.w} wins in ${r.g} games`; }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(0, 7, 8), camL = new THREE.Vector3(), v3 = new THREE.Vector3(); let idle = 0;
+function moveTo(p, tx, tz, sp, dt) { const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz); if (d > .02) { const s = Math.min(d, sp * dt); p.vx = dx / d * sp; p.vz = dz / d * sp; p.x += dx / d * s; p.z += dz / d * s; p.a = p.a + wrapA(Math.atan2(dx, dz) - p.a) * Math.min(1, dt * 14); return sp; } p.vx = p.vz = 0; return 0; }
+function step(dt) { S.t += dt; const t = S.t, d = D[diff()]; BAL.forEach((b, i) => { b.position.y += Math.sin(t * 1.2 + i) * .002; b.rotation.y += dt * .2; });
+  disco[0].position.set(Math.sin(t * .8) * 4, 3.5, Math.cos(t * .8) * 4); disco[1].position.set(Math.sin(t * .8 + 3) * 4, 3.5, Math.cos(t * .8 + 3) * 4); disco.forEach(l => l.intensity = S.mode === 'music' ? 40 + Math.sin(t * 8) * 15 : 18);
+  if (S.mode === 'menu') { idle += dt; if (!CHAIRS.length) { layChairs(5); placeCircle(); } PL.forEach((p, k) => { const a = idle * .45 + k / 6 * Math.PI * 2; const r = S.R + 1.05; const sp = moveTo(p, Math.sin(a) * r, Math.cos(a) * r, 1.3, dt) ; p.C.g.position.set(p.x, 0, p.z); p.C.g.rotation.y = p.a; drive(p.C, dt, sp ? 1.2 : 0); p.tag.style.display = 'none'; });
+    camera.position.set(Math.sin(idle * .1) * 7, 4.5, Math.cos(idle * .1) * 7); camera.lookAt(0, .8, 0); return; }
+  if (S.mode === 'music') { S.mt -= dt; if (S.mt <= 0) stopMusic(); }
+  if (S.mode === 'scramble') { S.st += dt; const alive = PL.filter(p => !p.out); if (alive.filter(p => p.seat).length >= CHAIRS.length) roundOver(); else if (S.st > 12) { const p = alive.find(q => !q.seat); if (p) roundOver(); } }
+  if (S.mode === 'out') { S.ot -= dt; if (S.ot <= 0) { if (S.place) finish(); else { S.round++; layChairs(CHAIRS.length - 1); placeCircle(); beginMusic(); } } }
+  if (S.mode === 'over') { S.after -= dt; if (S.after <= 0) { S.mode = 'menu'; menu(true); $('rec').innerHTML = S.endHtml; } }
+  const alive = PL.filter(p => !p.out), outs = PL.filter(p => p.out);
+  for (const p of PL) { let sp = 0, pose = 'none', clip = null;
+    if (p.out) { const k = outs.indexOf(p), bx = -2 + k * .9, bz = -7.55; if (Math.hypot(bx - p.x, bz - p.z) > .1) sp = moveTo(p, bx, bz, 2.2, dt); else { p.a = 0; pose = S.mode === 'over' && S.place === 1 ? 'cheer' : 'sit'; } }
+    else if (p.seat) { const c = p.seat; p.x = c.x; p.z = c.z; p.a = c.a; pose = S.mode === 'over' && p.me && S.place === 1 ? 'cheer' : 'sit'; }
+    else if (S.mode === 'music' || S.mode === 'menu') { p.trip = Math.max(0, p.trip - dt); if (p.trip > 0) pose = 'hit'; else { p.ang -= dt * .5; const r = S.R + 1.05; sp = moveTo(p, Math.sin(p.ang) * r, Math.cos(p.ang) * r, 1.4, dt); } }
+    else if (S.mode === 'scramble') { p.trip = Math.max(0, p.trip - dt);
+      if (p.me) { const m = P.move(); if (m.l > .1) { ME.auto = false; p.x += m.x * 4.3 * dt; p.z += m.y * 4.3 * dt; p.a = p.a + wrapA(Math.atan2(m.x, m.y) - p.a) * Math.min(1, dt * 14); sp = 4.3; }
+        else if (p.auto && p.trip <= 0) { const c = nearestFree(p); if (c) sp = moveTo(p, c.x + Math.sin(c.a) * .3, c.z + Math.cos(c.a) * .3, 4.4, dt); } }
+      else { p.react -= dt; if (p.react <= 0) { const c = nearestFree(p); if (c) sp = moveTo(p, c.x + Math.sin(c.a) * .3, c.z + Math.cos(c.a) * .3, d.sp, dt); } }
+      if (!p.seat) for (const c of freeChairs()) if (Math.hypot(c.x + Math.sin(c.a) * .3 - p.x, c.z + Math.cos(c.a) * .3 - p.z) < .38) { c.who = p; p.seat = c; tone(p.me ? 880 : 520, .08, 'sine', .04); if (p.me) show('Got a seat! 🪑', .7); break; } }
+    // keep everyone from walking through chairs and each other
+    if (!p.seat && !p.out) { for (const c of CHAIRS) { const dx = p.x - c.x, dz = p.z - c.z, dd = Math.hypot(dx, dz); if (dd < .42 && dd > 1e-4) { p.x = c.x + dx / dd * .42; p.z = c.z + dz / dd * .42; } }
+      for (const q of alive) if (q !== p && !q.seat) { const dx = p.x - q.x, dz = p.z - q.z, dd = Math.hypot(dx, dz); if (dd < .5 && dd > 1e-4) { p.x += dx / dd * (.5 - dd) * .5; p.z += dz / dd * (.5 - dd) * .5; } } }
+    p.C.g.position.set(p.x, 0, p.z); p.C.g.rotation.y = p.a; drive(p.C, dt, sp, pose, { clip: S.mode === 'music' && !p.seat && !p.out && sp < 2 ? 'walk' : clip, rate: sp < 2 ? .9 : undefined });
+    tg.place(p.tag, camera, p.x, p.seat ? 1.7 : 2.2, p.z, p.me ? (p.out ? '😵 YOU' : '▼ YOU') : p.name, p.me ? '#fde047' : p.out ? '#9ca3af' : '#fff'); }
+  // camera above the circle, leaning toward you
+  const tall = H() > W(); camP.lerp(v3.set(ME.x * .3, tall ? 7.6 : 5.8, (tall ? 7 : 6.4) + ME.z * .25), Math.min(1, dt * 3)); camL.lerp(v3.set(ME.x * .2, .5, ME.z * .2), Math.min(1, dt * 3));
+  camera.position.copy(camP); camera.lookAt(camL); }
+G.ready(); wood.envMapIntensity = G.envI; run(G, step);
+if (TEST) window.__G = { get S() { return S; }, PL, ME, start, step, sit };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

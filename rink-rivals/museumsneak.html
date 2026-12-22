@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Museum Sneak</title>
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#07080d;--bgc:#07080d;--acc:#a855f7;--m1:#a855f755;--m2:#07080dee;--b1:#a855f7;--b2:#f59e0b}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Dimming the gallery lights… 🖼️</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="hud" style="display:none"><span class="pill">🏛️ Room <b id="lv">1</b>/3</span><span class="pill">🏆 <b id="tr">0</b>/<b id="trN">3</b></span><span class="pill" id="alP">👀 <b id="al">0</b>%</span></div>
+<div id="vig" style="position:fixed;inset:0;pointer-events:none;z-index:3;box-shadow:inset 0 0 0 0 #ef4444;transition:box-shadow .1s"></div>
+<div id="menu"><div class="box">
+  <h1>MUSEUM SNEAK</h1>
+  <p>Night at the Rival Museum. Someone hid the golden trophies around the galleries, and you're the only one brave enough to collect them. Stay out of the security robots' flashlights, <b>sneak</b> when they're close, grab every 🏆, then slip out the glowing exit. Three rooms, each one trickier.</p>
+  <div class="row"><button class="btn ghost" data-d="easy">Easy</button><button class="btn ghost" data-d="normal">Normal</button><button class="btn ghost" data-d="hard">Hard</button></div>
+  <div class="row"><button class="btn" id="play">🔦 Start sneaking</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys"><b>WASD</b>/arrows or the stick to move · hold <b>Shift</b> or <b>Sneak</b> to tiptoe (robots spot you slower and won't hear you)</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { boot, sun, person, drive, pads, menu, difficulty, run, tags, canvasTex, setEnvI, $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys, THREE, hash, clamp, lerp, wrapA, touch, W, H } from './rf/play.js';
+
+const G = await boot({ night: true, fov: 46, exposure: 1.0, envI: .25, bg: '#05060a', bloom: .35 });
+const { scene, camera } = G;
+const CS = 2;   // cell size in metres
+
+/* ---------- levels: # wall, . floor, S start, E exit, T trophy, digits = guard waypoints (guard N walks its digits in order) ---------- */
+const LEVELS = [
+  { map: ['##############',
+          '#S...#.......#',
+          '#....#..T....#',
+          '#....#.1...2.#',
+          '#..T.........#',
+          '#....#.4...3.#',
+          '######..######',
+          '#T..........E#',
+          '#............#',
+          '##############'], guards: [[1, 2, 3, 4]] },
+  { map: ['################',
+          '#S..#....#....T#',
+          '#...#.1..#..5..#',
+          '#...#....#.....#',
+          '#........#..6..#',
+          '#...#.2........#',
+          '##.###########.#',
+          '#T...3.......4.#',
+          '#..............#',
+          '#####.######.###',
+          '#E.........T...#',
+          '################'], guards: [[1, 2], [3, 4], [5, 6]] },
+  { map: ['##################',
+          '#S....#.....#...T#',
+          '#.....#.1...#....#',
+          '#..........2#.7..#',
+          '#.....#.....#....#',
+          '###.#####.###.8..#',
+          '#.......3........#',
+          '#.T..#.......#...#',
+          '#....#..4....#5..#',
+          '##.#######.#####.#',
+          '#E.....6.......9T#',
+          '##################'], guards: [[1, 2], [3, 4], [5, 7, 8], [6, 9]] },
+];
+function parse(L) { const g = L.map.map(r => r.split('')), H = g.length, Wd = g[0].length, pts = {}; let S0, E0; const T = [];
+  g.forEach((row, z) => row.forEach((c, x) => { if (c === 'S') S0 = [x, z]; if (c === 'E') E0 = [x, z]; if (c === 'T') T.push([x, z]); if (/[0-9]/.test(c)) pts[c] = [x, z]; }));
+  if (L.extra) for (const e of L.extra.split(';')) { const [k, v] = e.split('@'), [x, z] = v.split(',').map(Number); if (k === 'T') T.push([x, z]); }
+  return { g, H, W: Wd, S0, E0, T, guards: L.guards.map(seq => seq.map(n => pts[n])) }; }
+const wx = x => (x + .5) * CS, wz = z => (z + .5) * CS;
+const wall = (M, x, z) => { const cx = Math.floor(x / CS), cz = Math.floor(z / CS); return cz < 0 || cz >= M.H || cx < 0 || cx >= M.W || M.g[cz][cx] === '#'; };
+function los(M, ax, az, bx, bz) { const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / .25); for (let i = 1; i < n; i++) { const u = i / n; if (wall(M, lerp(ax, bx, u), lerp(az, bz, u))) return false; } return true; }
+
+/* ---------- materials ---------- */
+const marble = canvasTex(512, 512, (x, w, h) => { x.fillStyle = '#d9d6cf'; x.fillRect(0, 0, w, h); for (let i = 0; i < 40; i++) { x.strokeStyle = `rgba(90,90,100,${.05 + hash(i) * .12})`; x.lineWidth = 1 + hash(i + 3) * 2; x.beginPath(); let px = hash(i + 5) * w, py = 0; x.moveTo(px, py); while (py < h) { px += (hash(px + py) - .5) * 40; py += 20; x.lineTo(px, py); } x.stroke(); } x.strokeStyle = 'rgba(0,0,0,.25)'; x.lineWidth = 3; x.strokeRect(0, 0, w, h); }, [1, 1]);
+const floorM = new THREE.MeshPhysicalMaterial({ map: marble, color: '#b3afa8', roughness: .25, clearcoat: .6, clearcoatRoughness: .2 });
+const wallM = new THREE.MeshStandardMaterial({ color: '#c9bfae', roughness: .9 }), baseM = new THREE.MeshStandardMaterial({ color: '#3b2f2a', roughness: .7 });
+const ART = Array.from({ length: 8 }, (_, k) => canvasTex(256, 192, (x, w, h) => { const hue = hash(k * 7) * 360; x.fillStyle = `hsl(${hue},40%,${20 + hash(k) * 30}%)`; x.fillRect(0, 0, w, h);
+  for (let i = 0; i < 14; i++) { x.fillStyle = `hsla(${(hue + hash(i + k * 3) * 160) % 360},${50 + hash(i) * 40}%,${40 + hash(i + 9) * 40}%,.85)`; const t = hash(i * 13 + k); if (t < .4) { x.beginPath(); x.arc(hash(i + k) * w, hash(i + k + 1) * h, 10 + hash(i + 2) * 50, 0, 7); x.fill(); } else if (t < .75) x.fillRect(hash(i + k * 2) * w, hash(i + 4) * h, 20 + hash(i + 6) * 90, 10 + hash(i + 8) * 70); else { x.beginPath(); x.moveTo(hash(i) * w, hash(i + 1) * h); x.lineTo(hash(i + 2) * w, hash(i + 3) * h); x.lineTo(hash(i + 4) * w, hash(i + 5) * h); x.fill(); } }
+  x.strokeStyle = '#b8892f'; x.lineWidth = 14; x.strokeRect(0, 0, w, h); }));
+const gold = new THREE.MeshStandardMaterial({ color: '#f5c542', metalness: 1, roughness: .2, emissive: '#6b4a00', emissiveIntensity: .6 });
+const cupG = new THREE.LatheGeometry([[0, 0], [.16, 0], [.16, .04], [.05, .08], [.04, .22], [.14, .3], [.18, .48], [.16, .5], [0, .36]].map(p => new THREE.Vector2(p[0], p[1])), 24);
+const pedG = new THREE.BoxGeometry(.6, 1, .6), pedM = new THREE.MeshStandardMaterial({ color: '#f3f0ea', roughness: .5 });
+const coneM = new THREE.MeshBasicMaterial({ color: '#fff3b0', transparent: true, opacity: .12, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+
+/* ---------- build a room ---------- */
+let LV = null, M = null; const tg = tags();
+function build(i) { if (LV) scene.remove(LV.root); M = parse(LEVELS[i]); const root = new THREE.Group(); scene.add(root); LV = { root, trophies: [], guards: [] };
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(M.W * CS, M.H * CS), floorM); fl.material.map.repeat.set(M.W, M.H); fl.rotation.x = -Math.PI / 2; fl.position.set(M.W * CS / 2, 0, M.H * CS / 2); fl.receiveShadow = true; root.add(fl);
+  const walls = []; M.g.forEach((row, z) => row.forEach((c, x) => { if (c === '#') walls.push([x, z]); }));
+  const wim = new THREE.InstancedMesh(new THREE.BoxGeometry(CS, 3, CS), wallM, walls.length), bim = new THREE.InstancedMesh(new THREE.BoxGeometry(CS + .04, .25, CS + .04), baseM, walls.length), m4 = new THREE.Matrix4();
+  walls.forEach(([x, z], k) => { wim.setMatrixAt(k, m4.makeTranslation(wx(x), 1.5, wz(z))); bim.setMatrixAt(k, m4.makeTranslation(wx(x), .125, wz(z))); }); wim.castShadow = wim.receiveShadow = true; root.add(wim, bim);
+  // paintings on walls that face a floor cell
+  let k = 0; walls.forEach(([x, z]) => { for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) { const n = M.g[z + dz] && M.g[z + dz][x + dx]; if (n && n !== '#' && hash(x * 31 + z * 17 + dx * 3 + dz) < .22) { const p = new THREE.Mesh(new THREE.PlaneGeometry(1.2, .9), new THREE.MeshStandardMaterial({ map: ART[k++ % ART.length], roughness: .6 })); p.position.set(wx(x) + dx * (CS / 2 + .01), 1.75, wz(z) + dz * (CS / 2 + .01)); p.rotation.y = Math.atan2(dx, dz); root.add(p); } } });
+  for (const [x, z] of M.T) { const pd = new THREE.Mesh(pedG, pedM); pd.position.set(wx(x), .5, wz(z)); pd.castShadow = pd.receiveShadow = true; root.add(pd); const c = new THREE.Mesh(cupG, gold); c.position.set(wx(x), 1, wz(z)); root.add(c); LV.trophies.push({ x: wx(x), z: wz(z), m: c, got: false }); }
+  const ex = new THREE.Mesh(new THREE.CircleGeometry(.8, 32), new THREE.MeshBasicMaterial({ color: '#22c55e', transparent: true, opacity: .55, toneMapped: false })); ex.rotation.x = -Math.PI / 2; ex.position.set(wx(M.E0[0]), .02, wz(M.E0[1])); root.add(ex); LV.exit = ex;
+  // a few dim ceiling lights so the galleries read in the dark
+  let nl = 0; for (let z = 2; z < M.H; z += 4) for (let x = 2; x < M.W; x += 6) if (M.g[z] && M.g[z][x] !== '#' && nl++ < 6) { const l = new THREE.PointLight('#9fb4ff', 11, 11, 2); l.position.set(wx(x), 2.8, wz(z)); root.add(l); }
+  // guards
+  M.guards.forEach((path, gi) => { const C = GUARDS[gi]; C.g.visible = true; const p = path.map(([x, z]) => [wx(x), wz(z)]); LV.guards.push({ C, path: p, k: 0, x: p[0][0], z: p[0][1], a: 0, wait: 1, look: 0, cone: CONES[gi], light: SPOTS[gi], hear: 0 }); });
+  for (let gi = M.guards.length; gi < GUARDS.length; gi++) { GUARDS[gi].g.visible = false; CONES[gi].visible = false; SPOTS[gi].intensity = 0; }
+  setEnvI(root, G.envI); $('lv').textContent = i + 1; $('trN').textContent = LV.trophies.length; $('tr').textContent = 0; }
+const GUARDS = [0, 1, 2, 3].map(i => person(G, { base: 'xbot', glow: '#facc15', tint: '#1f2937' }));
+const RANGE = 7.5, HALF = .5;   // flashlight reach (m) and half-angle (rad)
+const CONES = GUARDS.map(() => { const g = new THREE.ConeGeometry(Math.tan(HALF) * RANGE, RANGE, 32, 1, true); g.translate(0, -RANGE / 2, 0); g.rotateX(-Math.PI / 2); const m = new THREE.Mesh(g, coneM); m.renderOrder = 5; scene.add(m); return m; });
+const SPOTS = GUARDS.map(() => { const L = new THREE.SpotLight('#fff1c2', 0, RANGE + 2, HALF, .35, 1.3); scene.add(L, L.target); return L; });
+const ME = person(G, { base: 'michelle' }); ME.x = 0; ME.z = 0;
+
+/* ---------- game ---------- */
+const diff = difficulty('normal', 'ms'); const D = { easy: { fill: .65, gsp: 1.3, hear: 2.2 }, normal: { fill: 1.0, gsp: 1.6, hear: 3 }, hard: { fill: 1.45, gsp: 1.9, hear: 3.8 } };
+let S = { mode: 'menu', t: 0, lv: 0 };
+const P = pads({ buttons: [{ id: 'bSn', label: '🤫<br>Sneak', color: '#7c3aedcc', big: true }] });
+scene.add(new THREE.HemisphereLight('#6d7bb0', '#140f0a', .16));
+const moon = sun(G, { color: '#aab8ff', i: .35, pos: [-8, 18, 10], size: 18 });
+function startLevel(i) { S.lv = i; build(i); ME.x = wx(M.S0[0]); ME.z = wz(M.S0[1]); ME.a = 0; S.alert = 0; S.got = 0; S.caught = 0; S.mode = 'play'; S.lt = 0; show(`Room ${i + 1} 🏛️`, 1.2); }
+function start() { menu(false); P.show(true); S = { mode: 'play', t: 0, lv: 0, time: 0, spotted: 0 }; startLevel(0); }
+$('play').onclick = start; $('lb').onclick = () => showBoards(); boards('museumsneak', [['mstime', '🖼️ Museum Sneak · fastest escape (s)', 'min']]);
+{ const b = LS.get('msBest', 0); if (b) $('rec').innerHTML = `Fastest escape: <b>${b}s</b>`; }
+function caught() { S.mode = 'caught'; S.ct = 2; S.spotted++; noise(.3, .08); tone(880, .15, 'square', .05); setTimeout(() => tone(660, .25, 'square', .05), 160); show('Spotted! 🚨<small>Back to the start of the room</small>', 1.8); }
+function win() { S.mode = 'over'; P.show(false); const secs = Math.round(S.time), d = diff(); const coins = Math.round(({ easy: 50, normal: 80, hard: 120 }[d]) + Math.max(0, 60 - S.spotted * 15)); pay(coins, 'Museum Sneak');
+  const best = LS.get('msBest', 0); if (!best || secs < best) LS.set('msBest', secs); post('mstime', secs, secs + 's'); result('museumsneak', { win: true, secs, spotted: S.spotted, diff: d });
+  show('🏆 You escaped with every trophy!', 2.6); S.after = 2.8; S.endHtml = `<b style="font-size:20px;color:#fde047">🏆 All 3 rooms cleared!</b> ${secs}s · spotted ${S.spotted}× · +${coins} coins<br>Fastest escape: ${Math.min(best || 1e9, secs)}s`; }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(), camL = new THREE.Vector3(), v3 = new THREE.Vector3(); let idle = 0;
+function slideMove(p, dx, dz) { const r = .3; const nx = p.x + dx; if (!wall(M, nx + Math.sign(dx) * r, p.z - r * .9) && !wall(M, nx + Math.sign(dx) * r, p.z + r * .9)) p.x = nx; const nz = p.z + dz; if (!wall(M, p.x - r * .9, nz + Math.sign(dz) * r) && !wall(M, p.x + r * .9, nz + Math.sign(dz) * r)) p.z = nz; }
+function step(dt) { S.t += dt; const d = D[diff()], t = S.t;
+  if (S.mode === 'menu') { idle += dt; if (!LV) { build(0); ME.x = wx(M.S0[0]); ME.z = wz(M.S0[1]); } camera.position.set(M.W * CS / 2 + Math.sin(idle * .1) * 10, 14, M.H * CS / 2 + Math.cos(idle * .1) * 10); camera.lookAt(M.W * CS / 2, 0, M.H * CS / 2); }
+  if (S.mode === 'play') S.time += dt;
+  if (S.mode === 'caught') { S.ct -= dt; if (S.ct <= 0) startLevel(S.lv); }
+  if (S.mode === 'over') { S.after -= dt; if (S.after <= 0) { S.mode = 'menu'; menu(true); $('rec').innerHTML = S.endHtml; } }
+  // you
+  let sp = 0; const sneak = keys.has('ShiftLeft') || keys.has('ShiftRight') || !!P.held.bSn;
+  if (S.mode === 'play') { const m = P.move(); if (m.l > .08) { const v = (sneak ? 1.5 : 3.3) * m.l; slideMove(ME, m.x * v * dt, m.y * v * dt); ME.a = ME.a + wrapA(Math.atan2(m.x, m.y) - ME.a) * Math.min(1, dt * 12); sp = v; } }
+  ME.g.position.set(ME.x, 0, ME.z); ME.g.rotation.y = ME.a; drive(ME, dt, sp, sneak && S.mode === 'play' ? 'sneak' : S.mode === 'caught' ? 'scared' : 'none', { clip: sp > .2 ? 'walk' : 'idle', rate: sp > .2 ? sp / 1.5 : 1 });
+  // trophies + exit
+  for (const tr of LV.trophies) { tr.m.rotation.y += dt * 1.5; if (!tr.got && S.mode === 'play' && Math.hypot(tr.x - ME.x, tr.z - ME.z) < .85) { tr.got = true; tr.m.visible = false; S.got++; $('tr').textContent = S.got; tone(1046, .12, 'sine', .05); tone(1568, .2, 'sine', .04); show(S.got === LV.trophies.length ? 'All trophies! Find the exit 🟢' : 'Trophy! 🏆', .9); } }
+  const allGot = LV.trophies.every(x => x.got); LV.exit.material.opacity = allGot ? .45 + Math.sin(t * 6) * .25 : .12;
+  if (S.mode === 'play' && allGot && Math.hypot(wx(M.E0[0]) - ME.x, wz(M.E0[1]) - ME.z) < .9) { tone(784, .3, 'triangle', .05); if (S.lv < LEVELS.length - 1) startLevel(S.lv + 1); else win(); }
+  // guards: walk their route, pause and look around, turn toward noises
+  let seen = 0;
+  for (const g of LV.guards) { let gs = 0; const tgt = g.path[g.k];
+    if (g.hear > 0) { g.hear -= dt; g.a = g.a + wrapA(Math.atan2(g.hx - g.x, g.hz - g.z) - g.a) * Math.min(1, dt * 5); }
+    else if (g.wait > 0) { g.wait -= dt; g.look = Math.sin(t * 1.6 + g.k) * .9; }
+    else { const dx = tgt[0] - g.x, dz = tgt[1] - g.z, dd = Math.hypot(dx, dz); if (dd < .1) { g.k = (g.k + 1) % g.path.length; g.wait = g.path.length > 1 ? 1 + Math.random() * 1.2 : 99; } else { const s = Math.min(dd, d.gsp * dt); g.x += dx / dd * s; g.z += dz / dd * s; g.a = g.a + wrapA(Math.atan2(dx, dz) - g.a) * Math.min(1, dt * 6); gs = d.gsp; g.look = 0; } }
+    const fa = g.a + (g.wait > 0 && g.hear <= 0 ? g.look : 0);
+    g.C.g.position.set(g.x, 0, g.z); g.C.g.rotation.y = fa; drive(g.C, dt, gs, gs ? 'none' : 'hold', { rate: gs ? gs / 1.45 : 1 });
+    g.cone.visible = true; g.cone.position.set(g.x, 1.3, g.z); g.cone.rotation.set(0, fa, 0); g.cone.rotateX(.16);
+    g.light.intensity = 7; g.light.position.set(g.x + Math.sin(fa) * .3, 1.4, g.z + Math.cos(fa) * .3); g.light.target.position.set(g.x + Math.sin(fa) * 5, 0, g.z + Math.cos(fa) * 5);
+    if (S.mode !== 'play') continue;
+    const dx = ME.x - g.x, dz = ME.z - g.z, dist = Math.hypot(dx, dz), ang = Math.abs(wrapA(Math.atan2(dx, dz) - fa));
+    if (dist < RANGE && ang < HALF + .05 && los(M, g.x, g.z, ME.x, ME.z)) seen = Math.max(seen, (1.25 - dist / RANGE) * (sneak && sp < 2 ? .55 : 1));
+    else if (dist < .9) seen = Math.max(seen, 1.5);
+    if (!sneak && sp > 2 && dist < d.hear && g.hear <= 0 && los(M, g.x, g.z, ME.x, ME.z)) { g.hear = 1.6; g.hx = ME.x; g.hz = ME.z; tone(500, .1, 'sine', .03); } }
+  if (S.mode === 'play') { if (seen) { S.alert = Math.min(1, S.alert + dt * seen * d.fill * 1.4); if (S.alert >= 1) caught(); } else S.alert = Math.max(0, S.alert - dt * .35); }
+  $('al').textContent = Math.round(S.alert * 100); $('alP').style.color = S.alert > .5 ? '#fca5a5' : ''; $('vig').style.boxShadow = `inset 0 0 ${S.alert * 140}px ${S.alert * 30}px rgba(239,68,68,${S.alert * .6})`;
+  // camera: angled from above, following you
+  if (S.mode !== 'menu') { const tall = H() > W(); camP.lerp(v3.set(ME.x, tall ? 15 : 11, ME.z + (tall ? 7.5 : 6.5)), Math.min(1, dt * 4)); camL.lerp(v3.set(ME.x, 0, ME.z - .5), Math.min(1, dt * 4)); camera.position.copy(camP); camera.lookAt(camL); }
+  moon.follow(ME.x, ME.z); }
+G.ready(); run(G, step);
+if (TEST) window.__G = { get S() { return S; }, get LV() { return LV; }, get M() { return M; }, ME, start, startLevel, step, wx, wz };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
