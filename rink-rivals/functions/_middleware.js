@@ -4,7 +4,7 @@
    - an old /hq-... address  forwards to /hq;  the page's source file is a plain 404
    The daily code is an HMAC of the date with ADMIN_SLUG_KEY, a Cloudflare secret that is never in the repo.
    Only /hq* and /rr/* reach this function (see _routes.json); every other page is served straight from the cache. */
-const SERVER='https://rink-rivals-rooms.mitchellchad2026.workers.dev', RELAY='__RELAY_KEY__', SRC='/hq-src';
+const SERVER='https://rink-rivals-rooms.mitchellchad2026.workers.dev', SRC='/hq-src';
 
 async function slugFor(key,day){
   const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -40,7 +40,7 @@ export async function onRequest(ctx){
   const key=env.ADMIN_SLUG_KEY; if(!key) return notFound();
   if(p==='/hq'&&request.method==='GET') return new Response(GATE,{headers:{'content-type':'text/html; charset=utf-8',...SEC}});
   if(p==='/hq/link'&&request.method==='POST'){
-    const tok=request.headers.get('x-admin-token')||'', pid=(request.headers.get('x-admin-pid')||'').replace(/[^a-z0-9]/gi,'').slice(0,24), h=new Headers({'content-type':'application/json','user-agent':request.headers.get('user-agent')||'','x-rr-relay':RELAY,'x-rr-r-ip':request.headers.get('cf-connecting-ip')||'','x-rr-r-asn':String((request.cf||{}).asn||''),'x-rr-r-aso':String((request.cf||{}).asOrganization||'').slice(0,80),'x-rr-r-cc':String((request.cf||{}).country||'')});
+    const tok=request.headers.get('x-admin-token')||'', pid=(request.headers.get('x-admin-pid')||'').replace(/[^a-z0-9]/gi,'').slice(0,24), h=new Headers({'content-type':'application/json','user-agent':request.headers.get('user-agent')||'','x-rr-relay':env.RELAY_KEY||'','x-rr-r-ip':request.headers.get('cf-connecting-ip')||'','x-rr-r-asn':String((request.cf||{}).asn||''),'x-rr-r-aso':String((request.cf||{}).asOrganization||'').slice(0,80),'x-rr-r-cc':String((request.cf||{}).country||'')});
     if(tok) h.set('x-admin-token',tok); else if(pid) h.set('x-admin-pid',pid);
     /* only the owner level ("full": an owner device, or a password sign-in) is let through */
     let ok=false; try{ const r=await fetch(SERVER+'/admin/who',{method:'POST',headers:h,body:'{}'}); const d=r.status===200?await r.json():null; ok=!!d&&d.role==='full'; }catch(e){}

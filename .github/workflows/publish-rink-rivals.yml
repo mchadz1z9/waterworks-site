@@ -1,0 +1,34 @@
+# Publishes Rink Rivals whenever its branch is pushed.
+name: Publish Rink Rivals
+on:
+  push:
+    branches: [claude/rink-rivals-cloudflare-site-54gma2]
+    paths: ['rink-rivals/**', 'rink-rivals-rooms/**', 'tools/**', '.github/workflows/publish-rink-rivals.yml']
+permissions:
+  contents: read
+concurrency:
+  group: publish-rink-rivals
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 5e8f938a3a5251d24882ef7a81bf696f
+      BEFORE: ${{ github.event.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Check the build
+        run: |
+          node --check rink-rivals-rooms/index.js
+          bash tools/deploy.sh --check
+      - name: Publish
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::warning::Not published: add the CLOUDFLARE_API_TOKEN repository secret."; exit 0; fi
+          # game server first, so new pages never talk to an old server
+          if ! git diff --quiet "$BEFORE" HEAD -- rink-rivals-rooms 2>/dev/null; then (cd rink-rivals-rooms && npx -y wrangler@3 deploy); fi
+          bash tools/deploy.sh

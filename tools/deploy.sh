@@ -1,12 +1,19 @@
 #!/bin/bash
 # Build Rink Rivals and publish it to both Cloudflare Pages projects.
 #   tools/deploy.sh --check   build only, publish nothing (no keys needed)
-#   tools/deploy.sh           build and publish (needs CLOUDFLARE_API_TOKEN and RELAY_KEY)
+#   tools/deploy.sh           build and publish (needs CLOUDFLARE_API_TOKEN)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CHECK=0; [ "${1:-}" = "--check" ] && CHECK=1
+export CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:-5e8f938a3a5251d24882ef7a81bf696f}   # an id, not a secret
+PROJECTS="rink-rivals arcade-rivals"
 if [ $CHECK = 0 ]; then
-  for v in CLOUDFLARE_API_TOKEN RELAY_KEY; do [ -n "${!v:-}" ] || { echo "Not published: $v is not set."; exit 1; }; done
+  [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || { echo "Not published: CLOUDFLARE_API_TOKEN is not set."; exit 1; }
+  # the backup route for chat and online play needs this secret on each Pages project
+  for proj in $PROJECTS; do
+    LIST=$(npx -y wrangler@3 pages secret list --project-name="$proj" 2>&1) || { echo "Not published: could not reach $proj on Cloudflare."; echo "$LIST"; exit 1; }
+    grep -q RELAY_KEY <<<"$LIST" || { echo "Not published: the RELAY_KEY secret is missing on $proj."; exit 1; }
+  done
 fi
 OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
 L=$OUT/live; mkdir "$L"; cd rink-rivals
@@ -15,11 +22,5 @@ cp -r oss lib rf "$L/"; cp -r functions "$OUT/functions"; cd ..
 python3 tools/assetver.py "$L"; python3 tools/speed.py "$L"; python3 tools/site_files.py "$L" >/dev/null
 echo "{\"v\":\"$(date +%s)\"}" > "$L/version.json"
 if [ $CHECK = 1 ]; then echo "Build OK: $(find "$L" -type f | wc -l) files. Nothing was published."; exit 0; fi
-OUT="$OUT" python3 - <<'PY'
-import os
-for f in ('rr/[[path]].js', '_middleware.js'):
-    p = os.path.join(os.environ['OUT'], 'functions', f); s = open(p).read()
-    open(p, 'w').write(s.replace('__RELAY_KEY__', os.environ['RELAY_KEY']))
-PY
 cd "$OUT"
-for proj in rink-rivals arcade-rivals; do npx -y wrangler@3 pages deploy live --project-name="$proj" --branch=main --commit-dirty=true; done
+for proj in $PROJECTS; do npx -y wrangler@3 pages deploy live --project-name="$proj" --branch=main --commit-dirty=true; done
