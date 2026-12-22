@@ -2373,7 +2373,7 @@ export class Site {
         if('welcome' in p) next.welcome=String(p.welcome||'').slice(0,400);
         if('pin' in p) next.pin=String(p.pin||'').slice(0,200);
         if('proxyBlock' in p) next.proxyBlock=!!p.proxyBlock;
-        if('feedApprove' in p) next.feedApprove=!!p.feedApprove; if('feedOff' in p) next.feedOff=!!p.feedOff;
+        if('feedApprove' in p) next.feedApprove=!!p.feedApprove; if('feedOff' in p) next.feedOff=!!p.feedOff; if('movieOff' in p) next.movieOff=!!p.movieOff;
         if('nameBlock' in p) next.nameBlock=(Array.isArray(p.nameBlock)?p.nameBlock:[]).map(x=>String(x).toLowerCase().trim().slice(0,30)).filter(Boolean).slice(0,200);
         if('banner' in p){ const b=p.banner||{}; next.banner={text:String(b.text||'').slice(0,160),theme:String(b.theme||'').replace(/[^a-z]/g,'').slice(0,12)}; next.bannerId=Date.now().toString(36); }
         if('rules' in p){ const r=p.rules; next.rules=r&&String(r.text||'').trim()?{id:(cur.rules&&cur.rules.text===String(r.text).slice(0,1500)&&cur.rules.title===String(r.title||'').slice(0,80))?cur.rules.id:Date.now().toString(36),title:String(r.title||'Site rules').slice(0,80),text:String(r.text).slice(0,1500)}:null; }
@@ -2451,7 +2451,7 @@ export class Site {
         return J({d1,d7,d30,days,tot,oldest}); }
       if(m.op==='feedAll'){ const posts=this.sql.exec('SELECT p.id,p.pid,p.name,p.kind,p.mime,p.size,p.cap,p.ts,p.st,(SELECT COUNT(*) FROM frep r WHERE r.id=\'p:\'||p.id) reps,(SELECT COUNT(*) FROM flike l WHERE l.id=\'p:\'||p.id) likes FROM fpost p WHERE p.st<>\'gone\' ORDER BY p.id DESC LIMIT 300').toArray();
         const coms=this.sql.exec('SELECT cid,id,pid,name,text,ts FROM fcom ORDER BY cid DESC LIMIT 200').toArray(), reps=this.sql.exec("SELECT id,COUNT(*) n FROM frep WHERE id NOT LIKE 'p:%' GROUP BY id ORDER BY n DESC LIMIT 100").toArray(), bans=this.sql.exec('SELECT f.pid,(SELECT name FROM pl WHERE pl.pid=f.pid) name FROM fban f').toArray();
-        const set=(await this.s.get('settings'))||{}; return J({posts,coms,reps,bans,hide:set.feedHide||[],approve:set.feedApprove!==false,off:!!set.feedOff}); }
+        const set=(await this.s.get('settings'))||{}; return J({posts,coms,reps,bans,hide:set.feedHide||[],approve:set.feedApprove!==false,off:!!set.feedOff,movieOff:!!set.movieOff}); }
       if(m.op==='feedSet'){ const st=['ok','hidden','pending'].includes(m.st)?m.st:'hidden'; this.sql.exec('UPDATE fpost SET st=? WHERE id=?',st,+m.id); if(st==='ok') this.sql.exec('DELETE FROM frep WHERE id=?','p:'+(+m.id)); return J({ok:true}); }
       if(m.op==='feedDel'){ const id=+m.id; this.sql.exec('DELETE FROM fblob WHERE post=?',id); this.sql.exec("UPDATE fpost SET st='gone',size=0 WHERE id=?",id); this.sql.exec('DELETE FROM fcom WHERE id=?','p:'+id); this.sql.exec('DELETE FROM flike WHERE id=?','p:'+id); this.sql.exec('DELETE FROM frep WHERE id=?','p:'+id); return J({ok:true}); }
       if(m.op==='feedComDel'){ this.sql.exec('DELETE FROM fcom WHERE cid=?',+m.cid); return J({ok:true}); }
