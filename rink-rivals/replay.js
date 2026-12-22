@@ -14,6 +14,7 @@
 
   const css=document.createElement('style'); css.textContent=`
 #rrRpB{position:fixed;left:62px;bottom:14px;z-index:9989;width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(15,23,42,.85);color:#fff;font:19px system-ui;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.4);padding:0;touch-action:manipulation}
+body:has(#joy) #rrRpB{left:12px;top:62px;bottom:auto}
 html.rrPlay #rrRpB{opacity:.08;transition:opacity .5s}
 #rrRpS{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:100002;border:0;border-radius:999px;padding:8px 16px;background:#dc2626;color:#fff;font:800 15px system-ui;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.45);animation:rrRpA 1s ease-in-out infinite;touch-action:manipulation}
 @keyframes rrRpA{50%{box-shadow:0 0 0 7px rgba(220,38,38,.35)}}

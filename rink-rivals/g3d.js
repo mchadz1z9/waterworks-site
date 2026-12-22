@@ -23,7 +23,8 @@ export function setup3d({bg=0x87ceeb,fog=null,fov=60,portraitFov=72,far=500}={})
 let msgT=0;
 export function show(h,sec){ $('msg').innerHTML=h?`<div class="big">${h}</div>`:''; clearTimeout(msgT); if(sec) msgT=setTimeout(()=>{ $('msg').innerHTML=''; },sec*1000); }
 export function pay(n,why){ try{ if(window.RRCOIN&&n>0) RRCOIN.add(Math.round(n),why); }catch(e){} }
-export function boards(game,list){ try{ if(window.RRL) RRL.boards(game,list); }catch(e){} }
+// boards can be given as [{id,name,mode}] or as [[id,name,mode]] (the realistic 3D games use the short form)
+export function boards(game,list){ try{ if(window.RRL) RRL.boards(game,list.map(x=>Array.isArray(x)?{id:x[0],name:x[1],mode:x[2]||'max'}:x)); }catch(e){} }
 export function post(id,score,txt){ try{ if(window.RRL) RRL.post(id,score,txt||String(score)); }catch(e){} }
 export function result(game,detail){ try{ dispatchEvent(new CustomEvent('rr-3d',{detail:Object.assign({game},detail)})); }catch(e){} }
 export function showBoards(){ try{ window.RRL&&RRL.show(); }catch(e){} }
