@@ -144,6 +144,7 @@
       {t:'Fun fact',i:'💡',k:'fun',run(){ toast('💡 '+FACTS[(Math.random()*FACTS.length)|0],5500); }},
       {t:'Set my birthday',i:'🎂',k:'action',run:setBday},
       ...['🐱','🐶','🐰','🦊','🐼','🐸','🐧','🦄','🐉','🤖'].map(e=>({t:(opt.pet===e?'Put away my pet ':'Get a pet ')+e,i:e,k:'pet',run(){ opt.pet=opt.pet===e?'':e; LSs('rrPolish',opt); petSetup(); toast(opt.pet?e+' Your pet will follow you around the site!':'Pet put away. Bye bye!'); }})),
+      ...(window.RRLIGHT?[{t:RRLIGHT.on?'Dark mode for site pages':'Light mode for site pages',i:RRLIGHT.on?'🌙':'☀️',k:'look',run(){ RRLIGHT.set(!RRLIGHT.on); toast(RRLIGHT.on?'☀️ Light mode on':'🌙 Dark mode on'); }}]:[]),
       {t:opt.crt?'Turn off retro TV look':'Retro TV look',i:'📺',k:'look',run(){ opt.crt=!opt.crt; LSs('rrPolish',opt); looks(); }},
       {t:opt.big?'Normal text size':'Bigger text',i:'🔠',k:'look',run(){ opt.big=!opt.big; LSs('rrPolish',opt); looks(); }},
       {t:'Colour shift: '+['off','cool','candy','forest','sunset'][opt.hue|0]+' (tap to change)',i:'🎨',k:'look',run(){ opt.hue=((opt.hue|0)+1)%5; LSs('rrPolish',opt); looks(); toast('🎨 Colour shift: <b>'+['off','cool','candy','forest','sunset'][opt.hue]+'</b>'); }},
@@ -280,14 +281,19 @@
   setTimeout(looks,300);
 
   /* ---------- pet that follows the cursor (or your finger) ---------- */
-  let pet=null; function petSetup(){ if(pet){ pet.el.remove(); pet.go=false; pet=null; } if(!opt.pet||!isContent()) return;
-    const el=document.createElement('div'); el.textContent=opt.pet; el.style.cssText='position:fixed;left:0;top:0;z-index:9350;font-size:34px;pointer-events:none;filter:drop-shadow(0 4px 6px #0007);will-change:transform'; document.body.appendChild(el);
+  /* pets level up while you play: 1 XP for every minute on the site with your pet out (games count too) */
+  const petXp=e=>(LSg('rrPetXp',{})[e]||0), petLv=e=>Math.min(50,1+Math.floor(Math.sqrt(petXp(e)/3)));
+  setInterval(()=>{ const o=LSg('rrPolish',{}); if(o.pet!==undefined) opt.pet=o.pet; if(!opt.pet||document.hidden) return; const e=opt.pet, b4=petLv(e), X=LSg('rrPetXp',{}); X[e]=(X[e]||0)+1; LSs('rrPetXp',X); const lv=petLv(e);
+    if(lv>b4){ toast(`${e} Your pet reached <b>level ${lv}</b>!`,4000); if(pet) petSetup(); } },60000);
+  let pet=null; function petSetup(){ if(pet){ pet.el.remove(); pet.go=false; pet=null; } { const o=LSg('rrPolish',{}); if(o.pet!==undefined) opt.pet=o.pet; } if(!opt.pet||!isContent()) return;
+    const lv=petLv(opt.pet), el=document.createElement('div'); el.innerHTML='<span></span><b style="position:absolute;right:-8px;top:-6px;font:900 11px/1 system-ui;background:#7c3aed;color:#fff;border-radius:999px;padding:2px 5px;filter:none">'+lv+'</b>'; const em=el.firstChild; em.textContent=opt.pet;
+    el.style.cssText='position:fixed;left:0;top:0;z-index:9350;font-size:'+Math.round(30+Math.min(lv,25)*.6)+'px;pointer-events:none;filter:drop-shadow(0 4px 6px #0007);will-change:transform'; el.title='Level '+lv; document.body.appendChild(el);
     const P=pet={el,go:true,x:innerWidth-80,y:innerHeight-120,tx:innerWidth-80,ty:innerHeight-120,f:1,last:performance.now()};
     const loop=t=>{ if(!P.go) return; const dx=P.tx-P.x, dy=P.ty-P.y, d=Math.hypot(dx,dy); if(d>46){ const sp=Math.min(d-40,4.2); P.x+=dx/d*sp; P.y+=dy/d*sp; P.last=t; if(Math.abs(dx)>2) P.f=dx<0?1:-1; }
-      const idle=t-P.last>2500, hop=d>46?Math.abs(Math.sin(t/90))*-6:(idle?Math.sin(t/600)*2:0); el.style.transform=`translate(${P.x-17}px,${P.y-17+hop}px) scaleX(${P.f})`; el.textContent=idle&&t-P.last>15000?'💤':opt.pet; requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+      const idle=t-P.last>2500, hop=d>46?Math.abs(Math.sin(t/90))*-6:(idle?Math.sin(t/600)*2:0); el.style.transform=`translate(${P.x-17}px,${P.y-17+hop}px) scaleX(${P.f})`; const want=idle&&t-P.last>15000?'💤':opt.pet; if(em.textContent!==want) em.textContent=want; requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
   addEventListener('pointermove',e=>{ if(pet){ pet.tx=e.clientX+28; pet.ty=e.clientY+24; } },{passive:true});
   addEventListener('pointerdown',e=>{ if(pet){ pet.tx=e.clientX+28; pet.ty=e.clientY+24; } },{passive:true});
   setTimeout(petSetup,800);
 
-  window.RRPOLISH={looks,petSetup,scoreCard,starCount,toys,palette,help,rainbow,opt,holiday,startSaver,confetti,lucky,fortune};
+  window.RRPOLISH={petLv,petXp,looks,petSetup,scoreCard,starCount,toys,palette,help,rainbow,opt,holiday,startSaver,confetti,lucky,fortune};
 })();
