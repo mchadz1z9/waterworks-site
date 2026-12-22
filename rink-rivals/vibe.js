@@ -42,7 +42,7 @@
   `:''}`;
   (document.head||document.documentElement).appendChild(css);
   /* ---------- the dock: one tidy row for all the floating buttons, bottom-left ---------- */
-  const DOCK=['rrPhotoB','rrEmoB','rrSceneB','rrVibeB','rrpF','rrMtB','rrCoin','rrAcctB'];
+  const DOCK=['rrPhotoB','rrEmoB','rrSceneB','rrVibeB','rrpF','rrRpB','rrMtB','rrCoin','rrAcctB'];
   let dockOpen=false;
   function dock(){ const side=document.getElementById('rrSide'), sw=side&&getComputedStyle(side).display!=='none'&&side.getBoundingClientRect().height>300?Math.min(side.offsetWidth,80):0;
     const narrow=innerWidth<700, navH=narrow?64:0, y=12+navH;
@@ -56,6 +56,7 @@
       const acct=document.getElementById('rrAcctB'); if(acct&&!acct.dataset.short){ acct.dataset.short=1; acct.dataset.full=acct.innerHTML; acct.textContent='👤 Save'; } }
     else { tg.style.display='none'; let x=sw+12; for(const e of els){ e.classList.add('rrDockPill'); e.style.setProperty('margin-left','0','important'); e.style.setProperty('margin-right','0','important'); e.style.visibility=''; e.style.opacity=''; e.style.left=x+'px'; e.style.top='auto'; e.style.right='auto'; e.style.bottom=y+'px'; x+=e.offsetWidth+8; }
       const acct=document.getElementById('rrAcctB'); if(acct&&acct.dataset.short){ acct.innerHTML=acct.dataset.full; delete acct.dataset.short; } }
+    document.documentElement.classList.add('rrDockOn');
     const t=document.getElementById('rrCoinT'); if(t){ t.style.left=(sw+12)+'px'; t.style.top='auto'; t.style.bottom=(y+(narrow?50:52))+'px'; } }
   /* ---------- vibe radio: chill lo-fi beats generated live (no downloads) ---------- */
   let AC=null, master=null, timer=null, step=0, nextT=0;

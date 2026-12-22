@@ -1,4 +1,7 @@
 /* Arcade Coins: the site-wide currency and shop (coins.js) */
+/* floating buttons wait, unseen, until vibe.js docks them in one row (or the ⋯ menu on phones), so they don't jump around while the page loads */
+(function(){ if(window.RR_ADMIN) return; const st=document.createElement('style'); st.textContent='html:not(.rrDockOn) #rrPhotoB,html:not(.rrDockOn) #rrEmoB,html:not(.rrDockOn) #rrSceneB,html:not(.rrDockOn) #rrVibeB,html:not(.rrDockOn) #rrpF,html:not(.rrDockOn) #rrMtB,html:not(.rrDockOn) #rrCoin,html:not(.rrDockOn) #rrAcctB,html:not(.rrDockOn) #rrRpB{opacity:0!important;pointer-events:none!important}'; (document.head||document.documentElement).appendChild(st);
+  setTimeout(()=>document.documentElement.classList.add('rrDockOn'),6000); })();
 (function(){ if(window.RRCOIN||document.getElementById('rrCoinJs')) return; const s=document.createElement('script'); s.id='rrCoinJs'; s.src='coins.js'; (document.head||document.documentElement).appendChild(s); })();
 (function(){ if(window.RREMOTES||document.getElementById('rrEmoJs')) return; const s=document.createElement('script'); s.id='rrEmoJs'; s.src='emotes.js'; (document.head||document.documentElement).appendChild(s); })();
 (function(){ if(window.__rrVibe||document.getElementById('rrVibeJs')) return; const s=document.createElement('script'); s.id='rrVibeJs'; s.src='vibe.js'; (document.head||document.documentElement).appendChild(s); })();
@@ -456,6 +459,9 @@ body.rrHasBanner #rrTourBtn{top:48px}
 
   /* parties work on every page */
   if(PAGE!=='admin'&&!window.RRPARTY&&!document.querySelector('script[src$="party.js"]')){ const sc=document.createElement('script'); sc.src='party.js'; sc.defer=true; (document.head||document.documentElement).appendChild(sc); }
+
+  /* replays: a 🎬 button to record the game, loaded a few seconds after a game page opens (never on site pages) */
+  if(PAGE&&!SITEPAGES.includes(PAGE)&&!/^hq/.test(PAGE)&&!['profile','avatar','hello'].includes(PAGE)&&window.MediaRecorder&&HTMLCanvasElement.prototype.captureStream){ setTimeout(()=>{ if(window.RRREPLAY||document.getElementById('rrRpJs')) return; const sc=document.createElement('script'); sc.id='rrRpJs'; sc.src='replay.js'; (document.head||document.documentElement).appendChild(sc); },3000); }
 
   /* owner update tools: "servers restarting" countdown (every open page reloads when it ends) and instant notices */
   (function(){ let bar=null, t=null, at=0;
