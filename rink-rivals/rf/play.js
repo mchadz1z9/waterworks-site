@@ -129,7 +129,7 @@ export function stands(G, { x0, x1, z, y0 = .4, rows = 4, side = 1, along = 'x',
 /* ---------- screen bits ---------- */
 export function tags() { const box = $('tags'), v = new THREE.Vector3();
   return { make(cls) { const d = document.createElement('div'); d.className = 'tg' + (cls ? ' ' + cls : ''); box.appendChild(d); return d; },
-    place(el, camera, x, y, z, text, color) { v.set(x, y, z).project(camera); const off = v.z > 1; el.style.display = off || !text ? 'none' : ''; if (off || !text) return; el.style.left = (v.x * .5 + .5) * W() + 'px'; el.style.top = (-v.y * .5 + .5) * H() + 'px'; if (el.textContent !== text) el.textContent = text; if (color) el.style.color = color; } }; }
+    place(el, camera, x, y, z, text, color, edge) { v.set(x, y, z).project(camera); const off = v.z > 1; el.style.display = off || !text ? 'none' : ''; if (off || !text) return; let px = (v.x * .5 + .5) * W(), py = (-v.y * .5 + .5) * H(); if (edge) { const cx = Math.min(W() - 24, Math.max(24, px)), cy = Math.min(H() - 150, Math.max(70, py)); el.classList.toggle('edge', cx !== px || cy !== py); px = cx; py = cy; } el.style.left = px + 'px'; el.style.top = py + 'px'; if (el.textContent !== text) el.textContent = text; if (color) el.style.color = color; } }; }
 /* left joystick (optional) + big round action buttons on the right; buttons: [{id,label,color,big,onDown,onUp}] */
 export function pads({ stick = true, buttons = [] } = {}) {
   const P = { joy: { x: 0, y: 0 }, held: {} }; let pd = null, acts = null;
