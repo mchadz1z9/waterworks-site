@@ -7,8 +7,10 @@
 (function(){ if(window.__rrNetGuard) return; window.__rrNetGuard=1;
   var F=window.fetch, fails=0;
   var isGame=function(u){ u=String(u&&u.url||u||''); return u.indexOf('rink-rivals-rooms.')>=0||u.indexOf(location.origin+'/rr/')===0||/^\/rr\//.test(u); };
+  /* AI answers and big uploads (pictures, projects) are meant to take longer, so they have no time limit */
+  var slow=function(u,o){ var b=o&&o.body; return /\/ai(\?|$)/.test(String(u&&u.url||u||''))||(b&&(typeof b!=='string'||b.length>100000)); };
   if(F&&window.AbortController) window.fetch=function(u,o){
-    if(!isGame(u)||(o&&o.signal)) return F.apply(window,arguments);
+    if(!isGame(u)||(o&&o.signal)||slow(u,o)) return F.apply(window,arguments);
     var c=new AbortController(), t=setTimeout(function(){ c.abort(); },12000), o2={}; for(var k in (o||{})) o2[k]=o[k]; o2.signal=c.signal;
     return F.call(window,u,o2).then(function(r){ clearTimeout(t); if(r&&r.status>=500) fails++; return r; },function(e){ clearTimeout(t); fails++; throw e; });
   };
