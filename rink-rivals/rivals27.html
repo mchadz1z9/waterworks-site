@@ -70,7 +70,7 @@ input.tx{background:#0f172a;border:1px solid #ffffff33;border-radius:10px;color:
 <script type="module">
 import { boot, run, $, LS, TEST, pay, boards, post, result, showBoards, menu, touch } from './rf/play.js';
 import { buildArena } from './rf/r27arena.js';
-import { makeActors, startMatch } from './rf/r27match.js';
+import { makeActors, startMatch, speak } from './rf/r27match.js';
 import * as D from './rf/r27data.js';
 
 const G = await boot({ night: true, fov: 42, fovTall: 62, exposure: .9, envI: .5, bg: '#05070d', far: 400, bloom: .14 });
@@ -99,7 +99,7 @@ function home() {
   const s = LS.get('r27Season', null), c = LS.get('r27Career', null), rec = LS.get('r27Rec', { w: 0, l: 0, otl: 0, g: 0 });
   show(`<div class="logo">RIVALS <i>27</i></div><div class="sub">REALISTIC HOCKEY</div>
   <div class="grid">
-    <button class="tile hot" id="mPlay"><em>🏒</em>Play Now<small>Pick two clubs and drop the puck</small></button>
+    <button class="tile hot" id="mPlay"><em>🏒</em>Play Now<small>Full 5 on 5 with goalies, or 3 on 3</small></button>
     <button class="tile" id="mSeason"><em>🏆</em>Season<small>${s ? `${T(s.my).name} · ${s.champ ? 'Season over' : s.playoffs ? 'Playoffs' : 'Game ' + (s.day + 1) + ' of ' + s.games}` : 'Run a club: schedule, standings, playoffs, the Rivals Cup'}</small></button>
     <button class="tile" id="mCareer"><em>⭐</em>Be a Pro<small>${c ? `${c.c.p.first} ${c.c.p.last} · ${T(c.c.p.team).name} · OVR ${D.ovr(c.c.p)}` : 'Create your player and climb from the 4th line to star'}</small></button>
     <button class="tile" id="mSO"><em>🥅</em>Shootout<small>Best of three, then sudden death</small></button>
@@ -128,9 +128,10 @@ function settings() {
   <div class="lbl">Camera</div>${seg('cam', [['auto', 'Auto'], ['broadcast', 'Broadcast'], ['vertical', 'Vertical'], ['behind', 'Behind player']], LS.get('r27Cam', 'auto'))}
   <div class="lbl">Rules</div>${seg('offside', [[true, 'Offside on'], [false, 'Off']], SET.offside)} ${seg('icing', [[true, 'Icing on'], [false, 'Off']], SET.icing)} ${seg('pens', [[true, 'Penalties on'], [false, 'Off']], SET.pens)} ${seg('hits', [[true, 'Body checks on'], [false, 'Off']], SET.hits)} ${seg('shootout', [[true, 'Shootouts'], [false, 'Ties allowed']], SET.shootout)}
   <div class="lbl">Goal replays</div>${seg('replays', [[true, 'On'], [false, 'Off']], SET.replays)}
+  <div class="lbl">Commentator voice</div>${seg('voice', [[true, 'On'], [false, 'Off']], LS.get('r27Voice', true))}
   <p class="small" style="margin-top:12px">Auto camera uses the TV view when your screen is sideways and a vertical view when it's upright.</p></div>
   <div class="row"><button class="btn" id="bk">Done</button></div>`);
-  wireSeg((k, v) => { if (k === 'cam') { LS.set('r27Cam', v); return; } SET[k] = v === 'true' ? true : v === 'false' ? false : isNaN(+v) ? v : +v; saveSet(); }); on('bk', home);
+  wireSeg((k, v) => { if (k === 'cam') { LS.set('r27Cam', v); return; } if (k === 'voice') { LS.set('r27Voice', v === 'true'); if (v === 'true') speak('Welcome to Rivals 27 hockey!', 2); return; } SET[k] = v === 'true' ? true : v === 'false' ? false : isNaN(+v) ? v : +v; saveSet(); }); on('bk', home);
 }
 
 /* ---------- team pickers ---------- */
@@ -139,19 +140,21 @@ function teamPicker(id, cur, onChange) { const ids = D.TEAMS.map(t => t.id); let
   draw(); $(id).onclick = e => { const b = e.target.closest('button'); if (!b) return; i = (i + +b.dataset.d + ids.length) % ids.length; draw(); onChange(ids[i]); }; }
 
 /* ---------- play now ---------- */
-function quickSetup() { const q = LS.get('r27Quick', { h: 'THN', a: 'CSN', side: 0 }); let side = q.side;
+function quickSetup() { const q = LS.get('r27Quick', { h: 'THN', a: 'CSN', side: 0 }); let side = q.side, size = q.size || 5;
   show(`<div class="scr"><h2>🏒 Play Now</h2><div class="lbl">Home</div><div class="pick" id="pH"></div><div class="lbl">Away</div><div class="pick" id="pA"></div>
+  <div class="lbl">Game</div>${seg('size', [[5, '5 on 5 + goalies'], [3, '3 on 3 + goalies']], size)}
   <div class="lbl">You play for</div>${seg('side', [[0, 'Home'], [1, 'Away'], ['w', 'Just watch']], side)}
   <div class="lbl">Difficulty</div>${seg('diff', DIFFS, SET.diff)}<div class="lbl">Period length</div>${seg('per', PERS, SET.per)}</div>
   <div class="row"><button class="btn" id="go">🏒 Drop the puck</button><button class="btn ghost" id="bk">Back</button></div>`);
   teamPicker('pH', q.h, v => { q.h = v; }); teamPicker('pA', q.a, v => { q.a = v; });
-  wireSeg((k, v) => { if (k === 'side') side = v === 'w' ? 'w' : +v; else { SET[k] = isNaN(+v) ? v : +v; saveSet(); } });
-  on('bk', home); on('go', () => { q.side = side; LS.set('r27Quick', q); if (q.h === q.a) { q.a = D.TEAMS.find(t => t.id !== q.h).id; }
-    play({ home: D.lineup(L, q.h), away: D.lineup(L, q.a), user: side === 'w' ? null : side }, res => postGame(res, quickSetup, side === 'w' ? null : side)); }); }
+  wireSeg((k, v) => { if (k === 'side') side = v === 'w' ? 'w' : +v; else if (k === 'size') size = +v; else { SET[k] = isNaN(+v) ? v : +v; saveSet(); } });
+  on('bk', home); on('go', () => { q.side = side; q.size = size; LS.set('r27Quick', q); if (q.h === q.a) { q.a = D.TEAMS.find(t => t.id !== q.h).id; }
+    play({ home: D.lineup(L, q.h), away: D.lineup(L, q.a), user: side === 'w' ? null : side, size }, res => postGame(res, quickSetup, side === 'w' ? null : side)); }); }
 
 /* ---------- start a game ---------- */
-function play(cfg, done) {
-  stopAttract(); menu(false);
+let quitTo = null;
+function play(cfg, done, onQuit) {
+  stopAttract(); menu(false); quitTo = onQuit || null;
   const full = Object.assign({ diff: SET.diff, periodLen: SET.per, offside: SET.offside, icing: SET.icing, pens: SET.pens, hits: SET.hits, shootout: SET.shootout }, cfg);
   full.onEnd = res => { const m = M; M = null; m.dispose(); done(res); };
   full.onPause = p => { $('pause').style.display = p ? 'flex' : 'none'; $('pCamN').textContent = LS.get('r27Cam', 'auto'); };
@@ -159,7 +162,7 @@ function play(cfg, done) {
 }
 on('pRes', () => M && M.togglePause()); on('pCam', () => { if (M) { M.cycleCam(); $('pCamN').textContent = M.camMode; } });
 on('pHelp', () => { const e = $('pHelpT'); e.style.display = e.style.display === 'none' ? 'block' : 'none'; e.innerHTML = touch ? 'Stick: skate · SHOOT: tap wrist shot, hold for slapshot · PASS / SWITCH · DEKE / CHECK · SPRINT (hold)' : 'Arrows/WASD skate · Space shoot (hold = slapshot) · K pass/switch · L deke/check · Shift sprint · V camera'; });
-on('pQuit', () => { if (!M) return; const m = M; M = null; $('pause').style.display = 'none'; m.dispose(); home(); startAttract(); });
+on('pQuit', () => { if (!M) return; const m = M; M = null; $('pause').style.display = 'none'; m.dispose(); (quitTo || home)(); startAttract(); });
 
 /* ---------- after the game: box score, three stars, coins ---------- */
 function stars(res) { const list = Object.entries(res.stats).map(([id, s]) => { const p = L.players[id] || (id === 'ME' ? (LS.get('r27Career', null) || {}).c?.p : null); if (!p) return null;
@@ -231,15 +234,15 @@ function seasonNew() { let my = 'THN', n = 20, ser = 5;
   on('go', () => { const S = D.newSeason(L, my, n, ser); saveS(S); seasonHub(); }); }
 function seasonPlay(S, sim) {
   if (S.playoffs) { const ms = D.mySeries(S); if (!ms) { D.simPODay(L, S, true); saveS(S); return seasonHub(); }
-    D.simPODay(L, S, false); const [h, a] = D.poHome(ms);
+    const key = S.playoffs.round + ':' + (ms.wa + ms.wb); if (S.poDone !== key) { D.simPODay(L, S, false); S.poDone = key; saveS(S); } const [h, a] = D.poHome(ms);
     const fin = res => { D.recordPO(S, ms, res); D.advancePO(S); saveS(S); };
     if (sim) { fin(D.simGame(L, h, a, Math.random, { playoff: true })); return seasonHub(); }
-    return play({ home: D.lineup(L, h), away: D.lineup(L, a), user: h === S.my ? 0 : 1, playoff: true }, res => { fin(res); postGame(res, seasonHub, h === S.my ? 0 : 1); $('ag').textContent = 'Back to season'; }); }
+    return play({ home: D.lineup(L, h), away: D.lineup(L, a), user: h === S.my ? 0 : 1, playoff: true }, res => { fin(res); postGame(res, seasonHub, h === S.my ? 0 : 1); $('ag').textContent = 'Back to season'; }, seasonHub); }
   if (S.day >= S.games) { D.startPlayoffs(S); saveS(S); return seasonHub(); }
-  const g = D.myGameToday(S); D.simDay(L, S, false);
+  const g = D.myGameToday(S); if (S.othersDone !== S.day) { D.simDay(L, S, false); S.othersDone = S.day; saveS(S); }
   const fin = res => { D.record(S, res); D.finishDay(S); if (S.day >= S.games) D.startPlayoffs(S); saveS(S); };
   if (sim) { fin(D.simGame(L, g[0], g[1])); return seasonHub(); }
-  play({ home: D.lineup(L, g[0]), away: D.lineup(L, g[1]), user: g[0] === S.my ? 0 : 1 }, res => { fin(res); postGame(res, seasonHub, g[0] === S.my ? 0 : 1); $('ag').textContent = 'Back to season'; }); }
+  play({ home: D.lineup(L, g[0]), away: D.lineup(L, g[1]), user: g[0] === S.my ? 0 : 1 }, res => { fin(res); postGame(res, seasonHub, g[0] === S.my ? 0 : 1); $('ag').textContent = 'Back to season'; }, seasonHub); }
 function standHTML(S) { return `<div class="wrap"><table class="t"><tr><th>#</th><th>Club</th><th class="n">GP</th><th class="n">W</th><th class="n">L</th><th class="n">OT</th><th class="n">PTS</th><th class="n">GF</th><th class="n">GA</th></tr>${D.standings(S).map(([id, s], i) => `<tr class="${id === S.my ? 'me' : ''}"><td>${i + 1}${i === 7 ? ' ·' : ''}</td><td>${T(id).city} ${T(id).name}</td><td class="n">${s.gp}</td><td class="n">${s.w}</td><td class="n">${s.l}</td><td class="n">${s.otl}</td><td class="n"><b>${s.pts}</b></td><td class="n">${s.gf}</td><td class="n">${s.ga}</td></tr>`).join('')}</table></div><p class="small">Top 8 make the playoffs.</p>`; }
 function leadHTML(book, car) { if (car) L.players.ME = car.c.p; const row = (x, k) => `<tr class="${x.p.id === 'ME' ? 'me' : ''}"><td>${x.p.first} ${x.p.last}</td><td>${(T(x.p.team) || {}).id || ''}</td><td class="n">${x.s.gp}</td><td class="n">${x.s.g}</td><td class="n">${x.s.a}</td><td class="n"><b>${x.s[k]}</b></td></tr>`;
   const pts = D.leaders(L, book, 'pts', 10, p => p.pos !== 'G'), gs = D.leaders(L, book, 'g', 5, p => p.pos !== 'G');
@@ -291,15 +294,15 @@ function careerPlay(CS, sim) { const c = CS.c, S = CS.S, p = c.p; L.players.ME =
     if (po) { D.recordPO(S, ms, res); D.advancePO(S); } else { D.record(S, res); D.finishDay(S); if (S.day >= S.games) D.startPlayoffs(S); }
     const xp = done(res, mine); return xp; };
   let h, a, po = false, ms = null;
-  if (S.playoffs) { ms = D.mySeries(S); if (!ms) { D.simPODay(L, S, true); saveC(CS); return careerHub(); } D.simPODay(L, S, false); [h, a] = D.poHome(ms); po = true; }
-  else { if (S.day >= S.games) { D.startPlayoffs(S); saveC(CS); return careerHub(); } const g = D.myGameToday(S); D.simDay(L, S, false); [h, a] = g; }
+  if (S.playoffs) { ms = D.mySeries(S); if (!ms) { D.simPODay(L, S, true); saveC(CS); return careerHub(); } const key = S.playoffs.round + ':' + (ms.wa + ms.wb); if (S.poDone !== key) { D.simPODay(L, S, false); S.poDone = key; saveC(CS); } [h, a] = D.poHome(ms); po = true; }
+  else { if (S.day >= S.games) { D.startPlayoffs(S); saveC(CS); return careerHub(); } const g = D.myGameToday(S); if (S.othersDone !== S.day) { D.simDay(L, S, false); S.othersDone = S.day; saveC(CS); } [h, a] = g; }
   const res0 = () => D.simGame(L, h, a, Math.random, { playoff: po });
   if (sim) { finish(res0(), po, ms, false); return careerHub(); }
   const me = Object.assign(p, { team: p.team });
   play({ home: D.lineup(L, h, h === p.team ? me : null), away: D.lineup(L, a, a === p.team ? me : null), user: h === p.team ? 0 : 1, me, playoff: po }, res => {
     const xp = finish(res, po, ms, true); const s = res.stats.ME || {};
     show(`${boxHTML(res)}<div class="scr"><h3>Your game</h3><p>${s.g || 0} goals · ${s.a || 0} assists · ${s.sog || 0} shots · ${s.hits || 0} hits · ${(s.pm || 0) > 0 ? '+' : ''}${s.pm || 0}</p><p><b>+${xp} XP</b> · ${c.pts} skill point${c.pts === 1 ? '' : 's'} to spend</p></div><div class="row"><button class="btn" id="ok">Continue</button></div>`);
-    payout(res, h === p.team ? 0 : 1); on('ok', careerHub); startAttract(); }); }
+    payout(res, h === p.team ? 0 : 1); on('ok', careerHub); startAttract(); }, careerHub); }
 
 /* ---------- the menu backdrop: the arena with two clubs warming up ---------- */
 function startAttract() { if (attract || M) return; const ids = D.TEAMS.map(t => t.id); const a = ids[Math.floor(Math.random() * 16)]; let b = ids[Math.floor(Math.random() * 16)]; if (b === a) b = ids[(ids.indexOf(a) + 3) % 16];

@@ -7,6 +7,15 @@ import { RL, RW, CR, GLX, BLX, GW, GH, GD, BH, NZX, EZX, DZ, boards, makePlayer,
 import * as D from './r27data.js';
 
 const MUTE = { on: false }, tone = (...a) => { if (!MUTE.on) tone0(...a); }, noise = (...a) => { if (!MUTE.on) noise0(...a); };
+/* the commentator: short play-by-play lines read out loud by the device's own voice */
+const VOICE = { v: null, last: 0 };
+export function speak(t, pri = 1) { try { if (MUTE.on || !LS.get('r27Voice', true) || !window.speechSynthesis) return; const S = speechSynthesis, now = performance.now();
+  if (S.speaking || S.pending) { if (pri < 2) return; S.cancel(); } else if (pri < 2 && now - VOICE.last < 2500) return;
+  VOICE.last = now; const u = new SpeechSynthesisUtterance(String(t).replace(/#\d+ /g, '').replace(/[!]+/g, '!'));
+  u.rate = pri >= 2 ? 1.18 : 1.08; u.pitch = pri >= 2 ? 1.05 : .95; u.volume = 1;
+  if (!VOICE.v) { const vs = S.getVoices() || []; VOICE.v = vs.find(v => /^en[-_](US|CA)/i.test(v.lang) && /(Daniel|Alex|Fred|Aaron|Evan|Nathan|Tom|Google US English|Male)/i.test(v.name)) || vs.find(v => /^en[-_](US|CA|GB)/i.test(v.lang)) || null; }
+  if (VOICE.v) u.voice = VOICE.v; S.speak(u); } catch (e) {} }
+export function hush() { try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {} }
 const PUCKR = .038, PUCKY = .0127, G9 = 9.8;
 const ROLES = ['C', 'LW', 'RW', 'LD', 'RD'];
 const fmt = s => { s = Math.max(0, s); const m = Math.floor(s / 60), x = Math.floor(s % 60); return m + ':' + String(x).padStart(2, '0'); };
@@ -53,7 +62,7 @@ export class Match {
     this.A.fanCols(this.T[0].col, this.T[1].col); this.A.setIceLogo(this.T[0].col);
     this.snapCam = true;
     if (this.mode === 'shootout') this.startShootout(); else if (this.mode === 'practice') this.startPractice(); else this.faceoff([0, 0], 'Opening faceoff');
-    this.say(this.mode === 'game' ? `Welcome to ${this.T[0].Tm.city}! The ${this.T[0].Tm.name} host the ${this.T[1].Tm.name}.` : '');
+    this.say(this.mode === 'game' ? `Welcome to ${this.T[0].Tm.city}! The ${this.T[0].Tm.name} host the ${this.T[1].Tm.name}.` : '', 3.5, 1);
     if (TEST) window.__M = this;
   }
   makeTeam(i, lu) { const Tm = lu.T; const home = i === 0; const col = home ? Tm.c1 : '#f1f5f9', trim = home ? Tm.c2 : Tm.c1;
@@ -86,6 +95,7 @@ export class Match {
       { id: 'bSp', label: 'SPRINT', color: '#16a34acc', onDown: () => { I.tSprint = 1; }, onUp: () => { I.tSprint = 0; } }] });
     this.onKey = e => { if (e.repeat || this.cfg.attract) return; if (e.code === 'KeyP' || e.code === 'Escape') this.togglePause(); if (e.code === 'KeyV') this.cycleCam(); if (e.code === 'KeyR' && this.phase === 'replay') this.endReplay(); };
     addEventListener('keydown', this.onKey);
+    this.onVis = () => { if (document.hidden && !this.paused && !this.cfg.attract && this.phase !== 'end') this.togglePause(); }; document.addEventListener('visibilitychange', this.onVis);
     $('pauseB').onclick = () => this.togglePause();
     $('gl').addEventListener('pointerdown', this.onTap = () => { if (this.phase === 'replay' && this.repT > .6) this.endReplay(); });
   }
@@ -96,7 +106,7 @@ export class Match {
     const ed = {}; for (const key in now) { ed[key + 'D'] = now[key] && !I.prev[key]; ed[key + 'U'] = !now[key] && I.prev[key]; } I.prev = now;
     let m = this.P.move(); if (gp) { const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0; if (Math.hypot(ax, ay) > .18) m = { x: ax, y: ay, l: Math.min(1, Math.hypot(ax, ay)) }; if (b(9) && !I.prevStart) this.togglePause(); I.prevStart = b(9); }
     return Object.assign(now, ed, { m }); }
-  togglePause() { if (this.phase === 'end') return; this.paused = !this.paused; if (this.cfg.onPause) this.cfg.onPause(this.paused); }
+  togglePause() { if (this.phase === 'end') return; this.paused = !this.paused; if (this.paused) hush(); if (this.cfg.onPause) this.cfg.onPause(this.paused); }
   cycleCam() { const L = ['auto', 'broadcast', 'vertical', 'behind']; this.camMode = L[(L.indexOf(this.camMode) + 1) % L.length]; LS.set('r27Cam', this.camMode); this.say('Camera: ' + this.camMode, 1); }
 
   setupHud() { const T0 = this.T[0], T1 = this.T[1];
@@ -109,7 +119,7 @@ export class Match {
     $('bugS').textContent = this.mode === 'game' && !this.so ? `SOG ${this.T[0].sog}–${this.T[1].sog}` : '';
     this.A.jumbo(this.T[0].Tm.id, this.T[1].Tm.id, this.T[0].score, this.T[1].score, this.so ? 'SO' : PER[this.period - 1] || 'OT', fmt(this.clock), this.T[0].Tm.c1, this.T[1].Tm.c1); }
   ppState() { const a = this.pens.filter(p => p.team === 0).length, b = this.pens.filter(p => p.team === 1).length; if (a === b) return null; const team = a > b ? 1 : 0; const p = this.pens.filter(x => x.team === 1 - team).sort((x, y) => x.left - y.left)[0]; return { team, left: p.left }; }
-  say(t, sec = 3.5) { if (!t || this.cfg.attract) return; const e = $('tick'); e.textContent = t; e.style.opacity = 1; clearTimeout(this._st); this._st = setTimeout(() => { e.style.opacity = 0; }, sec * 1000); this.events.push(t); }
+  say(t, sec = 3.5, pri = 0) { if (!t || this.cfg.attract) return; if (pri) speak(t, pri); const e = $('tick'); e.textContent = t; e.style.opacity = 1; clearTimeout(this._st); this._st = setTimeout(() => { e.style.opacity = 0; }, sec * 1000); this.events.push(t); }
   banner(h, sec = 2) { if (this.cfg.attract) return; const e = $('ban'); e.innerHTML = h; e.style.display = h ? 'block' : 'none'; clearTimeout(this._bt); if (h && sec) this._bt = setTimeout(() => { e.style.display = 'none'; }, sec * 1000); }
 
   /* ---------- helpers ---------- */
@@ -132,7 +142,7 @@ export class Match {
   ax(T, x) { return x * T.dir; }                              // x along a team's attack direction
   carrierTeam() { return this.puck.owner ? this.puck.owner.team : -1; }
   skCount(T) { return Math.max(3, 5 - Math.min(2, this.pens.filter(p => p.team === T.i).length)) + (T.pulled ? 1 : 0); }
-  setOn() { for (const T of this.T) { const op = this.T[1 - T.i], ot3 = this.ot && !this.cfg.playoff, pen = Math.min(2, this.pens.filter(p => p.team === T.i).length), opPen = Math.min(2, this.pens.filter(p => p.team === op.i).length);
+  setOn() { for (const T of this.T) { const op = this.T[1 - T.i], ot3 = (this.ot && !this.cfg.playoff) || this.cfg.size === 3, pen = Math.min(2, this.pens.filter(p => p.team === T.i).length), opPen = Math.min(2, this.pens.filter(p => p.team === op.i).length);
       const want = this.mode === 'shootout' ? 0 : ot3 ? 3 + Math.max(0, opPen - pen) : 5 - pen;
       const roles = (ot3 ? ['C', 'LW', 'LD'] : ['C', 'LW', 'RW', 'LD', 'RD']); for (const r of ['RW', 'RD']) if (roles.length < want && !roles.includes(r)) roles.push(r);
       while (roles.length > want) { const d = ['RW', 'LW', 'RD'].find(r => roles.includes(r)); if (!d) break; roles.splice(roles.indexOf(d), 1); }
@@ -258,7 +268,7 @@ export class Match {
     const acc = (1 - r.shot / 110) * (slap ? 1.25 : 1) * (sk.T.i === this.user ? this.df.aim : 1.25 - this.df.ai * .3) * (1 + Math.hypot(sk.vx, sk.vz) / 25) * (1 + dist / 30);
     tz += (Math.random() - .5) * 1.5 * acc; ty += (Math.random() - .5) * 1.0 * acc;
     const spd = (slap ? 29 + r.shot * .13 : 21 + r.shot * .09) * (slap ? power : clamp(power, .8, 1)) * rand(.95, 1.05);
-    const dx = gx - bx, dz = tz - bz, h = Math.hypot(dx, dz), t = h / spd; P.vx = dx / h * spd; P.vz = dz / h * spd; P.vy = (Math.max(.05, ty) - .05) / t + .5 * G9 * t;
+    const dx = gx - bx, dz = tz - bz, h = Math.hypot(dx, dz), t = h / spd; P.vx = dx / h * spd; P.vz = dz / h * spd; P.vy = Math.min(5.2, (Math.max(.05, ty) - .05) / t + .5 * G9 * t);
     P.y = .05; P.x = bx; P.z = bz; this.release(sk); P.shot = { id: (this._shotId = (this._shotId || 0) + 1), by: sk, team: T.i, t: this.t, slap, spd, deke: sk.deke > 0 };
     sk.act = 'shoot'; sk.actT = 0; this.icingCheck(sk);
     noise(slap ? .09 : .05, slap ? .1 : .06); tone(slap ? 140 : 220, .06, 'square', .03);
@@ -328,6 +338,13 @@ export class Match {
         const v = Math.hypot(sk.vx, sk.vz); if (dd < 2.4 && v > 5.5 && Math.random() < .3 * k && this.cfg.hits !== false) this.bodyCheck(sk); else if (dd < 1.7 && Math.random() < .3 * k) this.pokeCheck(sk); }
       // shot blocking: defenders slide into the lane (just stand in it)
     }
+    tx = clamp(tx, -RL + 1.3, RL - 1.3); tz = clamp(tz, -RW + 1.2, RW - 1.2);
+    { const cb = boards(tx, tz, 1.3); if (cb) { tx += cb.nx * cb.pen; tz += cb.nz * cb.pen; } }
+    for (const sg of [-1, 1]) { const a2 = (tx - sg * GLX) * sg; if (a2 > -.6 && a2 < GD + .6 && Math.abs(tz) < GW + .6) { if (!has) tz = Math.sign(tz || 1) * (GW + .8); } }
+    // skate around a net instead of into it
+    for (const sg of [-1, 1]) { const x0 = Math.min(sg * GLX - .5, sg * (GLX + GD + .5)), x1 = Math.max(sg * GLX - .5, sg * (GLX + GD + .5)), zw = GW + .55;
+      let hit = false; for (let k = 1; k <= 8 && !hit; k++) { const u = k / 9, px = lerp(sk.x, tx, u), pz = lerp(sk.z, tz, u); if (px > x0 && px < x1 && Math.abs(pz) < zw) hit = true; }
+      if (hit) { const zs = Math.sign(sk.z || tz || 1); tx = sg * (GLX + GD / 2); tz = zs * (GW + 1.4); } }
     const dx = tx - sk.x, dz = tz - sk.z, dd = Math.hypot(dx, dz);
     const m = dd < .4 ? 0 : clamp(dd / 2.2, .25, 1) * clamp(k + .15, .6, 1.15);
     sk.cmd = { x: dd ? dx / dd : 0, z: dd ? dz / dd : 0, m: Math.min(1, m), sprint, face };
@@ -415,7 +432,7 @@ export class Match {
     if (pow > 3.2 || Math.random() < .35) { this.trip(v); } else if (this.puck.owner === v && Math.random() < .7) this.loose(v, h);
     v.vx += (v.x - h.x) * pow * .6; v.vz += (v.z - h.z) * pow * .6; h.T.hits++; this.st(h.p.id).hits++;
     noise(.14, .12); tone(90, .12, 'sine', .08); this.A.crowd.cheer(1.2); this.shake = .25;
-    this.say(pick([`BIG HIT by ${this.name(h)}!`, `${this.name(h)} lays out ${this.name(v)}!`, `${this.name(v)} gets rocked by ${this.name(h)}!`, `What a check from ${this.name(h)}!`]), 2);
+    this.say(pick([`BIG HIT by ${this.name(h)}!`, `${this.name(h)} lays out ${this.name(v)}!`, `${this.name(v)} gets rocked by ${this.name(h)}!`, `What a check from ${this.name(h)}!`]), 2, 1);
     if (this.cfg.pens !== false) { if (nearBoards && fromBehind && Math.random() < .3) this.penalty(h, 'Boarding'); else if (pow > 5.5 && Math.random() < .12) this.penalty(h, 'Charging'); else if (Math.random() < .015) this.penalty(h, 'Roughing'); } }
   spray(sk, v) { if (Math.random() > .5) return; const S = this.sprays; const p = S.next(); if (!p) return; const [fx, fz] = this.fwd(sk); p.position.set(sk.x + fx * .3, .05, sk.z + fz * .3); p.userData.v = [sk.vx * .3 + (Math.random() - .5) * 2, 1 + Math.random() * 1.5, sk.vz * .3 + (Math.random() - .5) * 2]; p.userData.t = .5; p.visible = true; if (Math.random() < .2) noise(.06, .015); }
 
@@ -460,12 +477,12 @@ export class Match {
     const P = this.puck, T = g.T, nx = this.netX(T, true), s = Math.sign(nx), v = Math.hypot(P.vx, P.vz), shooter = P.shot && P.shot.by;
     const shotOnNet = true; if (P.shot) { this.T[1 - T.i].sog++; this.st(g.p.id).sa++; this.st(g.p.id).sv++; if (shooter) this.st(shooter.p.id).sog++; }
     const gr = g.p.r; g.act = glove ? 'glove' : P.y < .35 ? 'fly' : 'block'; g.actT = 0;
-    if (glove && Math.random() < .62 + gr.glove / 400) { this.freeze(g); this.say(pick([`Glove save by ${g.p.last}!`, `${g.p.last} snags it out of the air!`, `Flashing leather, ${g.p.last}!`]), 2); this.A.crowd.cheer(.8); tone(260, .08, 'sine', .04); return; }
+    if (glove && Math.random() < .62 + gr.glove / 400) { this.freeze(g); this.say(pick([`Glove save by ${g.p.last}!`, `${g.p.last} snags it out of the air!`, `Flashing leather, ${g.p.last}!`]), 2, 1); this.A.crowd.cheer(.8); tone(260, .08, 'sine', .04); return; }
     // rebound out from the net
     const out = -s, ang = (Math.random() - .5) * 1.6 + lat * .6, rs = v * (.14 + Math.random() * .2) * (1.3 - gr.reb / 100);
     P.vx = out * Math.cos(ang) * rs; P.vz = Math.sin(ang) * rs * 1.4; P.vy = Math.random() < .3 ? 2 : 0; P.x = g.x + out * .35; P.shot = null; P.pass = null; P.last = null; P.lastT = T.i; P.saveT = this.t; this.clearIcing();
     noise(.06, .07); tone(180, .06, 'square', .03);
-    this.say(pick([`Save ${g.p.last}!`, `${g.p.last} kicks it out.`, `Big stop by ${g.p.last}!`, `${g.p.last} with the pad save!`, `Rebound!`]), 1.8); }
+    this.say(pick([`Save ${g.p.last}!`, `${g.p.last} kicks it out.`, `Big stop by ${g.p.last}!`, `${g.p.last} with the pad save!`, `Rebound!`]), 1.8, Math.random() < .5 ? 1 : 0); }
   freeze(g) { const P = this.puck; P.owner = null; P.vx = P.vz = P.vy = 0; P.holdBy = g; P.x = g.x; P.z = g.z; P.y = .3; P.shot = null; g.freeze = 1; this.clearIcing();
     const zs = Math.sign(g.x) * EZX, zz = Math.sign(this.lastPZ || 1) * DZ; this.whistle('Goalie covers it up', () => this.faceoff([zs, zz])); }
 
@@ -527,7 +544,7 @@ export class Match {
         const az = Math.abs(P.z); if (az < GW - PUCKR && P.y < GH - PUCKR) { this.goal(s); return true; }
         if (az < GW + PUCKR + .03 && P.y < GH + .05) { // post or crossbar
           if (P.y > GH - PUCKR - .02 && az < GW) { P.vy = -Math.abs(P.vy) * .5 - 1; P.vx *= .7; } else { P.vx = -P.vx * .55; P.vz += Math.sign(P.z) * Math.abs(P.vx) * .4; }
-          P.x = gx - s * .05; tone(1760, .35, 'triangle', .07); tone(2640, .25, 'sine', .03); this.say(pick(['Off the post!', 'Clank! Hits the iron!', 'Rings it off the post!']), 1.8); this.A.crowd.cheer(.6); return false; }
+          P.x = gx - s * .05; tone(1760, .35, 'triangle', .07); tone(2640, .25, 'sine', .03); this.say(pick(['Off the post!', 'Clank! Hits the iron!', 'Rings it off the post!']), 1.8, 1); this.A.crowd.cheer(.6); return false; }
         // wide of the net: icing?
         if (this.icing && this.T[this.icing.team].dir === s && (this.phase === 'play')) { const T = this.T[this.icing.team]; this.whistle('Icing', () => this.faceoff([-T.dir * EZX, Math.sign(P.z || 1) * DZ])); return true; }
         if (P.shot) { P.shot = null; } }
@@ -553,15 +570,15 @@ export class Match {
   }
   outOfPlay() { const P = this.puck; this.whistle('Puck out of play', () => this.faceoff(this.nearDot(P.x, P.z))); }
   nearDot(x, z) { const L = [[0, 0]]; for (const a of [-1, 1]) for (const b of [-1, 1]) { L.push([a * NZX, b * DZ]); L.push([a * EZX, b * DZ]); } return L.sort((p, q) => Math.hypot(p[0] - x, p[1] - z) - Math.hypot(q[0] - x, q[1] - z))[0]; }
-  whistle(why, next, len = 1.8) { if (this.phase !== 'play' && this.phase !== 'fo') return; this.phase = 'stop'; this.pt = 0; this.next = next; this.stopLen = len; this.banner(`<small>WHISTLE</small>${why}`, len); this.say(why, 2.5);
+  whistle(why, next, len = 1.8) { if (this.phase !== 'play' && this.phase !== 'fo') return; this.phase = 'stop'; this.pt = 0; this.next = next; this.stopLen = len; this.banner(`<small>WHISTLE</small>${why}`, len); this.say(why, 2.5, 1);
     tone(2900, .35, 'sine', .05); tone(3100, .25, 'sine', .03); for (const T of this.T) if (T.pulled) { T.pulled = false; } if (this.delayed) this.callDelayed(true); }
   penalty(sk, type) { if (this.cfg.pens === false || this.mode !== 'game') return; if (this.delayed) return;
-    this.delayed = { team: sk.team, sk, pid: sk.p.id, type }; this.say(`Penalty coming on ${this.num(sk)}: ${type}.`, 2.5); this.updHud(true);
+    this.delayed = { team: sk.team, sk, pid: sk.p.id, type }; this.say(`Penalty coming on ${this.num(sk)}: ${type}.`, 2.5, 1); this.updHud(true);
     if (this.carrierTeam() === sk.team) this.callDelayed(); }
   callDelayed(atWhistle) { const d = this.delayed; if (!d) return; this.delayed = null; const T = this.T[d.team], len = 120 * this.scale;
     this.pens.push({ team: d.team, pid: d.pid, left: Math.max(20, len), type: d.type }); this.st(d.pid).pim += 2; this.T[1 - d.team].ppo++;
     const p = d.sk.p, z = this.puck.x;
-    if (!atWhistle) this.whistle(`${d.type}: ${this.num(d.sk)}, 2 minutes`, () => { this.faceoff([-T.dir * EZX, Math.sign(this.puck.z || 1) * DZ]); this.say(`${this.T[1 - d.team].Tm.name} go on the power play.`, 3); }, 2.4);
+    if (!atWhistle) this.whistle(`${d.type}: ${this.num(d.sk)}, 2 minutes`, () => { this.faceoff([-T.dir * EZX, Math.sign(this.puck.z || 1) * DZ]); this.say(`${this.T[1 - d.team].Tm.name} go on the power play.`, 3, 2); }, 2.4);
     else { const nx = this.next; this.banner(`<small>PENALTY</small>${d.type}<br><span style="font-size:.5em">${this.num(d.sk)} · 2:00</span>`, 2.4); this.stopLen = 2.4; this.next = () => this.faceoff([-T.dir * EZX, Math.sign(this.puck.z || 1) * DZ]); } }
   endPens() { for (const p of this.pens.slice()) if (p.left <= 0) { this.pens.splice(this.pens.indexOf(p), 1); this.say(`${this.T[p.team].Tm.name} back to full strength.`, 2.5); this.backOn(p.team); } }
   backOn(team) { const T = this.T[team]; const before = new Set(T.sk.filter(s => s.on)); this.setOn(); for (const s of T.sk) if (s.on && !before.has(s)) { s.x = 0; s.z = -RW + 1; s.vx = 0; s.vz = 3; this.dress(s); } }
@@ -587,7 +604,7 @@ export class Match {
     const who = scorer ? `${scorer.p.first} ${scorer.p.last}` : T.Tm.name;
     const ast = as.length ? 'Assists: ' + as.map(a => a.p.last).join(', ') : 'Unassisted';
     this.banner(`<small>${ppg ? 'POWER PLAY GOAL' : shg ? 'SHORTHANDED GOAL' : !op.g.on ? 'EMPTY NET GOAL' : 'GOAL'}</small>${T.Tm.name.toUpperCase()}<br><span style="font-size:.42em">${who}${scorer ? ' (' + this.st(scorer.p.id).g + ')' : ''} · ${ast}</span>`, 3.2);
-    this.say(own ? `Off a ${op.Tm.name} skate and in! ${who} gets credit.` : pick([`He shoots, he scores! ${who}!`, `${who} buries it!`, `GOAL! ${who} finds the back of the net!`, `${who} beats ${op.g.on ? op.g.p.last : 'the empty net'}!`, `What a finish by ${who}!`]), 3.5);
+    this.say(own ? `Off a ${op.Tm.name} skate and in! ${who} gets credit.` : pick([`He shoots, he scores! ${who}!`, `${who} buries it!`, `GOAL! ${who} finds the back of the net!`, `${who} beats ${op.g.on ? op.g.p.last : 'the empty net'}!`, `What a finish by ${who}!`]), 3.5, 2);
     if (scorer) { scorer.act = 'cel'; scorer.actT = 0; }
     for (const t of this.T) t.pulled = false;
     if (this.ot) { this.otWin = true; }
@@ -605,9 +622,9 @@ export class Match {
       if (this.cfg.shootout === false) { this.endGame(); return; }
       this.phase = 'pso'; this.pt = 0; this.banner('<small>END OF OVERTIME</small>Shootout!', 2.5); return; }
     this.phase = 'int'; this.pt = 0; this.banner(`<small>END OF ${PER[this.period - 1]} PERIOD</small>${this.T[0].Tm.id} ${this.T[0].score} – ${this.T[1].score} ${this.T[1].Tm.id}<br><span style="font-size:.4em">Shots ${this.T[0].sog}–${this.T[1].sog}</span>`, 3.2);
-    this.say(this.period >= 3 ? 'Tied after regulation. We\'re going to overtime!' : 'That\'s the end of the period.', 3); }
+    this.say(this.period >= 3 ? 'Tied after regulation. We\'re going to overtime!' : 'That\'s the end of the period.', 3, 2); }
   nextPeriod() { this.period++; for (const T of this.T) { T.dir *= -1; T.pulled = false; }
-    if (this.period > 3) { this.ot = true; this.clock = this.cfg.playoff ? this.per * 60 : Math.min(5, this.per) * 60; this.say(this.cfg.playoff ? 'Sudden death overtime! Next goal wins.' : '3-on-3 overtime! Next goal wins.', 3.5); }
+    if (this.period > 3) { this.ot = true; this.clock = this.cfg.playoff ? this.per * 60 : Math.min(5, this.per) * 60; this.say(this.cfg.playoff ? 'Sudden death overtime! Next goal wins.' : '3-on-3 overtime! Next goal wins.', 3.5, 2); }
     else this.clock = this.per * 60; this.faceoff([0, 0], `Start of the ${PER[this.period - 1]} period`); }
 
   /* ---------- shootout ---------- */
@@ -630,14 +647,14 @@ export class Match {
     if (P.owner === sk) { if (sk._soPlan === 'shoot' && dist < rand(7, 11)) this.shoot(sk, .9, false, null); else if (sk._soPlan === 'deke' && dist < 3.5) { sk.deke = .45; this.shoot(sk, .85, false, { z: -Math.sign(this.T[1 - T.i].g.z || side) * (GW - .2), y: .2 }); } } }
   soResult(goal) { const S = this.so; if (S.done) return; S.done = true; const T = this.T[S.turn]; (S.turn === 0 ? S.a : S.b).push(goal);
     this.phase = 'stop'; this.pt = 0; this.stopLen = 1.8;
-    if (goal) { this.A.goalLight(T.dir, true); this.A.crowd.cheer(3); this.horn(T.i === 0); this.say(`${this.soSk.p.last} scores!`, 2); } else this.say(pick(['Stopped!', 'No goal!', 'The goalie wins that one!']), 2);
+    if (goal) { this.A.goalLight(T.dir, true); this.A.crowd.cheer(3); this.horn(T.i === 0); this.say(`${this.soSk.p.last} scores!`, 2, 2); } else this.say(pick(['Stopped!', 'No goal!', 'The goalie wins that one!']), 2, 2);
     this.next = () => { S.done = false; const a = S.a.filter(x => x).length, b = S.b.filter(x => x).length, na = S.a.length, nb = S.b.length;
       let over = false; if (na <= 3 && nb <= 3) over = a + (3 - na) < b || b + (3 - nb) < a; if (na >= 3 && nb >= 3 && na === nb && a !== b) over = true;
       if (over) { this.soWin = a > b ? 0 : 1; if (this.mode === 'game') this.T[this.soWin].score++; this.endGame(); return; }
       S.turn = 1 - S.turn; S.round = Math.min(na, nb); this.soNext(); }; this.updHud(true); }
   /* ---------- practice ---------- */
   startPractice() { this.setOn(); for (const T of this.T) T.sk.forEach(s => { s.on = T.i === 0 && s.role === 'C'; }); this.T[0].g.on = false; this.T[1].g.on = true;
-    const sk = this.T[0].sk[0]; sk.x = 0; sk.z = 0; this.ctrl = sk; const g = this.T[1].g; g.x = this.netX(this.T[1], true) + .7; g.z = 0;
+    const sk = this.T[0].sk[0]; sk.x = 0; sk.z = 0; this.ctrl = sk; const g = this.T[1].g, nx1 = this.netX(this.T[1], true); g.x = nx1 - Math.sign(nx1) * .7; g.z = 0;
     Object.assign(this.puck, { x: 1, z: 0, y: PUCKY, vx: 0, vz: 0, owner: null }); this.phase = 'play'; this.say('Practice: skate, deke and shoot on the goalie. Goals put the puck back at centre.', 5); }
 
   /* ---------- end ---------- */
@@ -646,25 +663,26 @@ export class Match {
     for (const T of this.T) { const won = T.score > this.T[1 - T.i].score; const gp = T.g.p; const gs = this.st(gp.id); gs.gp = 1; gs.w = won ? 1 : 0; gs.l = !won && !otType ? 1 : 0; gs.otl = !won && otType ? 1 : 0; if (gs.ga === 0 && !this.so) gs.so = 1;
       const all = new Set(); T.lu.lines.forEach(l => Object.values(l).forEach(p => all.add(p))); T.lu.pairs.forEach(l => Object.values(l).forEach(p => all.add(p))); for (const p of all) this.st(p.id).gp = 1; }
     for (const id in this.stats) { const s = this.stats[id]; s.pts = s.g + s.a; }
-    this.A.crowd.cheer(a > b ? 5 : 1); this.banner(`<small>FINAL${otType ? ' / ' + otType : ''}</small>${this.T[0].Tm.id} ${a} – ${b} ${this.T[1].Tm.id}`, 0);
+    this.A.crowd.cheer(a > b ? 5 : 1); speak(`That's the final. ${this.T[0].Tm.name} ${a}, ${this.T[1].Tm.name} ${b}.`, 2); this.banner(`<small>FINAL${otType ? ' / ' + otType : ''}</small>${this.T[0].Tm.id} ${a} – ${b} ${this.T[1].Tm.id}`, 0);
     const res = { home: this.T[0].lu.tid, away: this.T[1].lu.tid, gh: a, ga: b, ot: otType, stats: this.stats, sh: this.T[0].sog, sa: this.T[1].sog, hits: [this.T[0].hits, this.T[1].hits], fo: [this.T[0].fow, this.T[1].fow], pp: [this.T[0].ppg + '/' + this.T[0].ppo, this.T[1].ppg + '/' + this.T[1].ppo], goals: this.goalLog || [], so: this.so, mode: this.mode };
     this.result = res; }
-  dispose() { removeEventListener('keydown', this.onKey); $('gl').removeEventListener('pointerdown', this.onTap); this.P.show(false); ['pads', 'acts'].forEach(i => { const e = $(i); e && e.remove(); });
+  dispose() { hush(); removeEventListener('keydown', this.onKey); document.removeEventListener('visibilitychange', this.onVis); $('gl').removeEventListener('pointerdown', this.onTap); this.P.show(false); ['pads', 'acts'].forEach(i => { const e = $(i); e && e.remove(); });
     this.el.style.display = 'none'; this.banner(''); this.tagEl.remove(); this.nameEl.remove(); this.A.goalLight(1, false); this.A.goalLight(-1, false); }
 
   /* ---------- replays ---------- */
   record(dt) { this._ra = (this._ra || 0) + dt; if (this._ra < 1 / 30) return; this._ra = 0; if (this.phase === 'replay') return;
     const P = this.puck, f = { t: this.t, p: [P.x, P.y, P.z], s: this.allSk.map(s => [s.x, s.z, s.ry, s.act, s.actT, s.ph, s.amp, s.spd, s.on ? 1 : 0, P.owner === s ? 1 : 0]), g: this.T.map(T => [T.g.x, T.g.z, T.g.ry, T.g.act, T.g.actT, T.g.on ? 1 : 0]) };
     this.rec[this.recI % 240] = f; this.recI++; }
-  startReplay() { const n = Math.min(this.recI, 240), frames = []; for (let i = this.recI - n; i < this.recI; i++) frames.push(this.rec[i % 240]); const from = frames.findIndex(f => f.t > this.goalAt - 5.5);
+  startReplay() { const n = Math.min(this.recI, 240), frames = []; for (let i = this.recI - n; i < this.recI; i++) frames.push(this.rec[i % 240]); const from = frames.findIndex(f => f.t > this.goalAt - 4.2);
     this.rep = frames.slice(Math.max(0, from)); if (this.rep.length < 10) { this.afterGoal(); return; } this.phase = 'replay'; this.repT = 0; this.repCam = Math.random() < .5 ? 0 : 1; this.banner('<small>REPLAY</small>', 0); $('ban').classList.add('rep'); this.P.show(false); }
-  replayStep(dt) { this.repT += dt; const R = this.rep, t0 = R[0].t, tt = t0 + this.repT * .55, last = R[R.length - 1];
-    if (tt >= last.t || this.repT > 14) { this.endReplay(); return; }
+  replayStep(dt) { this.repT += dt; const R = this.rep, t0 = R[0].t, tt = t0 + this.repT * .65, last = R[R.length - 1];
+    if (tt >= last.t || this.repT > 9) { this.endReplay(); return; }
+    if (this.user != null && this.repT > .6) { const I = this.readInput(); if (I.shootD || I.passD || I.checkD) { this.endReplay(); return; } }
     let i = 0; while (i < R.length - 2 && R[i + 1].t < tt) i++; const a = R[i], b = R[i + 1], u = clamp((tt - a.t) / ((b.t - a.t) || 1), 0, 1);
     this.allSk.forEach((s, k) => { const A = a.s[k], B = b.s[k]; s.x = lerp(A[0], B[0], u); s.z = lerp(A[1], B[1], u); s.ry = A[2] + wrapA(B[2] - A[2]) * u; s.act = A[3]; s.actT = lerp(A[4], B[4], u); s.ph = lerp(A[5], B[5], u); s.amp = A[6]; s.spd = A[7]; s.on = !!A[8]; s._has = A[9]; });
     this.T.forEach((T, k) => { const A = a.g[k], B = b.g[k]; T.g.x = lerp(A[0], B[0], u); T.g.z = lerp(A[1], B[1], u); T.g.ry = A[2]; T.g.act = A[3]; T.g.actT = A[4]; T.g.on = !!A[5]; });
     this.puck.x = lerp(a.p[0], b.p[0], u); this.puck.y = lerp(a.p[1], b.p[1], u); this.puck.z = lerp(a.p[2], b.p[2], u);
-    this.render(dt * .55, true); }
+    this.render(dt * .65, true); }
   endReplay() { if (this.phase !== 'replay') return; $('ban').classList.remove('rep'); this.banner(''); for (const s of this.allSk) s._has = 0; this.phase = 'goal'; this.repDone = true; this.afterGoal(); if (this.user != null) this.P.show(true); }
 
   /* ---------- drawing ---------- */
@@ -714,14 +732,14 @@ export class Match {
   }
   camStep(dt, replay) {
     const cam = this.camera, P = this.puck, tall = H() > W(); let mode = this.camMode === 'auto' ? (tall ? 'vertical' : 'broadcast') : this.camMode;
-    const v = new THREE.Vector3(), l = new THREE.Vector3(), k = Math.min(1, dt * 3.2);
+    const v = this._cv || (this._cv = new THREE.Vector3()), l = this._cl || (this._cl = new THREE.Vector3()), k = Math.min(1, dt * 3.2);
     let fx = P.x, fz = P.z; if (this.phase === 'goal' && this.scorer) { fx = lerp(P.x, this.scorer.x, .6); fz = lerp(P.z, this.scorer.z, .6); }
     if (replay) { // low and close
       if (this.repCam === 0) { v.set(fx * .9 + Math.sign(fx || 1) * 4, 3.2, fz + 9); l.set(fx, .6, fz); } else { const s = Math.sign(this.T[this.goalTeam].dir); v.set(s * (RL + 2.5), 3.4, fz * .3); l.set(fx, .8, fz); }
       this.camP.lerp(v, Math.min(1, dt * 4)); this.camL.lerp(l, Math.min(1, dt * 5)); }
     else if (this.phase === 'end') { v.set(Math.sin(this.t * .1) * 30, 16, Math.cos(this.t * .1) * 30); l.set(0, 0, 0); this.camP.lerp(v, k * .5); this.camL.lerp(l, k); }
     else if (mode === 'vertical') { const s = this.user != null ? this.T[this.user].dir : 1, c = this.ctrl && this.phase !== 'so' ? this.ctrl : null; const ax = c ? lerp(fx, c.x, .25) : fx, az = c ? lerp(fz, c.z, .25) : fz;
-      v.set(clamp(ax - s * 15, -RL - 6, RL + 6), 15, az * .45); l.set(ax + s * 5, 0, az * .55); this.camP.lerp(v, k); this.camL.lerp(l, k); }
+      v.set(clamp(ax - s * 15, -RL - 1, RL + 1), 15.5, az * .45); l.set(ax + s * 5, 0, az * .55); this.camP.lerp(v, k); this.camL.lerp(l, k); }
     else if (mode === 'behind' && this.ctrl) { const c = this.ctrl, [sx, sz] = [Math.sin(c.ry), Math.cos(c.ry)]; v.set(c.x - sx * 7, 4.5, c.z - sz * 7); l.set(c.x + sx * 6, .5, c.z + sz * 6); this.camP.lerp(v, Math.min(1, dt * 4)); this.camL.lerp(l, Math.min(1, dt * 5)); }
     else { const wide = W() / H() > 1.9 ? 1.12 : 1; v.set(clamp(fx * .6, -16, 16), 11 * wide, 21.5 * wide); l.set(clamp(fx * .96, -25, 25), 0, fz * .3 - .6); this.camP.lerp(v, k); this.camL.lerp(l, k); }
     if (TEST && window.__camO) { const o = window.__camO; cam.position.set(...o.p); cam.lookAt(...o.l); return; }

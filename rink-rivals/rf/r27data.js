@@ -24,7 +24,7 @@ export const TEAMS = [
   { id: 'MCO', city: 'Midnight Coast', name: 'Owls', c1: '#18181b', c2: '#a1a1aa', c3: '#e4e4e7', str: 81 },
   { id: 'FRM', city: 'Frontier', name: 'Mustangs', c1: '#881337', c2: '#fef3c7', c3: '#fda4af', str: 71 },
   { id: 'AUR', city: 'Aurora', name: 'Vipers', c1: '#4d7c0f', c2: '#581c87', c3: '#d9f99d', str: 76 },
-  { id: 'MET', city: 'Metro', name: 'Titans', c1: '#374151', c2: '#dc2626', c3: '#d1d5db', str: 79 },
+  { id: 'MET', city: 'Metro', name: 'Kodiaks', c1: '#374151', c2: '#dc2626', c3: '#d1d5db', str: 79 },
 ];
 
 const FIRST = ['Liam', 'Noah', 'Owen', 'Ethan', 'Mason', 'Logan', 'Lucas', 'Jack', 'Carter', 'Ryan', 'Nolan', 'Tyler', 'Brody', 'Dylan', 'Cole', 'Evan', 'Gavin', 'Isaac', 'Jonah', 'Kian', 'Luca', 'Mateo', 'Nico', 'Oscar', 'Reid', 'Sam', 'Theo', 'Wade', 'Aiden', 'Blake', 'Caleb', 'Drew', 'Eli', 'Finn', 'Grant', 'Hugo', 'Ivan', 'Jesse', 'Kai', 'Leo', 'Miles', 'Nate', 'Pavel', 'Quinn', 'Rory', 'Seth', 'Tomas', 'Viktor', 'Wes', 'Zane', 'Arjun', 'Kenji', 'Jayden', 'Malik', 'Andre', 'Emil', 'Felix', 'Henrik', 'Jonas', 'Lars', 'Mikael', 'Oskar', 'Rasmus', 'Anton', 'Dmitri', 'Elias', 'Matteo', 'Sven', 'Timo', 'Yuri', 'Beau', 'Cody', 'Davis', 'Easton', 'Ford', 'Hayes', 'Jace', 'Knox', 'Lane', 'Rhett'];
@@ -61,9 +61,9 @@ export function makeLeague(seed = 2027) {
 }
 
 /* user edits (Edit Players) are kept apart from the generated league, so they survive a new season */
-export function applyEdits(L) { const E = LSX.get('r27Edits', {}); for (const id in E) if (L.players[id]) Object.assign(L.players[id], E[id]); return L; }
-export function saveEdit(L, id, ch) { const E = LSX.get('r27Edits', {}); E[id] = Object.assign(E[id] || {}, ch); LSX.set('r27Edits', E); Object.assign(L.players[id], ch); }
-export function resetEdits() { LSX.set('r27Edits', {}); }
+export function applyEdits(L, key = 'r27Edits') { const E = LSX.get(key, {}); for (const id in E) if (L.players[id]) Object.assign(L.players[id], E[id]); return L; }
+export function saveEdit(L, id, ch, key = 'r27Edits') { const E = LSX.get(key, {}); E[id] = Object.assign(E[id] || {}, ch); LSX.set(key, E); Object.assign(L.players[id], ch); }
+export function resetEdits(key = 'r27Edits') { LSX.set(key, {}); }
 
 export const team = id => TEAMS.find(t => t.id === id);
 export const pname = p => p ? (p.first[0] + '. ' + p.last) : '';
@@ -119,7 +119,7 @@ export function makeSchedule(n, ids, R) {
   for (let r = 0; days.length * (m / 2) < n * m / 2; r++) { const day = []; for (let i = 0; i < m / 2; i++) { const a = t[i], b = t[m - 1 - i]; day.push(r % 2 ? [b, a] : [a, b]); } days.push(day); t.splice(1, 0, t.pop()); }
   return days.slice(0, n);
 }
-export function newSeason(L, myTeam, games = 20, series = 5, career = null) {
+export function newSeason(L, myTeam, games = 20, series = 5, career = null, ids = null) {
   const R = rng(L.seed + 77 + games);
   return { year: 2027, my: myTeam, games, series, day: 0, sched: makeSchedule(games, L.teams.map(t => t.id), R), results: [], stand: Object.fromEntries(L.teams.map(t => [t.id, { gp: 0, w: 0, l: 0, otl: 0, pts: 0, gf: 0, ga: 0, strk: '' }])), stats: {}, playoffs: null, champ: null, career };
 }
@@ -134,9 +134,9 @@ export function record(S, res) {
 export function standings(S) { return Object.entries(S.stand).sort((a, b) => b[1].pts - a[1].pts || (b[1].w - a[1].w) || ((b[1].gf - b[1].ga) - (a[1].gf - a[1].ga))); }
 export function myGameToday(S) { if (S.day >= S.sched.length) return null; return S.sched[S.day].find(g => g[0] === S.my || g[1] === S.my) || null; }
 /* sim every other game of the day (and mine too when asked) */
-export function simDay(L, S, includeMine, R = Math.random) {
+export function simDay(L, S, includeMine, R = Math.random, sim = simGame) {
   if (S.day >= S.sched.length) return null; let mine = null;
-  for (const [h, a] of S.sched[S.day]) { const isMine = h === S.my || a === S.my; if (isMine && !includeMine) continue; const r = simGame(L, h, a, R); record(S, r); if (isMine) mine = r; }
+  for (const [h, a] of S.sched[S.day]) { const isMine = h === S.my || a === S.my; if (isMine && !includeMine) continue; const r = sim(L, h, a, R); record(S, r); if (isMine) mine = r; }
   if (includeMine || !myGameToday(S)) S.day++;
   return mine;
 }
@@ -151,9 +151,9 @@ export function mySeries(S) { const P = S.playoffs; if (!P || P.champ) return nu
 export function recordPO(S, s, res) { const aHome = res.home === s.a; const aWon = aHome ? res.gh > res.ga : res.ga > res.gh; if (aWon) s.wa++; else s.wb++; s.games.push({ home: res.home, gh: res.gh, ga: res.ga, ot: res.ot }); for (const id in res.stats) addStats(S.stats, id, res.stats[id]); }
 export function poHome(s) { const n = s.wa + s.wb; return [0, 1, 4, 6].includes(n) ? [s.a, s.b] : [s.b, s.a]; }
 /* sim every unfinished playoff game of this "day" except mine (unless asked); move to the next round when all series end */
-export function simPODay(L, S, includeMine, R = Math.random) {
+export function simPODay(L, S, includeMine, R = Math.random, sim = simGame) {
   const P = S.playoffs; if (!P || P.champ) return; let mine = null;
-  for (const s of P.series) { if (seriesDone(S, s)) continue; const isMine = s.a === S.my || s.b === S.my; if (isMine && !includeMine) continue; const [h, a] = poHome(s); const r = simGame(L, h, a, R, { playoff: true }); recordPO(S, s, r); if (isMine) mine = r; }
+  for (const s of P.series) { if (seriesDone(S, s)) continue; const isMine = s.a === S.my || s.b === S.my; if (isMine && !includeMine) continue; const [h, a] = poHome(s); const r = sim(L, h, a, R, { playoff: true }); recordPO(S, s, r); if (isMine) mine = r; }
   advancePO(S); return mine;
 }
 export function advancePO(S) { const P = S.playoffs; if (P.series.every(s => seriesDone(S, s))) { const w = P.series.map(s => s.wa > s.wb ? s.a : s.b);
