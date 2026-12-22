@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Street Sprint</title>
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#0a0c16;--bgc:#0a0c16;--acc:#f97316;--m1:#f9731655;--m2:#0a0c16ee;--b1:#f97316;--b2:#f59e0b}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Lacing up for the night run… 🏃</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="hud" style="display:none"><span class="pill">🏃 <b id="dist">0</b> m</span><span class="pill">🪙 <b id="cn">0</b></span><span class="pill">⚡ <b id="spd">0</b> km/h</span></div>
+<div id="menu"><div class="box">
+  <h1>STREET SPRINT</h1>
+  <p>Sprint down a real city street at night. Switch lanes, <b>jump</b> the barriers, <b>slide</b> under the scaffolding and grab every coin. It gets faster the farther you go!</p>
+  <div class="row" id="who"></div>
+  <div class="row"><button class="btn" id="play">🏃 Run!</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys"><b>←/→</b> or <b>A/D</b> change lanes · <b>↑ / W / Space</b> jump · <b>↓ / S</b> slide<br>On a phone: swipe left, right, up or down (tap jumps)</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { boot, sun, clone, person, drive, swipes, menu, run, $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys, THREE, hash, clamp, lerp, buildStreet, canvasTex, W, H } from './rf/play.js';
+
+const G = await boot({ night: true, street: true, fov: 62, exposure: 1.05, envI: .35, bg: '#0a0c16' });
+const { scene, camera, kit } = G;
+scene.fog = new THREE.FogExp2('#0d1020', .017);
+
+/* ---------- the street: two 108 m pieces that leapfrog as you run ---------- */
+const SEG = 108, segs = [];
+for (let k = 0; k < 2; k++) { const g = new THREE.Group(); scene.add(g); const S = buildStreet(g, kit, { z0: -SEG, z1: 0, half: 11, floors: 5 });
+  S.lights.forEach((l, i) => { if (i % 3) l.parent.remove(l); else l.intensity = 520; }); g.position.set(0, k * .003, -k * SEG); segs.push(g); }
+scene.add(new THREE.HemisphereLight('#8090c0', '#201810', .35));
+const moon = sun(G, { color: '#c0ccff', i: .9, pos: [-5, 14, 4], size: 9 }); moon.follow(0, -3);
+
+/* ---------- runner ---------- */
+const LOOKS = { dash: { base: 'soldier', n: 'Dash', tint: '#ffe2c4' }, mia: { base: 'michelle', n: 'Mia' }, volt: { base: 'xbot', n: 'Volt', glow: '#38bdf8', tint: '#30343c' } };
+let pick = LS.get('ssWho', 'dash'); if (!LOOKS[pick]) pick = 'dash';
+$('who').innerHTML = Object.entries(LOOKS).map(([k, l]) => `<button class="btn ghost" data-w="${k}">${k === 'volt' ? '🤖' : k === 'mia' ? '👟' : '🧢'} ${l.n}</button>`).join('');
+const RUN = {}; for (const k in LOOKS) { RUN[k] = person(G, LOOKS[k]); RUN[k].g.visible = false; RUN[k].g.rotation.y = Math.PI; }
+const markWho = () => { for (const b of document.querySelectorAll('[data-w]')) b.style.outline = b.dataset.w === pick ? '3px solid #fde047' : ''; for (const k in RUN) RUN[k].g.visible = k === pick; };
+for (const b of document.querySelectorAll('[data-w]')) b.onclick = () => { pick = b.dataset.w; LS.set('ssWho', pick); markWho(); tone(620, .05); };
+markWho();
+
+/* ---------- obstacles + coins ---------- */
+const sizeOf = o => new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
+const PROTO = {};
+{ const b = kit.barrier.scene; PROTO.barrier = { obj: b, s: sizeOf(b), rot: 0 };
+  const c = kit.can.scene; PROTO.can = { obj: c, s: sizeOf(c), rot: 0 };
+  const car = kit.car.scene, cs = sizeOf(car); PROTO.car = { obj: car, s: cs, rot: cs.x > cs.z ? Math.PI / 2 : 0 }; }
+const stripe = canvasTex(256, 32, (x, w, h) => { for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#f8fafc' : '#ef4444'; x.beginPath(); x.moveTo(i * 32, 0); x.lineTo(i * 32 + 32, 0); x.lineTo(i * 32 + 16, h); x.lineTo(i * 32 - 16, h); x.fill(); } x.fillStyle = '#111'; x.font = '900 22px system-ui'; x.textAlign = 'center'; x.fillText('DUCK!', w / 2, 24); });
+const beamM = new THREE.MeshStandardMaterial({ map: stripe, roughness: .5 }), postM = new THREE.MeshStandardMaterial({ color: '#9ca3af', metalness: .8, roughness: .35 });
+const beamG = new THREE.BoxGeometry(2.1, .3, .14), postG = new THREE.CylinderGeometry(.05, .05, 1.62, 10);
+const coinG = new THREE.TorusGeometry(.26, .07, 10, 24), coinM = new THREE.MeshStandardMaterial({ color: '#fbbf24', metalness: 1, roughness: .25, emissive: '#7a5200', emissiveIntensity: .6 });
+const LANE = 2.2, OB = [], COINS = [];
+function addOb(kind, lane, z) {
+  let o, w, d, h;
+  if (kind === 'bar') { o = new THREE.Group(); const b = new THREE.Mesh(beamG, beamM); b.position.y = 1.31; b.castShadow = true; o.add(b); for (const s of [-1, 1]) { const p = new THREE.Mesh(postG, postM); p.position.set(s * 1.02, .81, 0); p.castShadow = true; o.add(p); } scene.add(o); w = 2.1; d = .3; h = 1.16; }
+  else { const P = PROTO[kind]; o = P.obj.clone(true); o.rotation.y = P.rot; o.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } }); scene.add(o);
+    const s = P.s; w = P.rot ? s.z : s.x; d = P.rot ? s.x : s.z; h = s.y; if (kind === 'barrier') w = Math.max(w, 1.5); }
+  o.position.set(lane * LANE, 0, z); OB.push({ kind, lane, o, w, d, h, z }); }
+function addCoin(lane, z, y = .9) { const m = new THREE.Mesh(coinG, coinM); m.position.set(lane * LANE, y, z); m.castShadow = true; scene.add(m); COINS.push({ m, lane, z, y }); }
+function clearAll() { for (const o of OB) scene.remove(o.o); for (const c of COINS) scene.remove(c.m); OB.length = 0; COINS.length = 0; }
+function spawn(z) { const r = Math.random(), L = () => Math.floor(Math.random() * 3) - 1, sp = S.v;
+  if (r < .22) { const l = L(); addOb('barrier', l, z); for (let i = -2; i <= 2; i++) addCoin(l, z + i * 1.6, .9 + Math.max(0, 1.1 - Math.abs(i) * .45)); }
+  else if (r < .42) { const l = L(); addOb('car', l, z); const o = [-1, 0, 1].filter(x => x !== l); const c = o[Math.floor(Math.random() * 2)]; for (let i = 0; i < 5; i++) addCoin(c, z + 4 - i * 2); }
+  else if (r < .55 && sp > 14) { for (const l of [-1, 0, 1]) addOb('bar', l, z); for (let i = 0; i < 3; i++) addCoin(0, z - 2 - i * 1.8, .5); }
+  else if (r < .62) { const l = L(); addOb('bar', l, z); addCoin(l, z, .5); }
+  else if (r < .8) { const free = L(); for (const l of [-1, 0, 1]) if (l !== free) addOb(Math.random() < .5 ? 'barrier' : 'can', l, z); for (let i = 0; i < 4; i++) addCoin(free, z + 3 - i * 2); }
+  else { const l = L(); addOb('can', l, z); if (Math.random() < .6) addOb('can', l === 1 ? -1 : l + 1, z - 6); for (let i = 0; i < 6; i++) addCoin(-l || 1, z - i * 2); } }
+
+/* ---------- game state ---------- */
+const S = { mode: 'menu', v: 0, d: 0, coins: 0, x: 0, lane: 0, y: 0, vy: 0, slide: 0, next: 30, t: 0, crash: 0 };
+const C = () => RUN[pick];
+function start() { clearAll(); Object.assign(S, { mode: 'play', v: 11, d: 0, coins: 0, x: 0, lane: 0, y: 0, vy: 0, slide: 0, next: 26, t: 0, crash: 0, cd: 1.2 }); menu(false); C().g.position.set(0, 0, 0); for (let z = -40; z > -95; z -= 18) spawn(z); show('GO! 🏃', .8); tone(880, .25, 'square', .05); }
+$('play').onclick = start; $('lb').onclick = () => showBoards(); boards('streetsprint', [['ssdist', '🏃 Street Sprint · best run (m)', 'max']]);
+const rec = () => { const b = LS.get('ssBest', 0); $('rec').innerHTML = b ? `Best run: <b>${b} m</b>` : ''; }; rec();
+function act(k) { if (S.mode !== 'play' || S.crash) return;
+  if (k === 'left' && S.lane > -1) { S.lane--; tone(520, .05, 'sine', .03); }
+  if (k === 'right' && S.lane < 1) { S.lane++; tone(520, .05, 'sine', .03); }
+  if ((k === 'up' || k === 'tap') && S.y <= 0.001) { S.vy = 6.4; S.slide = 0; tone(660, .12, 'triangle', .04, 900); }
+  if (k === 'down') { if (S.y > .05) S.vy = -9; S.slide = .75; tone(300, .12, 'sine', .04, 180); } }
+addEventListener('keydown', e => { const m = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', Space: 'up', ArrowDown: 'down', KeyS: 'down' }[e.code]; if (m && !e.repeat) act(m); });
+swipes($('gl'), act);
+function crash(what) { S.crash = 1.6; S.vy = 0; noise(.3, .09); tone(140, .4, 'square', .05, 60); show(what, 1.4); }
+function finish() { S.mode = 'menu'; const dist = Math.round(S.d), coins = S.coins, earn = Math.round(dist / 40 + coins * .6); pay(earn, 'Street Sprint');
+  const best = LS.get('ssBest', 0); if (dist > best) LS.set('ssBest', dist); post('ssdist', dist, dist + ' m'); result('streetsprint', { dist, coins });
+  menu(true); $('rec').innerHTML = `<b style="font-size:20px;color:#fde047">${dist} m</b> · 🪙 ${coins} coins · +${earn} arcade coins<br>Best run: ${Math.max(best, dist)} m${dist > best && best ? ' — new record! 🎉' : ''}`; }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(0, 3, 6), camL = new THREE.Vector3(0, 1.2, -8);
+function step(dt) { S.t += dt; const r = C();
+  if (S.mode === 'menu') { const a = S.t * .25; r.g.position.set(0, 0, 0); r.g.rotation.y = Math.PI; drive(r, dt, 0, 'none', { clip: 'idle' }); camP.set(Math.sin(a) * 4, 1.8, Math.cos(a) * 4 - 1); camL.set(0, 1.1, 0); camera.position.copy(camP); camera.lookAt(camL); return; }
+  let v = S.v;
+  if (S.crash) { S.crash -= dt; v = 0; if (S.crash <= 0) { finish(); } }
+  else { if (S.cd > 0) S.cd -= dt; S.v = Math.min(25, 11 + S.d / 90); }
+  const mv = v * dt; S.d += mv;
+  for (const g of segs) { g.position.z += mv; if (g.position.z > SEG + 10) g.position.z -= SEG * 2; }
+  S.next -= mv; if (S.next <= 0) { spawn(-92); S.next = Math.max(13, 24 - S.v * .35) + Math.random() * 6; }
+  // runner
+  S.x = lerp(S.x, S.lane * LANE, Math.min(1, dt * 12)); S.vy -= 19 * dt; S.y = Math.max(0, S.y + S.vy * dt); if (S.y === 0 && S.vy < 0) S.vy = 0; S.slide = Math.max(0, S.slide - dt);
+  r.g.position.set(S.x, S.y, 0); r.g.rotation.y = Math.PI + (S.lane * LANE - S.x) * .12;
+  const air = S.y > .05, pose = S.crash ? 'hit' : S.slide > 0 && !air ? 'slide' : air ? 'fly' : 'none';
+  drive(r, dt, S.crash ? 0 : Math.max(5, v), pose, { clip: S.crash ? 'idle' : 'run', rate: S.crash ? 1 : Math.min(1.9, v / 6.5), pw: air ? .45 : 1 });
+  // obstacles
+  for (let i = OB.length - 1; i >= 0; i--) { const o = OB[i]; o.z += mv; o.o.position.z = o.z; if (o.z > 14) { scene.remove(o.o); OB.splice(i, 1); continue; }
+    if (S.crash) continue; if (Math.abs(o.o.position.x - S.x) < o.w / 2 + .18 && Math.abs(o.z) < o.d / 2 + .25) {
+      const hit = o.kind === 'car' ? true : o.kind === 'bar' ? !(S.slide > 0 && !air) : S.y < o.h - .12;
+      if (hit) crash(o.kind === 'bar' ? 'Bonk! 🤕' : o.kind === 'car' ? 'Ouch, a car! 🚗' : 'Tripped! 💥'); } }
+  for (let i = COINS.length - 1; i >= 0; i--) { const c = COINS[i]; c.z += mv; c.m.position.z = c.z; c.m.rotation.y += dt * 4; if (c.z > 8) { scene.remove(c.m); COINS.splice(i, 1); continue; }
+    if (!S.crash && Math.abs(c.m.position.x - S.x) < .8 && Math.abs(c.z) < .7 && Math.abs(c.y - (S.y + (S.slide > 0 ? .5 : .9))) < 1) { S.coins++; scene.remove(c.m); COINS.splice(i, 1); tone(1320, .08, 'sine', .04); tone(1760, .1, 'sine', .03); } }
+  $('dist').textContent = Math.round(S.d); $('cn').textContent = S.coins; $('spd').textContent = Math.round(v * 3.6);
+  // camera behind the runner, a little higher on tall screens
+  const tall = H() > W(); camP.lerp(new THREE.Vector3(S.x * .55, tall ? 3.6 : 2.7, tall ? 6.8 : 5.4), Math.min(1, dt * 6)); camL.lerp(new THREE.Vector3(S.x * .75, 1.2, -9), Math.min(1, dt * 6));
+  if (S.crash) camP.x += Math.sin(S.t * 50) * .04 * S.crash;
+  camera.position.copy(camP); camera.lookAt(camL); }
+G.ready(); run(G, step);
+if (TEST) window.__G = { S, start, act, OB, COINS, step };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

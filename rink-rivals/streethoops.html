@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Street Hoops</title>
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#0b0f1a;--bgc:#0b0f1a;--acc:#f97316;--m1:#f9731655;--m2:#0b0f1aee;--b1:#f97316;--b2:#f59e0b}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Pumping up the basketballs… 🏀</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="hud" style="display:none"><span class="pill">⏱ <b id="tm">60</b></span><span class="pill">🏀 <b id="sc">0</b></span><span class="pill">🎯 Rival <b id="rv">0</b></span><span class="pill" id="rack" style="letter-spacing:1px"></span></div>
+<div class="meter" id="meter"><i style="left:70%;width:13%"></i><b id="mk"></b></div>
+<div id="menu"><div class="box">
+  <h1>STREET HOOPS</h1>
+  <p>60 seconds on a city court at night. Shoot from 5 spots around the arc, 5 balls each. <b>Hold</b> to load your shot and <b>let go in the green</b> for a swish. The last ball on every rack is a 🌟 money ball worth 2. Beat the rival's score!</p>
+  <div class="row"><button class="btn ghost" data-d="easy">Rival: Rookie</button><button class="btn ghost" data-d="normal">Rival: Pro</button><button class="btn ghost" data-d="hard">Rival: Legend</button></div>
+  <div class="row"><button class="btn" id="play">🏀 Start</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys">Hold <b>Space</b>, the mouse button or the <b>Shoot</b> button, then let go when the marker is in the green</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { boot, sun, person, drive, pads, menu, difficulty, run, canvasTex, $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys, THREE, hash, clamp, lerp, touch, W, H } from './rf/play.js';
+
+const G = await boot({ night: true, fov: 52, exposure: .95, envI: .35, bg: '#070a12', bloom: .18 });
+const { scene, camera, pbr } = G;
+const HX = 0, HY = 3.05, HZ = -7, RR = .23, BR = .12, BZ = HZ - .38, g = 9.8;
+
+/* ---------- the court ---------- */
+const courtLines = canvasTex(1024, 1024, (x, w, h) => { x.clearRect(0, 0, w, h); x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 8; const s = w / 16, cx = w / 2, by = 1024 * (2 / 16);   // 16 m square, basket near the top
+  x.strokeRect(cx - 2.45 * s, 0, 4.9 * s, 5.8 * s); x.beginPath(); x.arc(cx, 5.8 * s, 1.8 * s, 0, Math.PI); x.stroke(); x.beginPath(); x.arc(cx, 1.6 * s, 6.75 * s, .12, Math.PI - .12); x.stroke(); x.fillStyle = 'rgba(249,115,22,.35)'; x.fillRect(cx - 2.45 * s, 0, 4.9 * s, 5.8 * s); });
+const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), pbr('asphalt_02', 6, 6, { color: '#8a8a92' })); asphalt.rotation.x = -Math.PI / 2; asphalt.position.z = -3; asphalt.receiveShadow = true; scene.add(asphalt);
+const court = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshStandardMaterial({ map: courtLines, transparent: true, roughness: .8, depthWrite: false })); court.rotation.x = -Math.PI / 2; court.position.set(0, .006, HZ - 1.6 + 8); scene.add(court);
+// hoop: pole, glass board, orange rim, net
+const steel = new THREE.MeshStandardMaterial({ color: '#4b5563', metalness: .8, roughness: .35 });
+{ const pole = new THREE.Mesh(new THREE.CylinderGeometry(.09, .11, 3.6, 14), steel); pole.position.set(0, 1.8, BZ - 1.1); pole.castShadow = true; scene.add(pole);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(.12, .12, 1.1), steel); arm.position.set(0, 3.45, BZ - .55); scene.add(arm);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.05, .04), new THREE.MeshPhysicalMaterial({ color: '#e0f2fe', transparent: true, opacity: .28, roughness: .05, metalness: 0 })); glass.position.set(0, 3.42, BZ); scene.add(glass);
+  const fr = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: .4 }); for (const [w, h, x, y] of [[1.8, .05, 0, 3.95], [1.8, .05, 0, 2.9], [.05, 1.05, -.9, 3.42], [.05, 1.05, .9, 3.42], [.59, .04, 0, 3.5], [.59, .04, 0, 3.05], [.04, .45, -.29, 3.27], [.04, .45, .29, 3.27]]) { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, .05), fr); b.position.set(x, y, BZ + .01); scene.add(b); } }
+const rim = new THREE.Mesh(new THREE.TorusGeometry(RR, .018, 10, 40), new THREE.MeshStandardMaterial({ color: '#ea580c', metalness: .6, roughness: .35 })); rim.rotation.x = Math.PI / 2; rim.position.set(HX, HY, HZ); rim.castShadow = true; scene.add(rim);
+const netT = canvasTex(128, 128, (x, w, h) => { x.clearRect(0, 0, w, h); x.strokeStyle = '#fff'; x.lineWidth = 5; for (let i = -128; i < 256; i += 32) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 128, h); x.stroke(); x.beginPath(); x.moveTo(i + 128, 0); x.lineTo(i, h); x.stroke(); } }, [6, 1]);
+const net = new THREE.Mesh(new THREE.CylinderGeometry(RR, RR * .62, .42, 20, 1, true), new THREE.MeshStandardMaterial({ map: netT, transparent: true, alphaTest: .4, side: THREE.DoubleSide })); net.position.set(HX, HY - .21, HZ); scene.add(net);
+// chain-link fence, light poles, benches made of boxes
+const fenceT = canvasTex(128, 128, (x, w, h) => { x.clearRect(0, 0, w, h); x.strokeStyle = '#cbd5e1'; x.lineWidth = 3; for (let i = -128; i < 256; i += 22) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 128, h); x.stroke(); x.beginPath(); x.moveTo(i + 128, 0); x.lineTo(i, h); x.stroke(); } });
+fenceT.wrapS = fenceT.wrapT = THREE.RepeatWrapping;
+for (const [w, x, z, ry] of [[26, 0, -15, 0], [24, -13, -3, Math.PI / 2], [24, 13, -3, Math.PI / 2]]) { const t = fenceT.clone(); t.needsUpdate = true; t.repeat.set(w / .8, 4); const f = new THREE.Mesh(new THREE.PlaneGeometry(w, 3.4), new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: .4, side: THREE.DoubleSide, metalness: .6, roughness: .5 })); f.position.set(x, 1.7, z); f.rotation.y = ry; scene.add(f); }
+for (const [x, z] of [[-12, -14], [12, -14], [-12, 7], [12, 7]]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(.1, .14, 8, 10), steel); p.position.set(x, 4, z); scene.add(p); const h = new THREE.Mesh(new THREE.BoxGeometry(1.2, .25, .6), new THREE.MeshBasicMaterial({ color: '#fff6dc', toneMapped: false })); h.position.set(x * .94, 8, z * .96); scene.add(h);
+  const L = new THREE.SpotLight('#ffe8c0', 150, 40, .8, .5, 1.5); L.position.copy(h.position); L.target.position.set(0, 0, -4); scene.add(L, L.target); }
+scene.add(new THREE.HemisphereLight('#7f8fbf', '#1b1610', .35));
+const key = sun(G, { color: '#fff1d6', i: .9, pos: [5, 14, 6], size: 12 }); key.follow(0, -3);
+const city = canvasTex(1024, 256, (x, w, h) => { x.fillStyle = '#0b1020'; x.fillRect(0, 0, w, h); for (let i = 0; i < 46; i++) { const bw = 20 + hash(i) * 40, bh = 60 + hash(i + 3) * 170, bx = hash(i + 7) * w; x.fillStyle = '#121a30'; x.fillRect(bx, h - bh, bw, bh); for (let wy = h - bh + 6; wy < h - 4; wy += 9) for (let wx = bx + 3; wx < bx + bw - 3; wx += 7) if (hash(wx * 3 + wy) < .4) { x.fillStyle = hash(wx + wy) < .5 ? '#ffd28a' : '#9ec5ff'; x.fillRect(wx, wy, 3, 4); } } });
+{ const sky = new THREE.Mesh(new THREE.CylinderGeometry(60, 60, 30, 48, 1, true), new THREE.MeshBasicMaterial({ map: city, side: THREE.BackSide, fog: false })); sky.position.set(0, 12, -5); city.wrapS = THREE.RepeatWrapping; city.repeat.set(3, 1); scene.add(sky); }
+
+/* ---------- people ---------- */
+const ME = person(G, { base: 'soldier', tint: '#ffe7cf' });
+const FANS = [person(G, { base: 'michelle' }), person(G, { base: 'soldier', tint: '#c7d7ff' }), person(G, { base: 'xbot', glow: '#a855f7' })];
+FANS.forEach((f, i) => { f.g.position.set(-11 + i * 1.6, 0, -9 + i * .7); f.g.rotation.y = Math.PI / 2 - .3; f.cheer = 0; });
+
+/* ---------- balls ---------- */
+const ballT = canvasTex(256, 128, (x, w, h) => { x.fillStyle = '#c2571a'; x.fillRect(0, 0, w, h); for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(0,0,0,${hash(i) * .15})`; x.fillRect(hash(i + 1) * w, hash(i + 2) * h, 2, 2); } x.strokeStyle = '#1c0d05'; x.lineWidth = 4; x.beginPath(); x.moveTo(0, h / 2); x.lineTo(w, h / 2); x.stroke(); for (const cx of [64, 192]) { x.beginPath(); x.moveTo(cx, 0); x.lineTo(cx, h); x.stroke(); } x.beginPath(); x.ellipse(128, 64, 40, 64, 0, 0, Math.PI * 2); x.stroke(); });
+const ballG = new THREE.SphereGeometry(BR, 24, 16), ballM = new THREE.MeshStandardMaterial({ map: ballT, roughness: .7 }), moneyM = new THREE.MeshStandardMaterial({ map: ballT, color: '#ffe08a', roughness: .5, emissive: '#5a3a00', emissiveIntensity: .5 });
+const BALLS = [];
+const held = new THREE.Mesh(ballG, ballM); held.castShadow = true; scene.add(held);
+
+/* ---------- game ---------- */
+const diff = difficulty('normal', 'sh'), RIVAL = { easy: 12, normal: 18, hard: 24 };
+const SPOTS = [-70, -35, 0, 35, 70].map(a => { const r = a * Math.PI / 180, d = Math.abs(a) > 50 ? 5.6 : 6.2; return { x: HX + Math.sin(r) * d, z: HZ + Math.cos(r) * d }; });
+let S = { mode: 'menu', t: 0 };
+const P = pads({ stick: false, buttons: [{ id: 'bS', label: '🏀<br>Hold to<br>shoot', color: '#ea580ccc', big: true, onDown: () => hold(true), onUp: () => hold(false) }] });
+function start() { menu(false); P.show(true); S = { mode: 'play', t: 0, time: 60, score: 0, spot: 0, ball: 0, makes: 0, shots: 0, holdT: -1, cool: .6, move: 0, x: SPOTS[0].x, z: SPOTS[0].z, pose: 0, streak: 0 };
+  for (const b of BALLS) scene.remove(b.m); BALLS.length = 0; $('rv').textContent = RIVAL[diff()]; drawRack(); show('GO! 🏀', .8); tone(880, .3, 'square', .05); }
+function drawRack() { $('rack').innerHTML = SPOTS.map((_, i) => i < S.spot ? '✅' : i === S.spot ? '🏀' + (5 - S.ball) : '⚪').join(' '); }
+$('play').onclick = start; $('lb').onclick = () => showBoards(); boards('streethoops', [['shscore', '🏀 Street Hoops · best score', 'max']]);
+{ const b = LS.get('shBest', 0); if (b) $('rec').innerHTML = `Best score: <b>${b}</b>`; }
+function hold(on) { if (S.mode !== 'play') return; if (on) { if (S.holdT < 0 && S.cool <= 0 && S.move <= 0 && S.spot < 5) { S.holdT = 0; $('meter').style.display = 'block'; } } else if (S.holdT >= 0) shoot(); }
+addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat) hold(true); }); addEventListener('keyup', e => { if (e.code === 'Space') hold(false); });
+$('gl').addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') hold(true); }); addEventListener('pointerup', e => { if (e.pointerType === 'mouse') hold(false); });
+const meterAt = t => Math.min(1, t / .95);
+function shoot() { const p = meterAt(S.holdT); S.holdT = -1; $('meter').style.display = 'none'; S.cool = .45; S.pose = .45; S.shots++;
+  const money = S.ball === 4, err = p - .765, good = Math.abs(err) < .07;
+  const sx = S.x, sz = S.z, dx = HX - sx, dz = HZ - sz, dist = Math.hypot(dx, dz), ux = dx / dist, uz = dz / dist;
+  const along = good ? (Math.random() - .5) * .08 : err * 2.4 + (Math.random() - .5) * .2, side = good ? (Math.random() - .5) * .06 : (Math.random() - .5) * Math.min(.5, Math.abs(err) * 1.6);
+  const tx = HX + ux * along - uz * side, tz = HZ + uz * along + ux * side;
+  const hx = sx + ux * .35, hy = 2.25, hz = sz + uz * .35, d = Math.hypot(tx - hx, tz - hz), h = HY + .02 - hy, th = 52 * Math.PI / 180;
+  const v = Math.sqrt(g * d * d / (2 * Math.cos(th) ** 2 * (d * Math.tan(th) - h)));
+  const m = new THREE.Mesh(ballG, money ? moneyM : ballM); m.castShadow = true; scene.add(m);
+  BALLS.push({ m, x: hx, y: hy, z: hz, vx: (tx - hx) / d * v * Math.cos(th), vy: v * Math.sin(th), vz: (tz - hz) / d * v * Math.cos(th), money, done: false, life: 4, swish: true });
+  tone(good ? 620 : 420, .08, 'triangle', .04);
+  S.ball++; if (S.ball >= 5) { S.ball = 0; S.spot++; if (S.spot < 5) S.move = .9; } drawRack(); }
+function made(b) { b.done = true; const pts = b.money ? 2 : 1; S.score += pts; S.makes++; S.streak++; $('sc').textContent = S.score; tone(880, .12, 'sine', .05); setTimeout(() => tone(1320, .18, 'sine', .04), 90);
+  if (b.swish) show(b.money ? 'MONEY! 🌟' : S.streak >= 3 ? 'ON FIRE! 🔥' : 'SWISH! 💦', .7); else show(b.money ? '+2 🌟' : 'Bucket! ✅', .6);
+  for (const f of FANS) f.cheer = 1.4; net.scale.y = 1.3; }
+function physics(b, dt) { b.vy -= g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+  // rim: nearest point on the ring
+  const qx = b.x - HX, qz = b.z - HZ, ql = Math.hypot(qx, qz) || 1e-6, rx = HX + qx / ql * RR, rz = HZ + qz / ql * RR, ddx = b.x - rx, ddy = b.y - HY, ddz = b.z - rz, dl = Math.hypot(ddx, ddy, ddz), mn = BR + .018;
+  if (dl < mn) { const nx = ddx / dl, ny = ddy / dl, nz = ddz / dl, vn = b.vx * nx + b.vy * ny + b.vz * nz; if (vn < 0) { b.vx -= 1.55 * vn * nx; b.vy -= 1.55 * vn * ny; b.vz -= 1.55 * vn * nz; b.vx *= .9; b.vz *= .9; if (b.swish) tone(260, .06, 'square', .03); b.swish = false; } b.x = rx + nx * mn; b.y = HY + ny * mn; b.z = rz + nz * mn; }
+  // backboard
+  if (b.z - BR < BZ + .02 && b.z > BZ - .2 && Math.abs(b.x) < .9 && b.y > 2.9 && b.y < 3.95 && b.vz < 0) { b.vz = -b.vz * .55; b.z = BZ + .02 + BR; b.swish = false; noise(.05, .04); }
+  // through the hoop, going down
+  if (!b.done && b.vy < 0 && b.py >= HY && b.y < HY && Math.hypot(b.x - HX, b.z - HZ) < RR - BR * .55) made(b);
+  if (b.y < BR) { b.y = BR; if (b.vy < -1) tone(140, .05, 'sine', .03 * Math.min(1, -b.vy / 6)); b.vy = -b.vy * .62; b.vx *= .8; b.vz *= .8; if (!b.done && b.py > BR + .05) { b.done = true; S.streak = 0; } }
+  b.py = b.y; }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(0, 4, 8), camL = new THREE.Vector3(0, 2.5, HZ), v3 = new THREE.Vector3(); let idle = 0;
+function step(dt) { S.t += dt; const t = S.t;
+  for (const f of FANS) { f.cheer = Math.max(0, (f.cheer || 0) - dt); drive(f, dt, 0, f.cheer > 0 ? 'cheer' : 'none', { clip: f.cheer > 0 ? 'sambadance' : 'idle' }); }
+  net.scale.y = lerp(net.scale.y, 1, Math.min(1, dt * 6));
+  for (let i = BALLS.length - 1; i >= 0; i--) { const b = BALLS[i]; for (let k = 0; k < 4; k++) physics(b, dt / 4); b.m.position.set(b.x, b.y, b.z); b.m.rotation.x -= dt * 8; b.life -= dt; if (b.life < 0) { scene.remove(b.m); BALLS.splice(i, 1); } }
+  if (S.mode === 'menu') { idle += dt; camera.position.set(Math.sin(idle * .15) * 8, 3.2, HZ + 6 + Math.cos(idle * .15) * 5); camera.lookAt(0, 2.4, HZ); ME.g.position.set(SPOTS[2].x, 0, SPOTS[2].z); ME.g.rotation.y = Math.PI; drive(ME, dt, 0, 'gather'); held.position.set(SPOTS[2].x, 1.05, SPOTS[2].z - .38); return; }
+  if (S.mode === 'play') { S.time -= dt; S.cool -= dt; S.pose -= dt; $('tm').textContent = Math.max(0, Math.ceil(S.time));
+    if (S.holdT >= 0) { S.holdT += dt; const p = meterAt(S.holdT); $('mk').style.left = (p * 100) + '%'; if (S.holdT > 1.5) shoot(); }
+    if (S.time <= 0 || (S.spot >= 5 && !BALLS.some(b => !b.done))) end(); }
+  // move between spots
+  const sp = SPOTS[Math.min(4, S.spot)]; let spd = 0;
+  if (S.move > 0) { S.move -= dt; const dx = sp.x - S.x, dz = sp.z - S.z, d = Math.hypot(dx, dz); if (d > .05) { const s = Math.min(d, 7 * dt); S.x += dx / d * s; S.z += dz / d * s; spd = 6; } }
+  const fa = Math.atan2(HX - S.x, HZ - S.z); ME.g.position.set(S.x, 0, S.z); ME.g.rotation.y = fa;
+  const pose = S.pose > 0 ? 'shoot' : S.holdT >= 0 ? 'gather' : spd ? 'none' : 'gather';
+  drive(ME, dt, spd, pose, { pw: spd ? 0 : 1 });
+  // the ball in your hands
+  const ux = Math.sin(fa), uz = Math.cos(fa), lift = S.holdT >= 0 ? meterAt(S.holdT) : 0; held.visible = S.mode === 'play' ? (S.pose <= 0 && S.spot < 5) : true; held.material = S.ball === 4 ? moneyM : ballM;
+  held.position.set(S.x + ux * .38, 1.05 + lift * 1.0, S.z + uz * .38);
+  // camera behind the shooter
+  const bx = S.x - HX, bz = S.z - HZ, bl = Math.hypot(bx, bz) || 1, tall = H() > W();
+  camP.lerp(v3.set(S.x + bx / bl * (tall ? 4.4 : 3.4), tall ? 2.6 : 2.2, S.z + bz / bl * (tall ? 4.4 : 3.4)), Math.min(1, dt * 4)); camL.lerp(v3.set(HX, 2.7, HZ), Math.min(1, dt * 4));
+  camera.position.copy(camP); camera.lookAt(camL); }
+function end() { if (S.mode !== 'play') return; S.mode = 'over'; P.show(false); $('meter').style.display = 'none'; const score = S.score, rival = RIVAL[diff()], win = score > rival;
+  show(win ? '🏆 You beat the rival!' : score === rival ? 'Tied with the rival! 🤝' : 'The rival wins this time', 2.4);
+  const coins = Math.round(score * 2.5 + (win ? { easy: 20, normal: 40, hard: 70 }[diff()] : 0)); pay(coins, 'Street Hoops');
+  const best = LS.get('shBest', 0); if (score > best) LS.set('shBest', score); post('shscore', score, score + ' pts'); result('streethoops', { score, win, diff: diff() });
+  S.after = 2.6; const after = () => { S.mode = 'menu'; menu(true); $('rec').innerHTML = `<b style="font-size:20px;color:${win ? '#fde047' : '#fca5a5'}">${score} points</b> · ${S.makes}/${S.shots} made · rival ${rival} · +${coins} coins<br>Best score: ${Math.max(best, score)}`; };
+  S.endFn = after; }
+const _step = step;
+G.ready(); run(G, dt => { _step(dt); if (S.mode === 'over') { S.after -= dt; if (S.after <= 0 && S.endFn) { const f = S.endFn; S.endFn = null; f(); } } });
+if (TEST) window.__G = { get S() { return S; }, start, step: dt => { _step(dt); if (S.mode === 'over') { S.after -= dt; if (S.after <= 0 && S.endFn) { const f = S.endFn; S.endFn = null; f(); } } }, hold, BALLS };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

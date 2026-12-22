@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Penalty Kings</title>
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#07140c;--bgc:#07140c;--acc:#16a34a;--m1:#16a34a55;--m2:#07140cee;--b1:#16a34a;--b2:#f59e0b}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Painting the penalty spot… ⚽</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="hud" style="display:none"><span class="pill">🔵 You <b id="sA">0</b> – <b id="sB">0</b> Bolts 🔴</span><span class="pill" id="dots" style="letter-spacing:2px"></span></div>
+<div class="meter" id="meter"><i style="left:58%;width:26%"></i><b id="mk"></b></div>
+<div id="menu"><div class="box">
+  <h1>PENALTY KINGS</h1>
+  <p>A night-time penalty shootout under the stadium lights. Take turns: <b>shoot</b> past the robot keeper, then go in goal and <b>dive</b> to save. Five kicks each, then sudden death!</p>
+  <div class="row"><button class="btn ghost" data-d="easy">Easy</button><button class="btn ghost" data-d="normal">Normal</button><button class="btn ghost" data-d="hard">Hard</button></div>
+  <div class="row"><button class="btn" id="play">⚽ Start the shootout</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys"><b>Shooting:</b> aim with the mouse or tap the goal, then click / tap again to stop the power bar in the green<br><b>Keeping:</b> ← ↑ → (or the buttons) to dive. Don't go too early, the robot watches you!</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { boot, sun, person, drive, pads, menu, difficulty, run, stands, ring, grassTex, canvasTex, $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys, THREE, hash, clamp, lerp, touch, W, H } from './rf/play.js';
+
+const G = await boot({ night: true, fov: 46, exposure: 1.05, envI: .45, bg: '#050a10' });
+const { scene, camera } = G;
+const GZ = -11, GW = 3.66, GH = 2.44;   // goal line, half width, height
+
+/* ---------- stadium ---------- */
+const pitch = new THREE.Mesh(new THREE.PlaneGeometry(64, 60), new THREE.MeshStandardMaterial({ map: grassTex([3, 3], 10), roughness: .95 })); pitch.rotation.x = -Math.PI / 2; pitch.position.z = -6; pitch.receiveShadow = true; scene.add(pitch);
+const lineM = new THREE.MeshBasicMaterial({ color: '#f1f5f9' }), line = (w, d, x, z) => { const l = new THREE.Mesh(new THREE.PlaneGeometry(w, d), lineM); l.rotation.x = -Math.PI / 2; l.position.set(x, .006, z); scene.add(l); };
+line(40.3, .12, 0, GZ); line(.12, 16.5, -20.15, GZ + 8.25); line(.12, 16.5, 20.15, GZ + 8.25); line(40.3, .12, 0, GZ + 16.5); line(18.3, .12, 0, GZ + 5.5); line(.12, 5.5, -9.15, GZ + 2.75); line(.12, 5.5, 9.15, GZ + 2.75);
+{ const s = new THREE.Mesh(new THREE.CircleGeometry(.12, 20), lineM); s.rotation.x = -Math.PI / 2; s.position.set(0, .007, 0); scene.add(s); }
+// goal: posts, bar and a see-through net
+const postM = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: .3 }), cyl = (h, r = .06) => new THREE.CylinderGeometry(r, r, h, 16);
+for (const s of [-1, 1]) { const p = new THREE.Mesh(cyl(GH), postM); p.position.set(s * GW, GH / 2, GZ); p.castShadow = true; scene.add(p); }
+{ const b = new THREE.Mesh(cyl(GW * 2 + .12), postM); b.rotation.z = Math.PI / 2; b.position.set(0, GH, GZ); b.castShadow = true; scene.add(b); }
+const netT = canvasTex(256, 256, (x, w, h) => { x.clearRect(0, 0, w, h); x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 7; for (let i = 0; i <= 256; i += 32) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, h); x.stroke(); x.beginPath(); x.moveTo(0, i); x.lineTo(w, i); x.stroke(); } });
+netT.wrapS = netT.wrapT = THREE.RepeatWrapping;
+const netM = r => { const t = netT.clone(); t.needsUpdate = true; t.repeat.set(r[0], r[1]); return new THREE.MeshStandardMaterial({ map: t, color: '#8b95a5', transparent: true, alphaTest: .3, side: THREE.DoubleSide, roughness: .9, depthWrite: false }); };
+{ const D = 2; const back = new THREE.Mesh(new THREE.PlaneGeometry(GW * 2, GH), netM([7, 2.5])); back.position.set(0, GH / 2, GZ - D); scene.add(back);
+  const top = new THREE.Mesh(new THREE.PlaneGeometry(GW * 2, D), netM([7, 2])); top.rotation.x = Math.PI / 2; top.position.set(0, GH, GZ - D / 2); scene.add(top);
+  for (const s of [-1, 1]) { const sd = new THREE.Mesh(new THREE.PlaneGeometry(D, GH), netM([2, 2.5])); sd.rotation.y = Math.PI / 2; sd.position.set(s * GW, GH / 2, GZ - D / 2); scene.add(sd);
+    const rp = new THREE.Mesh(cyl(GH, .03), postM); rp.position.set(s * GW, GH / 2, GZ - D); scene.add(rp); } }
+// stands with fans behind the goal and down both sides, plus ad boards and floodlight towers
+const FANS = [stands(G, { x0: -26, x1: 26, z: -21, side: -1, rows: 6, y0: .6, fill: .85 }), stands(G, { x0: -20, x1: 4, z: -26, side: -1, rows: 6, y0: .6, along: 'z', fill: .7 }), stands(G, { x0: -20, x1: 4, z: 26, side: 1, rows: 6, y0: .6, along: 'z', fill: .7 })];
+const adT = canvasTex(1024, 64, (x, w, h) => { const ads = [['ARCADE RIVALS', '#2563eb'], ['PLAY · CHAT · WIN', '#16a34a'], ['RIVAL COINS', '#f59e0b'], ['PENALTY KINGS', '#dc2626']]; ads.forEach(([t, c], i) => { x.fillStyle = c; x.fillRect(i * 256, 0, 256, h); x.fillStyle = '#fff'; x.font = '900 28px system-ui'; x.textAlign = 'center'; x.fillText(t, i * 256 + 128, 42); }); }, [3, 1]);
+{ const ad = new THREE.Mesh(new THREE.BoxGeometry(48, .9, .1), new THREE.MeshBasicMaterial({ map: adT, toneMapped: false })); ad.position.set(0, .45, -18.5); scene.add(ad); }
+for (const [x, z] of [[-27, -24], [27, -24], [-27, 12], [27, 12]]) { const t = new THREE.Mesh(new THREE.CylinderGeometry(.25, .4, 22, 10), new THREE.MeshStandardMaterial({ color: '#4b5563', metalness: .6, roughness: .5 })); t.position.set(x, 11, z); scene.add(t);
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(4, 2.4, .3), new THREE.MeshBasicMaterial({ color: '#fffbe8', toneMapped: false })); panel.position.set(x * .97, 22, z); panel.lookAt(0, 0, -6); scene.add(panel); }
+scene.add(new THREE.HemisphereLight('#dfe8ff', '#1d3b17', .55));
+const key = sun(G, { color: '#ffffff', i: 1.6, pos: [8, 22, 10], size: 15 }); key.follow(0, -6);
+for (const x of [-12, 12]) { const L = new THREE.SpotLight('#fff7e6', 380, 70, .7, .6, 1.6); L.position.set(x, 20, -2); L.target.position.set(0, 0, -8); scene.add(L, L.target); }
+
+/* ---------- players + ball ---------- */
+const ME = person(G, { base: 'soldier', tint: '#cfe0ff' }), MYK = person(G, { base: 'soldier', tint: '#ffd29a' });
+const BOT = person(G, { base: 'xbot', glow: '#ff3b3b' }), BOTK = person(G, { base: 'xbot', glow: '#facc15', tint: '#3a2f12' });
+const ballT = canvasTex(256, 128, (x, w, h) => { x.fillStyle = '#f8fafc'; x.fillRect(0, 0, w, h); x.fillStyle = '#111827'; for (let i = 0; i < 14; i++) { const cx = (i % 7) * 37 + (i > 6 ? 18 : 0), cy = i > 6 ? 92 : 36; x.beginPath(); for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; x.lineTo(cx + Math.cos(a) * 12, cy + Math.sin(a) * 12); } x.fill(); } });
+const ball = new THREE.Mesh(new THREE.SphereGeometry(.11, 28, 18), new THREE.MeshStandardMaterial({ map: ballT, roughness: .45 })); ball.castShadow = true; scene.add(ball);
+const aimR = new THREE.Mesh(new THREE.RingGeometry(.22, .3, 32), new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: .9, depthTest: false })); aimR.renderOrder = 9; scene.add(aimR); aimR.visible = false;
+
+/* ---------- state ---------- */
+const diff = difficulty('normal', 'pk');
+const D = { easy: { guess: .25, react: .32, meter: .9, cpuMiss: .22, cpuEdge: 2.3 }, normal: { guess: .4, react: .24, meter: 1.25, cpuMiss: .12, cpuEdge: 2.8 }, hard: { guess: .55, react: .17, meter: 1.7, cpuMiss: .06, cpuEdge: 3.15 } };
+let S = { mode: 'menu', t: 0 };
+const P = pads({ stick: false, buttons: [{ id: 'bL', label: '⬅️<br>Dive', color: '#2563ebcc', onDown: () => dive(touchDir(-1)) }, { id: 'bU', label: '⬆️<br>Stay', color: '#16a34acc', onDown: () => dive(0) }, { id: 'bR', label: '➡️<br>Dive', color: '#2563ebcc', onDown: () => dive(touchDir(1)) }] });
+const touchDir = s => -s;   // keeping view looks out of the goal, so screen-right is world -x
+function start() { menu(false); S = { mode: 'play', t: 0, round: 0, turn: 'shoot', sA: 0, sB: 0, A: [], B: [], saves: 0, goals: 0 }; $('sA').textContent = 0; $('sB').textContent = 0; drawDots(); setTurn(); }
+function drawDots() { const d = a => a.map(x => x ? '✅' : '❌').join('') + '⚪'.repeat(Math.max(0, 5 - a.length)); $('dots').innerHTML = `${d(S.A)} | ${d(S.B)}`; }
+function setTurn() { const shoot = S.turn === 'shoot'; Object.assign(S, { phase: shoot ? 'aim' : 'wait', ph: 0, aim: { x: 0, y: 1.2 }, pow: 0, ball: { x: 0, y: .11, z: 0, vx: 0, vy: 0, vz: 0, fly: null }, kd: null, ktd: 0, kx: 0, kick: 0, out: null, runT: 0 });
+  ME.g.visible = shoot; BOTK.g.visible = shoot; BOT.g.visible = !shoot; MYK.g.visible = !shoot; aimR.visible = shoot; P.show(!shoot); $('meter').style.display = 'none';
+  S.shooter = shoot ? ME : BOT; S.keeper = shoot ? BOTK : MYK; S.shooter.g.position.set(-.6, 0, 2.6); S.keeper.g.position.set(0, 0, GZ + .3); S.keeper.g.rotation.set(0, 0, 0); S.shooter.g.rotation.set(0, Math.PI, 0);
+  if (shoot) { show(S.round >= 5 ? 'Sudden death! 😬<small>Your kick</small>' : 'Your kick ⚽', 1.3); $('hint').textContent = touch ? 'Tap where to shoot' : 'Aim with the mouse, then click'; }
+  else { show('Your turn in goal 🧤', 1.3); $('hint').textContent = touch ? 'Tap a dive button when the robot kicks' : '← ↑ → to dive when the robot kicks'; S.cpuT = 1.6 + Math.random() * .8; } }
+$('play').onclick = start; $('lb').onclick = () => showBoards(); boards('penaltykings', [['pkwins', '⚽ Penalty Kings · shootouts won', 'max']]);
+{ const r = LS.get('pkRec', null); if (r) $('rec').innerHTML = `Record: <b>${r.w}</b> wins · ${r.l} losses`; }
+
+/* aiming: pointer onto the goal plane */
+const ray = new THREE.Raycaster(), gplane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -GZ), m2 = new THREE.Vector2(), hitP = new THREE.Vector3();
+function aimAt(cx, cy) { m2.set(cx / W() * 2 - 1, -cy / H() * 2 + 1); ray.setFromCamera(m2, camera); if (ray.ray.intersectPlane(gplane, hitP)) { S.aim.x = clamp(hitP.x, -GW - .6, GW + .6); S.aim.y = clamp(hitP.y, .15, GH + .6); } }
+addEventListener('pointermove', e => { if (S.mode === 'play' && S.turn === 'shoot' && S.phase === 'aim' && e.pointerType === 'mouse') aimAt(e.clientX, e.clientY); });
+$('gl').addEventListener('pointerdown', e => { if (S.mode !== 'play' || S.turn !== 'shoot') return; if (S.phase === 'aim') { aimAt(e.clientX, e.clientY); S.phase = 'power'; S.ph = 0; $('meter').style.display = 'block'; $('hint').textContent = touch ? 'Tap again in the green!' : 'Click again in the green!'; tone(520, .06); } else if (S.phase === 'power') lockPower(); });
+addEventListener('keydown', e => { if (S.mode !== 'play' || e.repeat) return;
+  if (S.turn === 'shoot' && e.code === 'Space') { if (S.phase === 'aim') { S.phase = 'power'; S.ph = 0; $('meter').style.display = 'block'; } else if (S.phase === 'power') lockPower(); }
+  if (S.turn === 'keep') { if (e.code === 'ArrowLeft' || e.code === 'KeyA') dive(1); if (e.code === 'ArrowRight' || e.code === 'KeyD') dive(-1); if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') dive(0); } });
+function lockPower() { S.pow = S.powNow; S.phase = 'run'; S.runT = 0; $('meter').style.display = 'none'; $('hint').textContent = ''; tone(700, .08); }
+function dive(d) { if (S.mode !== 'play' || S.turn !== 'keep' || S.kd !== null || S.phase === 'done') return; S.kd = d; S.ktd = S.t; tone(400, .1, 'sine', .04, 250); }
+
+/* the kick: target + flight time; keeper decisions */
+function kick(tx, ty, pow) { const err = (1 - pow) * .15; tx += (Math.random() - .5) * err; ty += (Math.random() - .5) * err; if (pow > .9) ty += (pow - .9) * 10;
+  const ft = lerp(1.0, .48, clamp(pow, 0, 1)); S.ball.fly = { x0: -.0, y0: .11, z0: 0, tx, ty, t: 0, ft, curve: (Math.random() - .5) * .4 }; S.kickAt = S.t; S.arrive = S.t + ft; noise(.06, .05); tone(160, .08, 'sine', .07);
+  if (S.turn === 'shoot') { // robot keeper guesses
+    const dd = D[diff()]; let d; const side = Math.abs(tx) < 1.1 ? 0 : tx > 0 ? 1 : -1; if (Math.random() < dd.guess) d = side; else { const o = [-1, 0, 1].filter(x => x !== side); d = o[Math.floor(Math.random() * o.length)]; }
+    S.kd = d; S.ktd = S.t + dd.react * (.7 + Math.random() * .6); } }
+function cpuKick() { const dd = D[diff()]; let side = Math.random() < .5 ? -1 : 1;
+  if (S.kd !== null && S.kd !== 0 && S.ktd < S.t - .02 && Math.random() < { easy: .5, normal: .8, hard: 1 }[diff()]) side = -S.kd;   // you moved too early: the robot goes the other way
+  let tx = side * (dd.cpuEdge * (.55 + Math.random() * .45)), ty = .3 + Math.random() * 1.8; if (Math.random() < .15) { tx = (Math.random() - .5) * 1.6; ty = 1 + Math.random(); }
+  if (Math.random() < dd.cpuMiss) { tx = side * (GW + .3 + Math.random()); }
+  kick(tx, ty, .55 + Math.random() * .35); }
+function judge(f) { const bx = f.tx, by = f.ty; const inGoal = Math.abs(bx) < GW - .1 && by < GH - .1 && by > 0;
+  let kx = 0; if (S.kd) kx = S.kd * 2.5 * clamp((S.arrive - S.ktd) / .5, 0, 1);
+  const reach = S.kd === 0 || S.kd === null ? (Math.abs(bx - kx) < .75 && by < 2.25) : (Math.abs(bx - kx) < .8 && by < 2.0) || (Math.abs(bx - kx) < 1.2 && by < 1.4);
+  if (!inGoal) return Math.abs(Math.abs(bx) - GW) < .16 && by < GH + .1 || Math.abs(by - GH) < .14 && Math.abs(bx) < GW ? 'post' : 'miss';
+  return reach && S.kd !== null ? 'save' : 'goal'; }
+function outcome(o) { const shooter = S.turn === 'shoot'; S.phase = 'done'; S.out = o; const scored = o === 'goal';
+  (shooter ? S.A : S.B).push(scored); if (scored) { if (shooter) S.sA++; else S.sB++; }
+  $('sA').textContent = S.sA; $('sB').textContent = S.sB; drawDots();
+  if (o === 'goal') { show(shooter ? 'GOAL! ⚽🔥' : 'They scored… 😩', 1.4); if (shooter) { S.goals++; FANS.forEach(f => f.cheer(2.5)); tone(784, .5, 'triangle', .06); } else tone(220, .4, 'triangle', .05); }
+  else if (o === 'save') { show(shooter ? 'Saved by the robot! 🤖' : 'WHAT A SAVE! 🧤', 1.4); if (!shooter) { S.saves++; FANS.forEach(f => f.cheer(2.5)); tone(880, .4, 'triangle', .06); } }
+  else { show(o === 'post' ? 'Off the post! 😮' : (shooter ? 'Wide… 😬' : 'They missed! 😅'), 1.4); if (!shooter) FANS.forEach(f => f.cheer(1.5)); }
+  S.wait = 2.2; }
+function decided() { const a = S.A.length, b = S.B.length, n = Math.max(5, Math.max(a, b));
+  if (a <= 5 && b <= 5) { const leftA = 5 - a, leftB = 5 - b; if (S.sA > S.sB + leftB || S.sB > S.sA + leftA) return true; if (a < 5 || b < 5) return false; return S.sA !== S.sB; }
+  return a === b && S.sA !== S.sB; }
+function next() { if (S.mode !== 'play') return; if (S.turn === 'keep') S.round++;
+  if (decided()) return finish(); S.turn = S.turn === 'shoot' ? 'keep' : 'shoot'; setTurn(); }
+function finish() { const win = S.sA > S.sB; S.mode = 'over'; P.show(false); aimR.visible = false; $('hint').textContent = ''; show(win ? '🏆 YOU WIN THE SHOOTOUT!' : '🤖 The Bolts win it…', 2.6); if (win) FANS.forEach(f => f.cheer(4));
+  const coins = (win ? { easy: 40, normal: 70, hard: 110 }[diff()] : 10) + S.goals * 4 + S.saves * 6; pay(coins, 'Penalty Kings');
+  const r = LS.get('pkRec', { w: 0, l: 0 }); if (win) { r.w++; post('pkwins', r.w, r.w + ' wins'); } else r.l++; LS.set('pkRec', r); result('penaltykings', { win, diff: diff(), score: S.sA + '-' + S.sB });
+  S.wait = 2.8; S.after = () => { S.mode = 'menu'; menu(true); $('rec').innerHTML = `<b style="font-size:20px;color:${win ? '#fde047' : '#fca5a5'}">${win ? '🏆 Victory!' : 'Defeat'}</b> ${S.sA}–${S.sB} · ${S.goals} goals · ${S.saves} saves · +${coins} coins<br>Record: ${r.w} wins · ${r.l} losses`; }; }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(0, 6, 14), camL = new THREE.Vector3(0, 1, -8), v3 = new THREE.Vector3(); let idle = 0;
+function keeperPose(K, dt) { let kx = 0, roll = 0, y = 0; const d = S.kd;
+  if (d !== null && S.t >= S.ktd) { const u = clamp((S.t - S.ktd) / .5, 0, 1); if (d) { kx = d * 2.5 * u; roll = -d * 1.25 * Math.min(1, u * 1.4); y = Math.sin(Math.min(1, u) * Math.PI) * .55; } else { y = Math.sin(Math.min(1, u * 1.2) * Math.PI) * .5; } }
+  else if (S.phase !== 'done' || S.kd === null) kx = Math.sin(S.t * 3) * .25;
+  S.kx = kx; K.g.position.set(kx, y, GZ + .3); K.g.rotation.z = lerp(K.g.rotation.z, roll, Math.min(1, dt * 14));
+  drive(K, dt, d === null ? 0 : 0, d !== null && S.t >= S.ktd ? (d ? 'dive' : 'cheer') : 'keeper', { clip: 'idle' }); }
+function step(dt) { S.t += dt; const t = S.t; for (const f of FANS) f.update(t, dt);
+  if (S.mode === 'menu') { idle += dt; camera.position.set(Math.sin(idle * .12) * 9, 3.2, 6 + Math.cos(idle * .12) * 4); camera.lookAt(0, 1, GZ); ME.g.visible = true; BOTK.g.visible = true; BOT.g.visible = MYK.g.visible = false; ME.g.position.set(-.6, 0, 1); ME.g.rotation.set(0, Math.PI, 0); drive(ME, dt, 0); BOTK.g.position.set(0, 0, GZ + .3); BOTK.g.rotation.set(0, 0, 0); drive(BOTK, dt, 0, 'keeper', { clip: 'idle' }); ball.position.set(0, .11, 0); return; }
+  if (S.mode !== 'play' && S.mode !== 'over') return;
+  if (S.wait > 0) { S.wait -= dt; if (S.wait <= 0) { S.wait = 0; if (S.mode === 'over') { if (S.after) S.after(); return; } next(); return; } }
+  const shoot = S.turn === 'shoot', Sh = S.shooter, K = S.keeper, B = S.ball;
+  // power meter
+  if (S.phase === 'power') { S.ph += dt * D[diff()].meter; const u = 1 - Math.abs(1 - (S.ph % 2)); S.powNow = u; $('mk').style.left = (u * 100) + '%'; }
+  // CPU run-up timing
+  if (!shoot && S.phase === 'wait') { S.cpuT -= dt; if (S.cpuT <= 0) { S.phase = 'run'; S.runT = 0; S.kickAt0 = S.t + .75; } }
+  // shooter
+  if (S.phase === 'run') { S.runT += dt; const u = Math.min(1, S.runT / .75); Sh.g.position.set(lerp(-.6, -.25, u), 0, lerp(2.6, .45, u)); drive(Sh, dt, 4.2, 'none', { clip: 'run', rate: 1.1 });
+    if (u >= 1) { S.phase = 'flight'; S.kick = .5; if (shoot) kick(S.aim.x, S.aim.y, S.pow); else cpuKick(); } }
+  else if (S.kick > 0) { S.kick -= dt; drive(Sh, dt, 0, 'kick', { clip: 'idle', pw: Math.min(1, S.kick * 4) }); }
+  else drive(Sh, dt, 0, S.phase === 'done' && S.out ? ((shoot ? S.out === 'goal' : S.out !== 'goal') ? 'cheer' : 'sad') : 'none');
+  keeperPose(K, dt);
+  // ball
+  if (B.fly) { const f = B.fly; f.t += dt; const u = Math.min(1, f.t / f.ft); B.x = lerp(f.x0, f.tx, u) + Math.sin(u * Math.PI) * f.curve; B.z = lerp(f.z0, GZ, u); B.y = lerp(f.y0, f.ty, u) + Math.sin(u * Math.PI) * .35 * (1 - clamp(f.ft - .5, 0, 1)); ball.rotation.x -= dt * 25;
+    if (u >= 1) { B.fly = null; const o = judge(f); outcome(o);
+      if (o === 'goal') { B.vx = (f.tx - f.x0) / f.ft * .4; B.vz = -6; B.vy = 0; } else if (o === 'save') { B.vx = (B.x - S.kx) * 4 + (Math.random() - .5) * 2; B.vz = 7; B.vy = 3; noise(.1, .06); } else if (o === 'post') { B.vx = -Math.sign(B.x) * 3; B.vz = 5; B.vy = 2; tone(1200, .25, 'triangle', .05); } else { B.vx = (f.tx - f.x0) / f.ft; B.vz = -14 / f.ft; B.vy = 1; } } }
+  else if (S.phase === 'done') { B.vy -= 9.8 * dt; B.x += B.vx * dt; B.y += B.vy * dt; B.z += B.vz * dt; if (B.y < .11) { B.y = .11; B.vy = -B.vy * .5; B.vx *= .85; B.vz *= .85; }
+    if (S.out === 'goal' && B.z < GZ - 1.9) { B.z = GZ - 1.9; B.vz = Math.abs(B.vz) * .1; B.vx *= .3; } ball.rotation.x -= B.vz * dt * 9; }
+  ball.position.set(B.x, B.y, B.z);
+  aimR.position.set(S.aim.x, S.aim.y, GZ + .05); aimR.visible = shoot && (S.phase === 'aim' || S.phase === 'power');
+  // camera
+  const tall = H() > W();
+  if (shoot) { camP.lerp(v3.set(0, tall ? 2.4 : 1.8, tall ? 7.5 : 4.6), Math.min(1, dt * 3)); camL.lerp(v3.set(0, 1.2, GZ), Math.min(1, dt * 3)); }
+  else { camP.lerp(v3.set(0, tall ? 2.12 : 2.05, GZ - (tall ? 1.85 : 1.7)), Math.min(1, dt * 3)); camL.lerp(v3.set(0, 1.0, 4), Math.min(1, dt * 3)); }
+  camera.position.copy(camP); camera.lookAt(camL); }
+G.ready(); run(G, step);
+if (TEST) window.__G = { get S() { return S; }, start, step, dive, lockPower, aimAt, setTurn };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
