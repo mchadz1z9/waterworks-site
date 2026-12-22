@@ -9,7 +9,9 @@ html.rrLight body{background:#f3f5fa!important;color:#111827}
 html.rrLight #arena,html.rrLight #rrSceneCv,html.rrLight canvas.rrBg{display:none!important}
 html.rrLight input,html.rrLight select,html.rrLight textarea{background:#fff!important;color:#111827!important;border-color:#cbd5e1!important}
 html.rrLight .sec .sh h2,html.rrLight .sh h2{background:none!important;-webkit-text-fill-color:#111827!important;color:#111827!important}
-html.rrLight ::-webkit-scrollbar-track{background:#e5e7eb}`;
+html.rrLight ::-webkit-scrollbar-track{background:#e5e7eb}
+html.rrLight .banner{color:#fff!important}html.rrLight .banner *:not(button):not(input):not(a.btn){color:inherit!important}
+html.rrLight .bk{background:#e2e8f0!important;color:#0f172a!important}`;
   (document.head||document.documentElement).appendChild(st); if(on) document.documentElement.classList.add('rrLight'); })();
 /* floating buttons wait, unseen, until vibe.js docks them in one row (or the ⋯ menu on phones), so they don't jump around while the page loads */
 (function(){ if(window.RR_ADMIN) return; const st=document.createElement('style'); st.textContent='html:not(.rrDockOn) #rrPhotoB,html:not(.rrDockOn) #rrEmoB,html:not(.rrDockOn) #rrSceneB,html:not(.rrDockOn) #rrVibeB,html:not(.rrDockOn) #rrpF,html:not(.rrDockOn) #rrMtB,html:not(.rrDockOn) #rrCoin,html:not(.rrDockOn) #rrAcctB,html:not(.rrDockOn) #rrRpB{opacity:0!important;pointer-events:none!important}'; (document.head||document.documentElement).appendChild(st);
@@ -65,10 +67,11 @@ html.rrLight ::-webkit-scrollbar-track{background:#e5e7eb}`;
   /* a slim dismissible banner across the top of every page, set from /admin */
   const SITEPAGES=['index','clips','rivalclips','tv','sports','gameday','market','avatar','league','esports','studio','code','rivalpc','updates','rivalworld','pranks','live','marketday','sportsbook','exchange','stocks','remix','runway','more','free-games','messages','sports-arcade','admin','today','worlds','call','chat','download','crypto','cardmarket','fantasy','vault','bank','clans','trade','crates','trophy','pass'];
   /* on site pages (not games) push the page down so the announcement bar doesn't cover the top of it */
-  const padBanner=on=>{ try{ if(PAGE&&!SITEPAGES.includes(PAGE)) return; const b=document.getElementById('rrBanner'); document.body.style.paddingTop=on&&b?b.offsetHeight+'px':''; }catch(e){} };
+  const isSitePg=()=>!PAGE||PAGE==='index'||SITEPAGES.includes(PAGE)||!!(window.RRLIGHT&&RRLIGHT.site);
+  const padBanner=on=>{ try{ if(!isSitePg()) return; const b=document.getElementById('rrBanner'); document.body.style.paddingTop=on&&b?b.offsetHeight+'px':''; }catch(e){} };
   function showBanner(s){ if(PAGE==='admin') return; try{ ls.set('rrBanC',JSON.stringify(s&&s.bannerOn?{bannerOn:1,banner:s.banner,bannerId:s.bannerId}:{})); }catch(e){} const ex=document.getElementById('rrBanner'); if(ex) ex.remove();
     const off=()=>{ try{ document.body.classList.remove('rrHasBanner'); }catch(e){} padBanner(false); };
-    if(!s||!s.bannerOn||!s.banner||!s.banner.text){ off(); return; } const bid=s.bannerId||'b'; if(ls.get('rrBannerSeen')===bid){ off(); return; }
+    if(!s||!s.bannerOn||!s.banner||!s.banner.text||!isSitePg()){ off(); return; }   /* games: no banner over the scoreboard, clock or back button */ const bid=s.bannerId||'b'; if(ls.get('rrBannerSeen')===bid){ off(); return; }
     const th=THEMES[s.banner.theme]||THEMES.blue; const d=document.createElement('div'); d.id='rrBanner';
     d.style.background=`linear-gradient(90deg,${th[0]},${th[1]})`;
     d.innerHTML=`<span>${esc(s.banner.text)}</span><button aria-label="Dismiss">×</button>`;
