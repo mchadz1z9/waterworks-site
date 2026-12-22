@@ -15,6 +15,7 @@ if [ $CHECK = 0 ]; then
     grep -q RELAY_KEY <<<"$LIST" || { echo "Not published: the RELAY_KEY secret is missing on $proj."; exit 1; }
   done
 fi
+python3 tools/gamemeta.py >/dev/null   # dates for the home page shelves: without this, new games stay hidden
 OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
 L=$OUT/live; mkdir "$L"; cd rink-rivals
 cp ./*.html ./*.js ./*.css ./*.webp ./*.rbxlx _headers _redirects _routes.json updates.json "$L/"
