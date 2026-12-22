@@ -587,7 +587,7 @@ export default {
       if(!role) return J({err:'forbidden'},403);
       if(ad[1]==='who') return J({role,how:tok?'password':'device'});   /* lets the /hq gate check that this device or sign-in is the owner's */
       if((role==='arcade'||role==='news')&&ad[1]!=='site'&&ad[1]!=='chat') return J({err:'forbidden'},403);
-      if(role==='helper'){ let op=''; try{ op=String(JSON.parse(await req.clone().text()||'{}').op||''); }catch(e){} if(!((ad[1]==='chat'&&/^(who|recent|muted|mute|unmute|msgs|msearch|reports)$/.test(op))||(ad[1]==='site'&&op==='get'))) return J({err:'forbidden'},403); }
+      if(role==='helper'){ let op=''; try{ op=String(JSON.parse(await req.clone().text()||'{}').op||''); }catch(e){} if(!((ad[1]==='chat'&&/^(who|recent|muted|mute|smute|unmute|msgs|msearch|reports)$/.test(op))||(ad[1]==='site'&&op==='get'))) return J({err:'forbidden'},403); }
       const body=await req.text(); const u=new URL(req.url); u.pathname='/admin';
       /* the security centre needs a real password sign-in (not just an approved device), and a password change re-checks the old one */
       if(ad[1]==='sec'){ if(!tok||role!=='full') return J({err:'needpw'},403); let bj={}; try{ bj=JSON.parse(body||'{}'); }catch(e){}
@@ -804,7 +804,7 @@ export class Chat {
     if(path==='/admin'){ let m={}; try{ m=await req.json(); }catch(e){}
       const role=req.headers.get('x-admin-role')||'full', full=role==='full';
       if((role==='arcade'||role==='news')&&m.op!=='who') return J({err:'forbidden'},403);
-      if(role==='helper'&&!/^(who|recent|muted|mute|unmute|msgs|msearch|reports)$/.test(m.op||'')) return J({err:'forbidden'},403);
+      if(role==='helper'&&!/^(who|recent|muted|mute|smute|unmute|msgs|msearch|reports)$/.test(m.op||'')) return J({err:'forbidden'},403);
       if(m.op==='msearch'){ const qq=String(m.q||'').trim().toLowerCase().slice(0,60), nm=String(m.name||'').trim().toLowerCase().slice(0,24); if(!qq&&!nm) return J({rows:[]}); const w=[], a=[]; if(qq){ w.push('lower(text) LIKE ?'); a.push('%'+qq.replace(/[%_]/g,'')+'%'); } if(nm){ w.push('lower(name) LIKE ?'); a.push('%'+nm.replace(/[%_]/g,'')+'%'); }
         return J({rows:this.sql.exec(`SELECT id,ts,name,text,game,hid FROM m WHERE ${w.join(' AND ')} ORDER BY id DESC LIMIT 200`,...a).toArray(),oldest:(this.sql.exec('SELECT MIN(ts) t FROM m').toArray()[0]||{}).t||0}); }
       const FULLONLY=['grant','ungrant','clear','broadcast','lock','grantPid','kick','ban','unban']; if(FULLONLY.includes(m.op)&&!full) return J({err:'forbidden'},403);
@@ -2274,6 +2274,8 @@ export class Site {
           if(!pids.length) return J({err:'none',msg:'Nobody to send it to'},400); for(const p of pids) this.queue(p,'gift',{what:'coins',n,note}); return J({ok:true,n:pids[0]==='*'?'everyone':pids.length}); }
         if(m.op==='xAlts'){ const out=[]; for(const [col,why] of [['fp','same device fingerprint'],['iph','same internet connection']]){ for(const g of q(`SELECT ${col} k,COUNT(*) n FROM pl WHERE ${col}!='' AND ${col} IS NOT NULL GROUP BY ${col} HAVING n>1 ORDER BY MAX(last) DESC LIMIT 40`)) out.push({why,n:g.n,players:q(`SELECT pid,name,last,first,dev FROM pl WHERE ${col}=? ORDER BY last DESC LIMIT 12`,g.k)}); } return J({groups:out}); }
         if(m.op==='xBugs'){ const since=now-(+m.days||7)*864e5; return J({rows:q("SELECT msg,page,kind,COUNT(*) hits,COUNT(DISTINCT pid) players,MAX(ts) last,MIN(ts) first FROM glitch WHERE ts>? GROUP BY msg,page ORDER BY players DESC,hits DESC LIMIT 60",since)}); }
+        if(m.op==='xGames'){ const since=now-(+m.days||7)*864e5, G={}; for(const r of q('SELECT pid,start,last,games FROM visit WHERE last>?',since)){ const gs=String(r.games||'').split(',').filter(Boolean), dur=Math.max(0,(r.last-r.start)/60000); for(const g of gs){ const x=G[g]=G[g]||{game:g,visits:0,players:new Set(),mins:0,quick:0}; x.visits++; x.players.add(r.pid); x.mins+=dur/gs.length; if(gs.length===1&&dur<1) x.quick++; } }
+          return J({rows:Object.values(G).map(x=>({game:x.game,visits:x.visits,players:x.players.size,avgMin:Math.round(x.mins/x.visits*10)/10,quickPct:Math.round(x.quick/x.visits*100)})).sort((a,b)=>b.players-a.players)}); }
         if(m.op==='xMap'){ const rows=q('SELECT pid,name,game,dev,last FROM pl WHERE last>? ORDER BY game,name',now-150000), g={}; for(const r of rows){ const k=r.game||'home'; (g[k]=g[k]||[]).push({pid:r.pid,name:r.name,dev:r.dev||'',last:r.last}); } return J({games:Object.entries(g).map(([game,players])=>({game,players})).sort((a,b)=>b.players.length-a.players.length),total:rows.length}); }
         if(m.op==='xReport'){ const tz=t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'America/Toronto'}), d0=(()=>{ let t=now; const d=tz(now); while(tz(t-3600e3)===d) t-=3600e3; return Math.floor(t/3600e3)*3600e3; })(), day=(a,b)=>({
             newPlayers:n1('SELECT COUNT(*) n FROM pl WHERE first>=? AND first<?',a,b), played:n1('SELECT COUNT(DISTINCT pid) n FROM act WHERE h>=? AND h<?',Math.floor(a/36e5),Math.floor(b/36e5)),
