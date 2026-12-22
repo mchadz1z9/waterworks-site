@@ -681,6 +681,14 @@ const PROXY_ASN=new Set(['13335','209242','16509','14618','15169','396982','8075
 /* school web filters route whole schools through their cloud: never treat those as a proxy */
 const SCHOOL_OK=/(zscaler|iboss|securly|lightspeed|goguardian|contentkeeper|netsweeper|umbrella|opendns|fortinet|palo alto|sophos|smoothwall|linewize|forcepoint|barracuda|school|district|education|k12|universit|college|academ)/i;
 const isProxyNet=(asn,aso)=>!SCHOOL_OK.test(String(aso||''))&&(PROXY_ASN.has(String(asn))||PROXY_ORG.test(String(aso||'')));
+/* Dec 22, owner's call: VPNs are allowed, proxies are not. A network counts as a VPN when it is a consumer VPN company,
+   or one of the hosting networks that VPN companies rent their exit servers from (M247, Datacamp/CDN77). Cloud, serverless
+   and other hosting networks still count as proxies, because that is where web proxies and unblocker sites run. */
+const VPN_ORG=/(nordvpn|nord security|surfshark|expressvpn|express vpn|mullvad|proton|private internet access|cyberghost|ipvanish|windscribe|hide\.me|tunnelbear|hotspot shield|pango|\bvpn\b|m247|datacamp|cdn77)/i;
+const VPN_ASN=new Set(['9009','60068','212238','209854','207137','136787','147049','13335','36183','54113']);   /* + Cloudflare WARP and iCloud Private Relay (Cloudflare, Akamai 36183, Fastly) */
+const isVpnNet=(asn,aso)=>VPN_ASN.has(String(asn))||VPN_ORG.test(String(aso||''));
+/* an unblocker or web-proxy site loads our pages from its own address, so the browser's Origin is not ours */
+const OUR_ORIGIN=o=>!o||o==='null'||/^https:\/\/([a-z0-9-]+\.)?(rink-rivals|arcade-rivals)\.pages\.dev$/i.test(o)||/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(o);
 const nameKey=n=>String(n||'').toLowerCase().replace(/[0@4]/g,c=>({'0':'o','@':'a','4':'a'}[c])).replace(/[1!|]/g,'i').replace(/3/g,'e').replace(/[5$]/g,'s').replace(/7/g,'t').replace(/[^a-z]/g,'');
 function reservedFor(name,pid,list){ const k=nameKey(name); for(const r of list||[]){ if(r&&r.n&&k.startsWith(r.n)&&!(r.pids||[]).includes(pid)) return r; } return null; }
 const devOf=u=>{ u=String(u||''); return /CrOS/.test(u)?'Chromebook':/iPhone/.test(u)?'iPhone':/iPad/.test(u)?'iPad':/Android/.test(u)?'Android':/Windows/.test(u)?'Windows PC':/Macintosh|Mac OS/.test(u)?'Mac':/Linux/.test(u)?'Linux PC':'Unknown'; };
@@ -2178,7 +2186,7 @@ export class Site {
       if(forced) this.queue(pid,'rename',forced);
       /* still called "Player" after a minute of playing: send them back to the name screen */
       else if(ex&&ex.beats>=2&&/^(player|guest|you|anonymous|user|unknown|name|me)\s*\d*$/i.test(name2)){ this.genT=this.genT||{}; if(now0-(this.genT[pid]||0)>90000){ this.genT[pid]=now0; this.queue(pid,'rename',{name:name2,why:'generic'}); } }
-      const asn=req.headers.get('x-rr-asn')||'', aso=req.headers.get('x-rr-aso')||'', onPx=isProxyNet(asn,aso), dev0=devOf(req.headers.get('user-agent')), aso2=(onPx?'⚠️ ':'')+aso, cc0=req.headers.get('x-rr-cc')||'';
+      const asn=req.headers.get('x-rr-asn')||'', aso=req.headers.get('x-rr-aso')||'', onVpn=isVpnNet(asn,aso), onPx=(isProxyNet(asn,aso)&&!onVpn)||!OUR_ORIGIN(req.headers.get('origin')||''), dev0=devOf(req.headers.get('user-agent')), aso2=(onPx?'⚠️ ':onVpn?'🛡️ VPN · ':'')+aso, cc0=req.headers.get('x-rr-cc')||'';
       if(ex) this.sql.exec('UPDATE pl SET name=?,last=?,beats=beats+1,game=?,iph=?,fp=?,secs=secs+?,dev=?,aso=?,cc=? WHERE pid=?',name2,now0,game,iph,fp,gap>0&&gap<=90000?gap/1000:0,dev0,aso2,cc0,pid);
       else { this.sql.exec('INSERT INTO pl(pid,name,first,last,beats,game,iph,secs,fp,dev,aso,cc) VALUES(?,?,?,?,1,?,?,0,?,?,?,?)',pid,name2,now0,now0,game,iph,fp,dev0,aso2,cc0); if(set0&&set0.startCoins>0) this.queue(pid,'gift',{what:'coins',n:set0.startCoins,note:set0.startMsg||'Welcome to Arcade Rivals!'}); }
       if(ex&&gap>0&&gap<=90000) this.ptAdd(pid,name2,gap/1000);
@@ -2199,7 +2207,7 @@ export class Site {
         else if(v&&now0-v.last<180000){ const gs=new Set(String(v.games||'').split(',').filter(Boolean)); if(game) gs.add(game); v.games=[...gs].slice(-12).join(',');v.last=now0;this.sql.exec('UPDATE visit SET last=?,name=?,game=?,games=?,proxy=MAX(proxy,?) WHERE id=?',now0,name2,game,v.games,onPx?1:0,v.id); }
         else { this.sql.exec('INSERT INTO visit(pid,name,start,last,game,games,dev,aso,proxy) VALUES(?,?,?,?,?,?,?,?,?)',pid,name2,now0,now0,game,game,dv,aso,onPx?1:0); this.vis.set(pid,{id:this.sql.exec('SELECT last_insert_rowid() id').one().id,last:now0,games:game}); if(Math.random()<.02) this.sql.exec('DELETE FROM visit WHERE id<(SELECT MAX(id)-20000 FROM visit)'); } }
       let ban=this.banFor(pid,iph,name,fp);
-      if(!ban&&onPx&&set.proxyBlock!==false&&!this.sql.exec('SELECT 1 FROM pxok WHERE pid=?',pid).toArray().length) ban={reason:'Proxies, VPNs and unblocker sites are not allowed on Arcade Rivals. Turn it off, then reload the page.',until:now0+60000,proxy:true};
+      if(!ban&&onPx&&set.proxyBlock!==false&&!this.sql.exec('SELECT 1 FROM pxok WHERE pid=?',pid).toArray().length) ban={reason:'Proxies and unblocker sites are not allowed on Arcade Rivals (a VPN is fine). Turn the proxy off, then reload the page.',until:now0+60000,proxy:true};
       /* invite-only: accounts first seen after the lock was switched on wait for approval */
       if(!ban&&set.newLock&&set.newLockAt){ const f=this.sql.exec('SELECT first FROM pl WHERE pid=?',pid).toArray()[0]; if(f&&f.first>set.newLockAt&&!this.sql.exec('SELECT 1 FROM allow WHERE pid=?',pid).toArray().length) ban={reason:'Arcade Rivals is invite-only right now. Ask an admin to let you in.',until:0,invite:true}; }
       const cmds=this.sql.exec("SELECT id,kind,data FROM cmd WHERE pid=? OR (pid='*' AND ts>?) ORDER BY id",pid,ex?ex.last:now0).toArray().map(c=>({id:c.id,kind:c.kind,data:JSON.parse(c.data||'{}')}));
