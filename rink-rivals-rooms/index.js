@@ -556,7 +556,7 @@ export default {
     if(url.pathname==='/ai'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); if(req.method!=='POST') return J({err:'method'},405); return rrAI(req,env,RCF); }
     if(url.pathname==='/acct'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); return env.ACCT.get(env.ACCT.idFromName('ACCT')).fetch(req); }
     if(url.pathname==='/site'){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); return env.SITE.get(env.SITE.idFromName('SITE')).fetch(req); }
-    if(url.pathname==='/tourney'||url.pathname==='/streak'||url.pathname==='/play'||url.pathname==='/popular'||url.pathname==='/daily'||url.pathname==='/like'||url.pathname==='/review'||url.pathname==='/vote'||url.pathname==='/namecheck'||url.pathname.startsWith('/feed/')||url.pathname.startsWith('/net/')||url.pathname==='/glitch'||url.pathname==='/ownread'||url.pathname==='/sc/pick'||url.pathname==='/sc/my'||url.pathname==='/sc/lb'||url.pathname==='/gd/vote'||url.pathname.startsWith('/mkt/')||url.pathname.startsWith('/lg/')||url.pathname.startsWith('/es/')||url.pathname.startsWith('/st/')||url.pathname.startsWith('/cd/')||url.pathname.startsWith('/ap/')||url.pathname.startsWith('/pk/')||url.pathname.startsWith('/md/')||url.pathname.startsWith('/bet/')||url.pathname.startsWith('/gs/')||url.pathname.startsWith('/cg/')||url.pathname.startsWith('/rs/')||url.pathname.startsWith('/cr/')||url.pathname.startsWith('/ln/')||url.pathname.startsWith('/cl/')||url.pathname.startsWith('/ptw/')||url.pathname.startsWith('/tp/')||url.pathname.startsWith('/sh/')||url.pathname.startsWith('/ct/')||url.pathname.startsWith('/tr/')||url.pathname.startsWith('/au/')||url.pathname.startsWith('/ft/')||url.pathname.startsWith('/rw/')){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); const cf=RCF||req.cf||{}, h=new Headers(req.headers); h.set('x-rr-asn',String(cf.asn||'')); h.set('x-rr-aso',String(cf.asOrganization||'').slice(0,80)); h.set('x-rr-cc',String(cf.country||'')); return env.SITE.get(env.SITE.idFromName('SITE')).fetch(new Request(req,{headers:h})); }
+    if(url.pathname==='/tourney'||url.pathname==='/streak'||url.pathname==='/promo'||url.pathname==='/rulesok'||url.pathname==='/play'||url.pathname==='/popular'||url.pathname==='/daily'||url.pathname==='/like'||url.pathname==='/review'||url.pathname==='/vote'||url.pathname==='/namecheck'||url.pathname.startsWith('/feed/')||url.pathname.startsWith('/net/')||url.pathname==='/glitch'||url.pathname==='/ownread'||url.pathname==='/sc/pick'||url.pathname==='/sc/my'||url.pathname==='/sc/lb'||url.pathname==='/gd/vote'||url.pathname.startsWith('/mkt/')||url.pathname.startsWith('/lg/')||url.pathname.startsWith('/es/')||url.pathname.startsWith('/st/')||url.pathname.startsWith('/cd/')||url.pathname.startsWith('/ap/')||url.pathname.startsWith('/pk/')||url.pathname.startsWith('/md/')||url.pathname.startsWith('/bet/')||url.pathname.startsWith('/gs/')||url.pathname.startsWith('/cg/')||url.pathname.startsWith('/rs/')||url.pathname.startsWith('/cr/')||url.pathname.startsWith('/ln/')||url.pathname.startsWith('/cl/')||url.pathname.startsWith('/ptw/')||url.pathname.startsWith('/tp/')||url.pathname.startsWith('/sh/')||url.pathname.startsWith('/ct/')||url.pathname.startsWith('/tr/')||url.pathname.startsWith('/au/')||url.pathname.startsWith('/ft/')||url.pathname.startsWith('/rw/')){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); const cf=RCF||req.cf||{}, h=new Headers(req.headers); h.set('x-rr-asn',String(cf.asn||'')); h.set('x-rr-aso',String(cf.asOrganization||'').slice(0,80)); h.set('x-rr-cc',String(cf.country||'')); return env.SITE.get(env.SITE.idFromName('SITE')).fetch(new Request(req,{headers:h})); }
     const lb=url.pathname.match(/^\/lb\/([a-z0-9]{2,16})$/);
     if(lb){ if(req.method==='OPTIONS') return new Response(null,{headers:CORS}); return env.BOARDS.get(env.BOARDS.idFromName(lb[1])).fetch(req); }
     const pm=url.pathname.match(/^\/party\/([A-Z0-9]{4,8})$/);
@@ -587,6 +587,7 @@ export default {
       if(!role) return J({err:'forbidden'},403);
       if(ad[1]==='who') return J({role,how:tok?'password':'device'});   /* lets the /hq gate check that this device or sign-in is the owner's */
       if((role==='arcade'||role==='news')&&ad[1]!=='site'&&ad[1]!=='chat') return J({err:'forbidden'},403);
+      if(role==='helper'){ let op=''; try{ op=String(JSON.parse(await req.clone().text()||'{}').op||''); }catch(e){} if(!((ad[1]==='chat'&&/^(who|recent|muted|mute|unmute|msgs|msearch|reports)$/.test(op))||(ad[1]==='site'&&op==='get'))) return J({err:'forbidden'},403); }
       const body=await req.text(); const u=new URL(req.url); u.pathname='/admin';
       /* the security centre needs a real password sign-in (not just an approved device), and a password change re-checks the old one */
       if(ad[1]==='sec'){ if(!tok||role!=='full') return J({err:'needpw'},403); let bj={}; try{ bj=JSON.parse(body||'{}'); }catch(e){}
@@ -694,6 +695,8 @@ const J=(o,st)=>new Response(JSON.stringify(o),{status:st||200,headers:{...CORS,
 const BAD=/fuck|shit|cunt|nigg|fag|bitch|whore|slut|rape|hitler|nazi|dick|pussy|cock/i;
 export class Board {
   constructor(ctx){ this.ctx=ctx; this.sql=ctx.storage.sql; this.sql.exec('CREATE TABLE IF NOT EXISTS s(b TEXT, pid TEXT, name TEXT, score REAL, txt TEXT, ts INTEGER, PRIMARY KEY(b,pid))'); try{ this.sql.exec('CREATE INDEX IF NOT EXISTS s_bs ON s(b,score)'); }catch(e){} this.rate=new Map(); }
+  cfgI(){ if(this.cOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS cfg(k TEXT PRIMARY KEY, v TEXT)'); this.sql.exec('CREATE TABLE IF NOT EXISTS cheat(pid TEXT PRIMARY KEY, ts INTEGER)'); this.cOk=1; }
+  isFrozen(){ if(this.frozen===undefined){ const r=this.sql.exec("SELECT v FROM cfg WHERE k='frozen'").toArray()[0]; this.frozen=!!(r&&r.v); } return this.frozen; }
   top(b,dir,n){ return this.sql.exec(`SELECT pid,name,score,txt,ts FROM s WHERE b=? ORDER BY score ${dir==='asc'?'ASC':'DESC'}, ts ASC LIMIT ?`,b,n).toArray(); }
   async fetch(req){ const url=new URL(req.url);
     if(url.pathname==='/admin'){ let m={}; try{ m=await req.json(); }catch(e){}
@@ -702,12 +705,18 @@ export class Board {
       if(m.op==='clearall'){ this.sql.exec('DELETE FROM s'); return J({ok:true}); }
       if(m.op==='clearb'&&m.b){ this.sql.exec('DELETE FROM s WHERE b=?',String(m.b)); return J({ok:true}); }
       if(m.op==='delrow'&&m.b&&m.pid){ this.sql.exec('DELETE FROM s WHERE b=? AND pid=?',String(m.b),String(m.pid)); return J({ok:true}); }
+      /* HQ: freeze a board (no new scores), ban a cheater from every board in this game */
+      if(m.op==='freeze'){ this.cfgI(); this.sql.exec('INSERT OR REPLACE INTO cfg(k,v) VALUES(?,?)','frozen',m.on?'1':''); this.frozen=!!m.on; return J({ok:true,frozen:this.frozen}); }
+      if(m.op==='cheat'&&m.pid){ this.cfgI(); const pid=String(m.pid).replace(/[^a-z0-9]/gi,'').slice(0,24); this.sql.exec('INSERT OR IGNORE INTO cheat(pid,ts) VALUES(?,?)',pid,Date.now()); const n=this.sql.exec('DELETE FROM s WHERE pid=?',pid).rowsWritten||0; return J({ok:true,n}); }
+      if(m.op==='uncheat'&&m.pid){ this.cfgI(); this.sql.exec('DELETE FROM cheat WHERE pid=?',String(m.pid)); return J({ok:true}); }
+      if(m.op==='state'){ this.cfgI(); return J({frozen:this.isFrozen(),cheats:this.sql.exec('SELECT pid,ts FROM cheat').toArray()}); }
       return J({err:'op'},400); }
     if(req.method==='GET'){ const b=String(url.searchParams.get('b')||'').slice(0,40), dir=url.searchParams.get('dir')==='asc'?'asc':'desc', n=Math.min(50,+url.searchParams.get('n')||20), pid=String(url.searchParams.get('pid')||'').slice(0,24);
       const rows=this.top(b,dir,n); let me=null; if(pid){ const r=this.sql.exec('SELECT name,score,txt FROM s WHERE b=? AND pid=?',b,pid).toArray()[0]; if(r){ const rank=this.sql.exec(`SELECT COUNT(*) AS c FROM s WHERE b=? AND score ${dir==='asc'?'<':'>'} ?`,b,r.score).toArray()[0].c+1; me={...r,rank}; } }
       const total=this.sql.exec('SELECT COUNT(*) AS c FROM s WHERE b=?',b).toArray()[0].c;
       return J({rows:rows.map(r=>({name:r.name,score:r.score,txt:r.txt,me:r.pid===pid})),me,total}); }
     if(req.method==='POST'){ let m; try{ m=await req.json(); }catch(e){ return J({err:'bad json'},400); }
+      { this.cfgI(); const cp=String(m.pid||'').replace(/[^a-z0-9]/gi,'').slice(0,24); if(this.isFrozen()) return J({ok:true,frozen:true}); if(cp&&this.sql.exec('SELECT 1 FROM cheat WHERE pid=?',cp).toArray().length) return J({ok:true,blocked:true}); }
       const b=String(m.b||'').slice(0,40), pid=String(m.pid||'').replace(/[^a-z0-9]/gi,'').slice(0,24), mode=['max','min','sum'].includes(m.mode)?m.mode:'max', score=+m.score;
       let name=String(m.name||'Player').replace(/[<>]/g,'').trim().slice(0,20)||'Player'; if(BAD.test(name)) name='Player';
       if(!b||pid.length<8||!isFinite(score)||Math.abs(score)>1e9) return J({err:'bad'},400);
@@ -795,8 +804,11 @@ export class Chat {
     if(path==='/admin'){ let m={}; try{ m=await req.json(); }catch(e){}
       const role=req.headers.get('x-admin-role')||'full', full=role==='full';
       if((role==='arcade'||role==='news')&&m.op!=='who') return J({err:'forbidden'},403);
+      if(role==='helper'&&!/^(who|recent|muted|mute|unmute|msgs|msearch|reports)$/.test(m.op||'')) return J({err:'forbidden'},403);
+      if(m.op==='msearch'){ const qq=String(m.q||'').trim().toLowerCase().slice(0,60), nm=String(m.name||'').trim().toLowerCase().slice(0,24); if(!qq&&!nm) return J({rows:[]}); const w=[], a=[]; if(qq){ w.push('lower(text) LIKE ?'); a.push('%'+qq.replace(/[%_]/g,'')+'%'); } if(nm){ w.push('lower(name) LIKE ?'); a.push('%'+nm.replace(/[%_]/g,'')+'%'); }
+        return J({rows:this.sql.exec(`SELECT id,ts,name,text,game,hid FROM m WHERE ${w.join(' AND ')} ORDER BY id DESC LIMIT 200`,...a).toArray(),oldest:(this.sql.exec('SELECT MIN(ts) t FROM m').toArray()[0]||{}).t||0}); }
       const FULLONLY=['grant','ungrant','clear','broadcast','lock','grantPid','kick','ban','unban']; if(FULLONLY.includes(m.op)&&!full) return J({err:'forbidden'},403);
-      if(m.op==='grantPid'){ const pid=String(m.pid||'').replace(/[^a-z0-9]/gi,'').slice(0,24), lvl=['full','mod','arcade','news'].includes(m.lvl)?m.lvl:'arcade', nm=String(m.name||'').slice(0,24); if(pid.length<8) return J({err:'bad'},400);
+      if(m.op==='grantPid'){ const pid=String(m.pid||'').replace(/[^a-z0-9]/gi,'').slice(0,24), lvl=['full','mod','arcade','news','helper'].includes(m.lvl)?m.lvl:'arcade', nm=String(m.name||'').slice(0,24); if(pid.length<8) return J({err:'bad'},400);
         const pub=pubId(pid); this.sql.exec('INSERT OR REPLACE INTO grnt2(sh,pubid,lvl,name,ts) VALUES(?,?,?,?,?)',await sha('rr-grant:'+pid),pub,lvl,nm,Date.now()); for(const ws of this.socksByPub(pub)) this.send(ws,{t:'role',lvl,url:ADMIN_URL}); return J({ok:true,pubid:pub}); }
       if(m.op==='list') return J({rows:this.sql.exec('SELECT * FROM m ORDER BY id DESC LIMIT 200').toArray()});
       /* moderation inbox: chat messages people reported (last 7 days), most reports first */
@@ -820,7 +832,7 @@ export class Chat {
       if(m.op==='bans') return J({bans:this.sql.exec('SELECT nm,until FROM ban').toArray()});
       if(m.op==='tag'){ const nm=String(m.name||'').toLowerCase(), tg=String(m.tag||'').replace(/[^\w \-!★+]/g,'').slice(0,18); if(!nm) return J({err:'bad'},400); if(tg) this.sql.exec('INSERT OR REPLACE INTO tag(nm,tag) VALUES(?,?)',nm,tg); else this.sql.exec('DELETE FROM tag WHERE nm=?',nm); this.who(); return J({ok:true}); }
       if(m.op==='tags') return J({tags:this.sql.exec('SELECT nm,tag FROM tag').toArray()});
-      if(m.op==='grant'){ if(!full) return J({err:'forbidden'},403); const pub=String(m.pubid||'').slice(0,12), lvl=m.lvl==='full'?'full':m.lvl==='arcade'?'arcade':'mod', nm=String(m.name||'').slice(0,24); if(!pub) return J({err:'bad'},400); const live=this.socksByPub(pub); if(!live.length) return J({err:'offline'},409);
+      if(m.op==='grant'){ if(!full) return J({err:'forbidden'},403); const pub=String(m.pubid||'').slice(0,12), lvl=m.lvl==='full'?'full':m.lvl==='arcade'?'arcade':m.lvl==='helper'?'helper':'mod', nm=String(m.name||'').slice(0,24); if(!pub) return J({err:'bad'},400); const live=this.socksByPub(pub); if(!live.length) return J({err:'offline'},409);
         const who=live[0].deserializeAttachment().who; this.sql.exec('INSERT OR REPLACE INTO grnt2(sh,pubid,lvl,name,ts) VALUES(?,?,?,?,?)',await sha('rr-grant:'+who),pub,lvl,nm,Date.now()); for(const ws of live) this.send(ws,{t:'role',lvl,url:ADMIN_URL}); return J({ok:true}); }
       if(m.op==='ungrant'&&m.pubid){ if(!full) return J({err:'forbidden'},403); this.sql.exec('DELETE FROM grnt WHERE pubid=?',String(m.pubid)); this.sql.exec('DELETE FROM grnt2 WHERE pubid=?',String(m.pubid)); for(const ws of this.socksByPub(String(m.pubid))) this.send(ws,{t:'role',lvl:null}); return J({ok:true}); }
       if(/^(secStatus|totpBegin|totpEnable|totpDisable|setPw|sessions|revoke|revokeOthers|panic|auditLog|loginLog)$/.test(m.op||'')){ if(!full) return J({err:'forbidden'},403); const now=Date.now(), th=req.headers.get('x-admin-th')||'';
@@ -1125,9 +1137,16 @@ export class Site {
   wInit(){ if(this.wOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS warn(id INTEGER PRIMARY KEY AUTOINCREMENT, pid TEXT, name TEXT, text TEXT, ts INTEGER, ack INTEGER DEFAULT 0, by TEXT)'); this.sql.exec('CREATE INDEX IF NOT EXISTS ix_warn ON warn(pid)'); this.wOk=1; }
   queue(pid,kind,data,ts){ this.sql.exec('INSERT INTO cmd(pid,kind,data,ts) VALUES(?,?,?,?)',pid,kind,JSON.stringify(data||{}),ts||Date.now()); }
   banFor(pid,iph,name,fp){ const now=Date.now(); for(const k of ['p:'+pid,'n:'+String(name||'').toLowerCase(),...(fp?['f:'+fp]:[])]){ const r=this.sql.exec('SELECT reason,until FROM sban WHERE k=?',k).toArray()[0]; if(r&&(r.until===0||r.until>now)) return {reason:r.reason||'',until:r.until}; } return null; }
-  async state(){ const poll=await this.s.get('poll'); return { poll: poll&&poll.open?{id:poll.id,q:poll.q,opts:poll.opts}:null, ann: await this.s.get('ann')||null, ov: await this.s.get('ov')||[], settings: await (async()=>{ const st=await this.s.get('settings')||{}, a=autoEv(Date.now()), ev={}; return {...st,wev:a.f,wevN:[...a.names,...Object.keys(EV_NAMES).filter(k=>ev[k]&&!a.f[k]).map(k=>EV_NAMES[k])]}; })(), tourneys: await this.s.get('tourneys')||[] }; }
+  async state(){ try{ await this.runSched(); }catch(e){} const poll=await this.s.get('poll'); return { poll: poll&&poll.open?{id:poll.id,q:poll.q,opts:poll.opts}:null, ann: await this.s.get('ann')||null, ov: await this.s.get('ov')||[], settings: await (async()=>{ const st=await this.s.get('settings')||{}, a=autoEv(Date.now()), ev={}; return {...st,wev:a.f,wevN:[...a.names,...Object.keys(EV_NAMES).filter(k=>ev[k]&&!a.f[k]).map(k=>EV_NAMES[k])]}; })(), tourneys: await this.s.get('tourneys')||[] }; }
   /* ---- daily play time + daily challenge ---- */
   day(){ try{ return new Date().toLocaleDateString('en-CA',{timeZone:'America/Toronto'}); }catch(e){ return new Date().toISOString().slice(0,10); } }
+  promoInit(){ if(this.prOk2) return; this.sql.exec('CREATE TABLE IF NOT EXISTS promo(code TEXT PRIMARY KEY, coins INTEGER, uses INTEGER, used INTEGER, ends INTEGER, note TEXT, ts INTEGER, off INTEGER DEFAULT 0)'); this.sql.exec('CREATE TABLE IF NOT EXISTS promor(code TEXT, pid TEXT, name TEXT, ts INTEGER, PRIMARY KEY(code,pid))'); this.prOk2=1; }
+  rulesInit(){ if(this.ruOk) return; this.sql.exec('CREATE TABLE IF NOT EXISTS rulesok(id TEXT, pid TEXT, ts INTEGER, PRIMARY KEY(id,pid))'); this.ruOk=1; }
+  /* HQ scheduled changes: each one is a settings change (e.g. 2x coins on, maintenance off) that switches itself on at its time */
+  async runSched(){ const now=Date.now(); if(this.schedNext&&now<this.schedNext) return; const L=(await this.s.get('xsched'))||[], due=L.filter(x=>x.at<=now); this.schedNext=Math.min(now+30000,...L.filter(x=>x.at>now).map(x=>x.at));
+    if(!due.length) return; await this.s.put('xsched',L.filter(x=>x.at>now)); const done=(await this.s.get('xschedDone'))||[];
+    for(const d of due){ try{ await this.fetch(new Request('https://do/admin',{method:'POST',headers:{'content-type':'application/json','x-admin-role':'full'},body:JSON.stringify({op:'settings',patch:d.patch})})); done.push({label:d.label,at:d.at,ran:now}); }catch(e){} }
+    await this.s.put('xschedDone',done.slice(-40)); }
   async board(d){ const m=(await this.s.get('pt:'+d))||{}; return Object.entries(m).map(([pid,v])=>({pid,name:v.n,s:Math.round(v.s)})).filter(x=>x.s>0).sort((a,b)=>b.s-a.s); }
   async prevDay(d){ const days=(await this.s.get('ptDays'))||[]; const i=days.indexOf(d); return i>0?days[i-1]:(i<0&&days.length?days[days.length-1]:null); }
   async trackDay(d){ const days=(await this.s.get('ptDays'))||[]; if(days.includes(d)) return; days.push(d); while(days.length>10){ const old=days.shift(); await this.s.delete('pt:'+old); } await this.s.put('ptDays',days); }
@@ -1578,8 +1597,15 @@ export class Site {
     /* coin gifts between players: find someone by name and send them coins (the sender's device takes them away first) */
     if(url.pathname==='/cg/find'){ const q=String(url.searchParams.get('q')||'').trim().toLowerCase().replace(/[%_]/g,'').slice(0,24); if(q.length<2) return J({list:[]});
       return J({list:this.sql.exec("SELECT name, MAX(last) last FROM pl WHERE lower(name) LIKE ? AND last>? AND name<>'' GROUP BY lower(name) ORDER BY last DESC LIMIT 10",q+'%',Date.now()-30*864e5).toArray()}); }
+    if(url.pathname==='/promo'&&req.method==='POST'){ let m={}; try{ m=await req.json(); }catch(e){} const pid=cleanPid(m.pid), code=String(m.code||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,16); if(pid.length<8||!code) return J({err:'bad',msg:'Type a code'},400);
+      this.promoInit(); const now=Date.now(); this.prTry=this.prTry||new Map(); const t=this.prTry.get(pid)||[]; const t2=t.filter(x=>now-x<600000); if(t2.length>=10) return J({err:'slow',msg:'Too many tries. Wait a few minutes.'},429); t2.push(now); this.prTry.set(pid,t2);
+      const c=this.sql.exec('SELECT * FROM promo WHERE code=?',code).toArray()[0]; if(!c||c.off) return J({err:'nf',msg:'That code doesn\'t work.'},404); if(c.ends&&c.ends<now) return J({err:'ended',msg:'That code has ended.'},410); if(c.uses&&c.used>=c.uses) return J({err:'used',msg:'That code has been used up.'},410);
+      if(this.sql.exec('SELECT 1 FROM promor WHERE code=? AND pid=?',code,pid).toArray().length) return J({err:'again',msg:'You already used this code.'},409);
+      const nm=cleanName(m.name); this.sql.exec('INSERT INTO promor(code,pid,name,ts) VALUES(?,?,?,?)',code,pid,nm,now); this.sql.exec('UPDATE promo SET used=used+1 WHERE code=?',code); this.queue(pid,'gift',{what:'coins',n:c.coins,note:'Code '+code}); return J({ok:true,coins:c.coins}); }
+    if(url.pathname==='/rulesok'&&req.method==='POST'){ let m={}; try{ m=await req.json(); }catch(e){} const pid=cleanPid(m.pid), id=String(m.id||'').slice(0,20); if(pid.length<8||!id) return J({err:'bad'},400); this.rulesInit(); this.sql.exec('INSERT OR IGNORE INTO rulesok(id,pid,ts) VALUES(?,?,?)',id,pid,Date.now()); return J({ok:true}); }
     if(url.pathname==='/cg/send'&&req.method==='POST'){ let m={}; try{ m=await req.json(); }catch(e){} const now=Date.now(), pid=String(m.pid||'').slice(0,40), from=String(m.name||'Someone').replace(/[<>]/g,'').slice(0,24)||'Someone';
       const to=String(m.to||'').trim().toLowerCase().slice(0,24), n=Math.floor(+m.n||0), msg=String(m.msg||'').replace(/[<>]/g,'').slice(0,80);
+      { const ld=((await this.s.get('settings'))||{}).lockdown; if(ld&&ld.on) return J({err:'lockdown',msg:'Coin gifts are paused by the admin for a little while.'},423); }
       if(!this.cgOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS cgift(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, fpid TEXT, fname TEXT, tpid TEXT, tname TEXT, n INTEGER, msg TEXT)'); this.cgOk=1; }
       if(!pid||!to||n<1) return J({err:'bad'},400);
       if(await this.noGift(pid,from)) return J({err:'nogift',msg:'The owner turned off giving coins for your account.'},403);
@@ -1994,7 +2020,7 @@ export class Site {
       const pid=cleanPid(m.pid); if(pid.length<8) return J({err:'bad'},400);
       if(!this.lsOk){ this.sql.exec('CREATE TABLE IF NOT EXISTS lst(pid TEXT PRIMARY KEY, name TEXT, d TEXT, n INTEGER, best INTEGER, paid TEXT)'); this.lsOk=1; }
       const dOf=t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'America/Toronto'}), now=Date.now(), d=dOf(now), y=dOf(now-864e5), y2=dOf(now-2*864e5);
-      const R={2:5000,3:10000,4:30000,5:100000,6:300000,10:1000000};
+      const R=((await this.s.get('settings'))||{}).streakRew||{2:5000,3:10000,4:30000,5:100000,6:300000,10:1000000};
       let row=this.sql.exec('SELECT * FROM lst WHERE pid=?',pid).toArray()[0], saved=false, n;
       if(row&&row.d===d) n=row.n;
       else { if(!row) n=Math.max(1,Math.min(9,Math.floor(+m.n||1)));   /* first time: carry over the streak they already had on this device */
@@ -2154,7 +2180,7 @@ export class Site {
       else if(ex&&ex.beats>=2&&/^(player|guest|you|anonymous|user|unknown|name|me)\s*\d*$/i.test(name2)){ this.genT=this.genT||{}; if(now0-(this.genT[pid]||0)>90000){ this.genT[pid]=now0; this.queue(pid,'rename',{name:name2,why:'generic'}); } }
       const asn=req.headers.get('x-rr-asn')||'', aso=req.headers.get('x-rr-aso')||'', onPx=isProxyNet(asn,aso), dev0=devOf(req.headers.get('user-agent')), aso2=(onPx?'⚠️ ':'')+aso, cc0=req.headers.get('x-rr-cc')||'';
       if(ex) this.sql.exec('UPDATE pl SET name=?,last=?,beats=beats+1,game=?,iph=?,fp=?,secs=secs+?,dev=?,aso=?,cc=? WHERE pid=?',name2,now0,game,iph,fp,gap>0&&gap<=90000?gap/1000:0,dev0,aso2,cc0,pid);
-      else this.sql.exec('INSERT INTO pl(pid,name,first,last,beats,game,iph,secs,fp,dev,aso,cc) VALUES(?,?,?,?,1,?,?,0,?,?,?,?)',pid,name2,now0,now0,game,iph,fp,dev0,aso2,cc0);
+      else { this.sql.exec('INSERT INTO pl(pid,name,first,last,beats,game,iph,secs,fp,dev,aso,cc) VALUES(?,?,?,?,1,?,?,0,?,?,?,?)',pid,name2,now0,now0,game,iph,fp,dev0,aso2,cc0); if(set0&&set0.startCoins>0) this.queue(pid,'gift',{what:'coins',n:set0.startCoins,note:set0.startMsg||'Welcome to Arcade Rivals!'}); }
       if(ex&&gap>0&&gap<=90000) this.ptAdd(pid,name2,gap/1000);
       if(m.st!=null&&isFinite(+m.st)&&+m.st>0&&+m.st<1e300&&!(this.ownerPids&&this.ownerPids.has(pid))) this.stAdd(pid,name2,+m.st);
       try{ await this.airdrop(); }catch(e){}
@@ -2178,7 +2204,7 @@ export class Site {
       if(!ban&&set.newLock&&set.newLockAt){ const f=this.sql.exec('SELECT first FROM pl WHERE pid=?',pid).toArray()[0]; if(f&&f.first>set.newLockAt&&!this.sql.exec('SELECT 1 FROM allow WHERE pid=?',pid).toArray().length) ban={reason:'Arcade Rivals is invite-only right now. Ask an admin to let you in.',until:0,invite:true}; }
       const cmds=this.sql.exec("SELECT id,kind,data FROM cmd WHERE pid=? OR (pid='*' AND ts>?) ORDER BY id",pid,ex?ex.last:now0).toArray().map(c=>({id:c.id,kind:c.kind,data:JSON.parse(c.data||'{}')}));
       if(cmds.some(c=>true)) this.sql.exec('DELETE FROM cmd WHERE pid=?',pid); if(Math.random()<.02) this.sql.exec("DELETE FROM cmd WHERE pid='*' AND ts<?",now0-3600000);
-      const extra={ban,cmds}; { const pr=this.premOf(pid); extra.prem=pr||0; }
+      const extra={ban,cmds}; { const pr=this.premOf(pid); extra.prem=pr||0; } try{ if(!this.vipSet) this.vipSet=new Set(((await this.s.get('xvip'))||[]).map(v=>v.pid)); if(this.vipSet.has(pid)) extra.vip=1; }catch(e){}
       const d=this.day(), k='pt:'+d, map=(this.ptDirty&&this.ptDirty[k])||(this.ptCache&&this.ptCache.k===k?this.ptCache.m:null)||(await this.s.get(k))||{}, now=Date.now(), r=map[pid]||{n:name,s:0,l:0};
       if(r.l&&now-r.l<30000) return J({ok:true,s:Math.round(r.s),...extra});        /* too soon: ignore */
       const inc=r.l&&now-r.l<=90000?Math.min(75,(now-r.l)/1000):0;          /* only count time between live beats */
@@ -2234,6 +2260,57 @@ export class Site {
     if(url.pathname==='/admin'){ let m={}; try{ m=await req.json(); }catch(e){}
       const role=req.headers.get('x-admin-role')||'full', full=role==='full';
       if(m.op==='get') return J({...await this.state(),role});
+      /* ---- HQ Plus (Dec 2026): promo codes, gift center, alt finder, bug board, live map, daily report, scheduled changes, presets, VIP, coin restore, rules, lockdown, AI helper ---- */
+      if(/^x[A-Z]/.test(m.op||'')){ if(!full) return J({err:'forbidden'},403); const q=(s,...a)=>{ try{ return this.sql.exec(s,...a).toArray(); }catch(e){ return []; } }, n1=(s,...a)=>{ try{ return +(this.sql.exec(s,...a).toArray()[0]||{}).n||0; }catch(e){ return 0; } }, now=Date.now();
+        if(m.op==='xPromoList'){ this.promoInit(); return J({rows:q('SELECT * FROM promo ORDER BY ts DESC LIMIT 100')}); }
+        if(m.op==='xPromoSave'){ this.promoInit(); const code=String(m.code||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,16), coins=Math.max(1,Math.min(1e7,Math.round(+m.coins||0))), uses=Math.max(0,Math.min(1e6,Math.round(+m.uses||0))), ends=+m.ends>now?+m.ends:0;
+          if(code.length<3) return J({err:'code',msg:'Codes need at least 3 letters or numbers'},400); if(!(+m.coins>0)) return J({err:'coins',msg:'Pick how many coins it gives'},400);
+          const ex=q('SELECT used FROM promo WHERE code=?',code)[0]; this.sql.exec('INSERT OR REPLACE INTO promo(code,coins,uses,used,ends,note,ts,off) VALUES(?,?,?,?,?,?,?,0)',code,coins,uses,ex?ex.used:0,ends,String(m.note||'').slice(0,120),now); return J({ok:true,code,isNew:!ex}); }
+        if(m.op==='xPromoOff'){ this.promoInit(); this.sql.exec('UPDATE promo SET off=? WHERE code=?',m.off?1:0,String(m.code||'')); return J({ok:true}); }
+        if(m.op==='xPromoDel'){ this.promoInit(); this.sql.exec('DELETE FROM promo WHERE code=?',String(m.code||'')); return J({ok:true}); }
+        if(m.op==='xPromoWho'){ this.promoInit(); return J({rows:q('SELECT pid,name,ts FROM promor WHERE code=? ORDER BY ts DESC LIMIT 200',String(m.code||''))}); }
+        if(m.op==='xGift'){ const n=Math.max(1,Math.min(1e7,Math.round(+m.n||0))), note=String(m.note||'').slice(0,120); if(!(+m.n>0)) return J({err:'n',msg:'Pick how many coins'},400);
+          let pids=[]; if(m.to==='all') pids=['*']; else if(m.to==='online') pids=q('SELECT pid FROM pl WHERE last>?',now-150000).map(r=>r.pid); else if(m.to==='clan'){ try{ this.clInit(); }catch(e){} pids=q('SELECT pid FROM clm WHERE cid=?',+m.cid).map(r=>r.pid); } else pids=[cleanPid(m.pid)].filter(x=>x.length>=8);
+          if(!pids.length) return J({err:'none',msg:'Nobody to send it to'},400); for(const p of pids) this.queue(p,'gift',{what:'coins',n,note}); return J({ok:true,n:pids[0]==='*'?'everyone':pids.length}); }
+        if(m.op==='xAlts'){ const out=[]; for(const [col,why] of [['fp','same device fingerprint'],['iph','same internet connection']]){ for(const g of q(`SELECT ${col} k,COUNT(*) n FROM pl WHERE ${col}!='' AND ${col} IS NOT NULL GROUP BY ${col} HAVING n>1 ORDER BY MAX(last) DESC LIMIT 40`)) out.push({why,n:g.n,players:q(`SELECT pid,name,last,first,dev FROM pl WHERE ${col}=? ORDER BY last DESC LIMIT 12`,g.k)}); } return J({groups:out}); }
+        if(m.op==='xBugs'){ const since=now-(+m.days||7)*864e5; return J({rows:q("SELECT msg,page,kind,COUNT(*) hits,COUNT(DISTINCT pid) players,MAX(ts) last,MIN(ts) first FROM glitch WHERE ts>? GROUP BY msg,page ORDER BY players DESC,hits DESC LIMIT 60",since)}); }
+        if(m.op==='xMap'){ const rows=q('SELECT pid,name,game,dev,last FROM pl WHERE last>? ORDER BY game,name',now-150000), g={}; for(const r of rows){ const k=r.game||'home'; (g[k]=g[k]||[]).push({pid:r.pid,name:r.name,dev:r.dev||'',last:r.last}); } return J({games:Object.entries(g).map(([game,players])=>({game,players})).sort((a,b)=>b.players.length-a.players.length),total:rows.length}); }
+        if(m.op==='xReport'){ const tz=t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'America/Toronto'}), d0=(()=>{ let t=now; const d=tz(now); while(tz(t-3600e3)===d) t-=3600e3; return Math.floor(t/3600e3)*3600e3; })(), day=(a,b)=>({
+            newPlayers:n1('SELECT COUNT(*) n FROM pl WHERE first>=? AND first<?',a,b), played:n1('SELECT COUNT(DISTINCT pid) n FROM act WHERE h>=? AND h<?',Math.floor(a/36e5),Math.floor(b/36e5)),
+            peakHour:(q('SELECT h,COUNT(*) n FROM act WHERE h>=? AND h<? GROUP BY h ORDER BY n DESC LIMIT 1',Math.floor(a/36e5),Math.floor(b/36e5))[0]||null),
+            coinsEarned:n1('SELECT COALESCE(SUM(amt),0) n FROM cearn WHERE ts>=? AND ts<?',a,b), gifts:n1('SELECT COALESCE(SUM(n),0) n FROM cgift WHERE ts>=? AND ts<?',a,b), bigMoves:n1('SELECT COUNT(*) n FROM balert WHERE ts>=? AND ts<?',a,b),
+            bugs:n1('SELECT COUNT(*) n FROM glitch WHERE ts>=? AND ts<?',a,b), promos:n1('SELECT COUNT(*) n FROM promor WHERE ts>=? AND ts<?',a,b), warnings:n1('SELECT COUNT(*) n FROM warn WHERE ts>=? AND ts<?',a,b) });
+          return J({today:day(d0,now+1),yesterday:day(d0-864e5,d0),dayStart:d0,topGames:q('SELECT game,COUNT(*) n FROM pl WHERE last>? GROUP BY game ORDER BY n DESC LIMIT 8',now-864e5),total:n1('SELECT COUNT(*) n FROM pl')}); }
+        if(m.op==='xSched'){ const L=(await this.s.get('xsched'))||[];
+          if(m.add){ const a=m.add, at=+a.at; if(!(at>now-60000)) return J({err:'time',msg:'Pick a time in the future'},400); const p=a.patch&&typeof a.patch==='object'?a.patch:null; if(!p) return J({err:'bad'},400); L.push({id:now.toString(36)+Math.random().toString(36).slice(2,5),at,label:String(a.label||'').slice(0,100),patch:p,grp:String(a.grp||'').slice(0,20)}); }
+          if(m.del){ const k=String(m.del); for(let i=L.length-1;i>=0;i--) if(L[i].id===k||L[i].grp===k) L.splice(i,1); }
+          if(m.add||m.del) await this.s.put('xsched',L.sort((a,b)=>a.at-b.at).slice(0,60)); return J({rows:L,done:((await this.s.get('xschedDone'))||[]).slice(-15).reverse()}); }
+        if(m.op==='xPresets'){ const P=(await this.s.get('xpresets'))||{}; if(m.save){ const nm=String(m.save).slice(0,40); if(!nm||!m.patch||typeof m.patch!=='object') return J({err:'bad'},400); P[nm]={patch:m.patch,ts:now}; await this.s.put('xpresets',P); } if(m.del){ delete P[String(m.del)]; await this.s.put('xpresets',P); } return J({presets:P}); }
+        if(m.op==='xVip'){ const V=(await this.s.get('xvip'))||[]; if(m.pid){ const pid=cleanPid(m.pid); const i=V.findIndex(v=>v.pid===pid); if(m.on&&i<0){ const r=q('SELECT name FROM pl WHERE pid=?',pid)[0]; V.push({pid,name:r?r.name:String(m.name||'?').slice(0,20),ts:now}); } if(!m.on&&i>=0) V.splice(i,1); await this.s.put('xvip',V.slice(-200)); this.vipSet=null;
+            if(m.on&&+m.bonus>0) this.queue(pid,'gift',{what:'coins',n:Math.min(1e6,Math.round(+m.bonus)),note:'⭐ You are now a VIP!'}); }
+          return J({vip:V.map(v=>({...v,last:(q('SELECT last FROM pl WHERE pid=?',v.pid)[0]||{}).last||0}))}); }
+        if(m.op==='xCoinHist'){ const pid=cleanPid(m.pid); return J({rows:q('SELECT ts,c,b FROM cbh WHERE pid=? ORDER BY ts DESC LIMIT 60',pid)}); }
+        if(m.op==='xRestore'){ const pid=cleanPid(m.pid), r=q('SELECT ts,c,b FROM cbh WHERE pid=? AND ts=?',pid,+m.ts)[0]; if(!r) return J({err:'none',msg:'That backup was not found'},404); this.queue(pid,'setcoins',{n:r.c}); return J({ok:true,coins:r.c,bank:r.b}); }
+        if(m.op==='xRules'){ this.rulesInit(); const set=(await this.s.get('settings'))||{}, r=set.rules||null; return J({rules:r,agreed:r?n1('SELECT COUNT(*) n FROM rulesok WHERE id=?',r.id):0,players:n1('SELECT COUNT(*) n FROM pl WHERE last>?',now-7*864e5)}); }
+        if(m.op==='xLockdown'){ const set=(await this.s.get('settings'))||{}; if('on' in m){ set.lockdown=m.on?{on:true,at:now,msg:String(m.msg||'').slice(0,200)}:null; await this.s.put('settings',set);
+            try{ const h=new Headers({'content-type':'application/json','x-admin-role':'full'}); await this.env.CHAT.get(this.env.CHAT.idFromName('SITE')).fetch(new Request('https://do/admin',{method:'POST',headers:h,body:JSON.stringify({op:'lock',on:!!m.on})})); }catch(e){} }
+          return J({lockdown:set.lockdown||null}); }
+        if(m.op==='xAi'){ const ask=String(m.q||'').slice(0,600); if(!ask) return J({err:'bad'},400); if(!this.env.AI) return J({err:'noai',msg:'The AI is not set up on the game server.'},503);
+          const set=(await this.s.get('settings'))||{}, on=q('SELECT name,game FROM pl WHERE last>? LIMIT 60',now-150000), snap={time:new Date(now).toLocaleString('en-CA',{timeZone:'America/Toronto'}),
+            players:{total:n1('SELECT COUNT(*) n FROM pl'),onlineNow:on.length,playedToday:n1('SELECT COUNT(*) n FROM pl WHERE last>?',now-864e5),newToday:n1('SELECT COUNT(*) n FROM pl WHERE first>?',now-864e5),newThisWeek:n1('SELECT COUNT(*) n FROM pl WHERE first>?',now-7*864e5)},
+            online:on.map(r=>r.name+' ('+(r.game||'home')+')'), topGamesToday:q('SELECT game,COUNT(*) n FROM pl WHERE last>? GROUP BY game ORDER BY n DESC LIMIT 10',now-864e5).map(r=>(r.game||'home')+': '+r.n),
+            newest:q('SELECT name,first FROM pl ORDER BY first DESC LIMIT 10').map(r=>r.name), mostTime:q('SELECT name,secs FROM pl ORDER BY secs DESC LIMIT 10').map(r=>r.name+' '+Math.round(r.secs/3600)+'h'),
+            bigCoinMoves:q('SELECT name,what,ts FROM balert ORDER BY id DESC LIMIT 8').map(r=>r.name+': '+r.what), giftsBetweenPlayers:q('SELECT fname,tname,n FROM cgift ORDER BY id DESC LIMIT 8').map(r=>r.fname+' gave '+r.tname+' '+r.n),
+            bugs:q('SELECT msg,page,COUNT(DISTINCT pid) p FROM glitch WHERE ts>? GROUP BY msg,page ORDER BY p DESC LIMIT 6',now-3*864e5).map(r=>r.page+': '+String(r.msg).slice(0,90)+' ('+r.p+' players)'),
+            warningsThisWeek:n1('SELECT COUNT(*) n FROM warn WHERE ts>?',now-7*864e5), siteBans:n1('SELECT COUNT(*) n FROM sban WHERE until=0 OR until>?',now),
+            clans:(()=>{ try{ this.clInit(); return q('SELECT name,bank FROM cln ORDER BY bank DESC LIMIT 8').map(r=>r.name+' (bank '+r.bank+')'); }catch(e){ return []; } })(),
+            settings:{maintenance:!!set.maint,chatOff:!!set.chatOff,lockdown:!!(set.lockdown&&set.lockdown.on),events:set.events||{},featured:set.featured||'',gamesOff:set.off||[],screenEffect:set.effect||'',inviteOnly:!!set.newLock} };
+          const sys='You are the HQ helper for Aiden, the owner of Arcade Rivals, a games website for school kids. Answer his questions about the site using ONLY the live data below. Be short, friendly and clear: a few sentences or a short list. If the data does not say, say you can\'t tell from HQ data. '+
+            'You cannot change anything yourself: when an action would help (mute, ban, gift coins, announcement, switch a game off), say which HQ tool to use and what to type. Never invent players or numbers. When asked to draft an announcement or message, write it kid-friendly, under 200 characters.\n\nLIVE DATA:\n'+JSON.stringify(snap).slice(0,9000);
+          const hist=(Array.isArray(m.hist)?m.hist:[]).slice(-6).map(h=>({role:h.r==='a'?'assistant':'user',content:String(h.t||'').slice(0,800)}));
+          try{ const r=await this.env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast',{messages:[{role:'system',content:sys},...hist,{role:'user',content:ask}],max_tokens:600}); return J({a:String((r&&(r.response||r.result&&r.result.response))||'').trim()||'(no answer)'}); }catch(e){ return J({err:'ai',msg:'The AI did not answer. Try again in a moment.'},502); }
+        }
+        return J({err:'bad'},400); }
       if(m.op==='cearn'){ if(!full) return J({err:'role'},403); try{ const day=Date.now()-864e5; const tot=this.sql.exec('SELECT COALESCE(SUM(amt),0) s, COUNT(*) c FROM cearn').toArray()[0], td=this.sql.exec('SELECT COALESCE(SUM(amt),0) s FROM cearn WHERE ts>?',day).toArray()[0];
           let gifts=[]; try{ gifts=this.sql.exec('SELECT ts,fname,tname,n,msg FROM cgift ORDER BY id DESC LIMIT 40').toArray(); }catch(e){}
           return J({total:tot.s,count:tot.c,today:td.s,recent:this.sql.exec('SELECT ts,src,who,amt FROM cearn ORDER BY id DESC LIMIT 40').toArray(),gifts}); }catch(e){ return J({total:0,today:0,recent:[],gifts:[]}); } }
@@ -2299,6 +2376,11 @@ export class Site {
         if('feedApprove' in p) next.feedApprove=!!p.feedApprove; if('feedOff' in p) next.feedOff=!!p.feedOff;
         if('nameBlock' in p) next.nameBlock=(Array.isArray(p.nameBlock)?p.nameBlock:[]).map(x=>String(x).toLowerCase().trim().slice(0,30)).filter(Boolean).slice(0,200);
         if('banner' in p){ const b=p.banner||{}; next.banner={text:String(b.text||'').slice(0,160),theme:String(b.theme||'').replace(/[^a-z]/g,'').slice(0,12)}; next.bannerId=Date.now().toString(36); }
+        if('rules' in p){ const r=p.rules; next.rules=r&&String(r.text||'').trim()?{id:(cur.rules&&cur.rules.text===String(r.text).slice(0,1500)&&cur.rules.title===String(r.title||'').slice(0,80))?cur.rules.id:Date.now().toString(36),title:String(r.title||'Site rules').slice(0,80),text:String(r.text).slice(0,1500)}:null; }
+        if('streakRew' in p){ const R={}; for(const [k,v] of Object.entries(p.streakRew||{})){ const d=Math.round(+k), c=Math.round(+v); if(d>=1&&d<=365&&c>=0&&c<=1e7) R[d]=c; } next.streakRew=Object.keys(R).length?R:null; }
+        if('startCoins' in p) next.startCoins=Math.max(0,Math.min(1e6,Math.round(+p.startCoins||0))); if('startMsg' in p) next.startMsg=String(p.startMsg||'').slice(0,200);
+        if('prices' in p){ const P={}; for(const [k,v] of Object.entries(p.prices||{})){ const kk=String(k).replace(/[^a-zA-Z0-9_-]/g,'').slice(0,32), c=Math.round(+v); if(kk&&c>=0&&c<=1e9) P[kk]=c; } next.prices=P; }
+        if('lockdown' in p) next.lockdown=p.lockdown&&p.lockdown.on?{on:true,at:Date.now(),msg:String(p.lockdown.msg||'').slice(0,200)}:null;
         await this.s.put('settings',next); return J({ok:true,settings:next}); }
       if(m.op==='tourneyAdd'){ const t=m.t||{}, name=String(t.name||'').slice(0,80); if(!name) return J({err:'bad'},400);
         const row={id:Date.now().toString(36),name,game:String(t.game||'').slice(0,40),page:String(t.page||'').replace(/[^a-z0-9-]/g,'').slice(0,16),time:String(t.time||'').slice(0,40),rep:['daily','weekdays','weekends','weekly'].includes(t.rep)?t.rep:'',desc:String(t.desc||'').slice(0,600),joins:[],ts:Date.now()};
@@ -2556,6 +2638,8 @@ export class Party {
 const BOT_ACCTS=new Set(['testing online']);   /* test bots: always shown online (the site shows a pebble when you video call it) */
 const OWNER_ACCTS=new Set(['aiden']);   /* accounts that are the site owner on every device they log in on */
 export class Acct {
+  /* HQ lockdown button: trades and gifts stop while it is on (read from the site settings, checked at most every 15 s) */
+  async lockedDown(){ const now=Date.now(); if(this.ldAt&&now-this.ldAt<15000) return this.ld; this.ldAt=now; try{ const r=await this.env.SITE.get(this.env.SITE.idFromName('SITE')).fetch(new Request('https://do/site')); const d=await r.json(); this.ld=!!(d&&d.settings&&d.settings.lockdown&&d.settings.lockdown.on); }catch(e){ this.ld=false; } return this.ld; }
   constructor(state,env){ this.state=state; this.env=env; this.s=state.storage; this.sql=state.storage.sql;
     this.sql.exec('CREATE TABLE IF NOT EXISTS acct(nm TEXT PRIMARY KEY, disp TEXT, salt TEXT, ph TEXT, data TEXT, ver INTEGER, ts INTEGER, crew TEXT, life INTEGER, str INTEGER, fails INTEGER, lockt INTEGER)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS tok(th TEXT PRIMARY KEY, nm TEXT, ts INTEGER)');
@@ -2632,7 +2716,7 @@ export class Acct {
     if(m.op==='crewInfo'){ const c=this.crewOf(me.crew); if(!c) return J({ok:true,crew:null}); if(c.owner!==nm) delete c.code; c.mine=true; return J({ok:true,crew:c}); }
     /* trading: the sender's items are held by their device until the trade is answered */
     const pack=o=>{ const it=(Array.isArray(o&&o.items)?o.items:[]).map(x=>String(x).replace(/[^\w]/g,'').slice(0,24)).filter(Boolean).slice(0,10); return JSON.stringify({items:[...new Set(it)],coins:Math.max(0,Math.min(1e7,Math.floor(+(o&&o.coins)||0)))}); };
-    if(m.op==='tradeSend'){ const to=key(m.to); if(!to||to===nm) return J({err:'who'},400); const t=this.sql.exec('SELECT disp FROM acct WHERE nm=?',to).toArray()[0]; if(!t) return J({err:'nouser'},404);
+    if(m.op==='tradeSend'){ { if(await this.lockedDown()) return J({err:'lockdown',msg:'Trading is paused by the admin for a little while.'},423); } const to=key(m.to); if(!to||to===nm) return J({err:'who'},400); const t=this.sql.exec('SELECT disp FROM acct WHERE nm=?',to).toArray()[0]; if(!t) return J({err:'nouser'},404);
       const open=this.sql.exec("SELECT COUNT(*) AS c FROM trade WHERE frm=? AND st='open'",nm).toArray()[0].c; if(open>=10) return J({err:'many'},429);
       this.sql.exec("INSERT INTO trade(frm,too,give,want,msg,st,claimed,ts) VALUES(?,?,?,?,?,'open',0,?)",nm,to,pack(m.give),pack(m.want),String(m.msg||'').replace(/[<>]/g,'').slice(0,80),now); return J({ok:true,to:t.disp}); }
     if(m.op==='tradeList'){ this.sql.exec('UPDATE acct SET seen=? WHERE nm=?',now,nm); const name=n=>{ const r=this.sql.exec('SELECT disp FROM acct WHERE nm=?',n).toArray()[0]; return r?r.disp:n; };
@@ -2676,7 +2760,7 @@ export class Acct {
       const gifts=this.sql.exec("SELECT id,frm,what,msg,ts FROM gift WHERE too=? AND st='open' ORDER BY id DESC LIMIT 30",nm).toArray().map(g=>({...g,frm:(disp(g.frm)||{name:g.frm}).name}));
       return J({ok:true,friends:ok,inc,out,gifts,now}); }
     /* gifts: coins, items or a crate — the sender's device takes them away first */
-    if(m.op==='giftSend'){ const to=key(m.to); if(!to||to===nm) return J({err:'who'},400); if(!this.sql.exec('SELECT 1 FROM acct WHERE nm=?',to).toArray()[0]) return J({err:'nouser'},404);
+    if(m.op==='giftSend'){ { if(await this.lockedDown()) return J({err:'lockdown',msg:'Trading is paused by the admin for a little while.'},423); } const to=key(m.to); if(!to||to===nm) return J({err:'who'},400); if(!this.sql.exec('SELECT 1 FROM acct WHERE nm=?',to).toArray()[0]) return J({err:'nouser'},404);
       const w=m.what||{}, what=JSON.stringify({items:(Array.isArray(w.items)?w.items:[]).map(x=>String(x).replace(/[^\w]/g,'').slice(0,24)).slice(0,10),coins:Math.max(0,Math.min(1e7,Math.floor(+w.coins||0))),crate:String(w.crate||'').replace(/[^a-z]/g,'').slice(0,12)});
       const n=this.sql.exec("SELECT COUNT(*) AS c FROM gift WHERE frm=? AND ts>?",nm,now-864e5).toArray()[0].c; if(n>=20) return J({err:'many'},429);
       this.sql.exec("INSERT INTO gift(frm,too,what,msg,st,ts) VALUES(?,?,?,?,'open',?)",nm,to,what,String(m.msg||'').replace(/[<>]/g,'').slice(0,80),now); return J({ok:true}); }

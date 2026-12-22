@@ -42,8 +42,8 @@ export async function onRequest(ctx){
   if(p==='/hq/link'&&request.method==='POST'){
     const tok=request.headers.get('x-admin-token')||'', pid=(request.headers.get('x-admin-pid')||'').replace(/[^a-z0-9]/gi,'').slice(0,24), h=new Headers({'content-type':'application/json','user-agent':request.headers.get('user-agent')||'','x-rr-relay':env.RELAY_KEY||'','x-rr-r-ip':request.headers.get('cf-connecting-ip')||'','x-rr-r-asn':String((request.cf||{}).asn||''),'x-rr-r-aso':String((request.cf||{}).asOrganization||'').slice(0,80),'x-rr-r-cc':String((request.cf||{}).country||'')});
     if(tok) h.set('x-admin-token',tok); else if(pid) h.set('x-admin-pid',pid);
-    /* only the owner level ("full": an owner device, or a password sign-in) is let through */
-    let ok=false; try{ const r=await fetch(SERVER+'/admin/who',{method:'POST',headers:h,body:'{}'}); const d=r.status===200?await r.json():null; ok=!!d&&d.role==='full'; }catch(e){}
+    /* only the owner level ("full": an owner device, or a password sign-in) and chat helpers are let through */
+    let ok=false; try{ const r=await fetch(SERVER+'/admin/who',{method:'POST',headers:h,body:'{}'}); const d=r.status===200?await r.json():null; ok=!!d&&(d.role==='full'||d.role==='helper');   /* helpers get a chat-only HQ; the server still checks every action */ }catch(e){}
     if(!ok) return new Response(JSON.stringify({err:'forbidden'}),{status:403,headers:{'content-type':'application/json','cache-control':'no-store'}});
     return new Response(JSON.stringify({url:'/'+(await validSlugs(key))[0]}),{headers:{'content-type':'application/json','cache-control':'no-store'}});
   }
