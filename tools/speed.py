@@ -1,4 +1,6 @@
-"""Instant page switches. Runs on the BUILT site folder (the deployed copy), never on the repo.
+"""Instant page switches. (Dec 22: prerender and the old-view snapshots were taken out because they made pages
+look loaded and then hang; pages now prefetch on hover instead.)
+ Runs on the BUILT site folder (the deployed copy), never on the repo.
 
 Adds to the top of every page's <head>:
   1. a preconnect to the game server, so the first data request skips the connection setup;
@@ -36,10 +38,12 @@ PREF = r"""(function(){try{if(document.querySelector('link[href*="g3d.css"]'))re
 addEventListener('load',function(){setTimeout(function(){var go=function(){try{sessionStorage.setItem('rr3dPf','1')}catch(e){}var m=document.querySelector('script[src*="av/"]'),v=m?(m.getAttribute('src').match(/av\/[0-9a-f]+\//)||[''])[0]:'';
 var L=['lib/three.module.min.js','lib/addons/loaders/GLTFLoader.js','lib/addons/loaders/RGBELoader.js','lib/addons/libs/meshopt_decoder.module.js','lib/addons/postprocessing/EffectComposer.js','lib/addons/postprocessing/RenderPass.js','lib/addons/postprocessing/ShaderPass.js','lib/addons/postprocessing/OutputPass.js','lib/addons/postprocessing/UnrealBloomPass.js','lib/addons/shaders/FXAAShader.js','lib/addons/utils/SkeletonUtils.js','lib/addons/environments/RoomEnvironment.js'];
 if(v)L.push(v+'rf/engine.js',v+'rf/real.js',v+'g3d.js');L.forEach(function(u){var l=document.createElement('link');l.rel='prefetch';l.href=u;document.head.appendChild(l)})};(window.requestIdleCallback||setTimeout)(go,{timeout:4000})},2500)})}catch(e){}})();"""
-RULES = ('{"prerender":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/hq*"}},{"not":{"href_matches":"/rr/*"}},'
+# Dec 22: prefetch, not prerender. Prerendering ran whole pages (3D games included) in the background on hover,
+# which ate the connection and made pages look loaded and then hang. Prefetch only downloads the page's HTML.
+RULES = ('{"prefetch":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/hq*"}},{"not":{"href_matches":"/rr/*"}},'
          '{"not":{"href_matches":"/g/*"}},{"not":{"selector_matches":"[target=_blank],[download],[data-noprerender]"}}]},"eagerness":"moderate"}]}')
 SNIP = (f'<link rel="preconnect" href="{SERVER}" crossorigin><link rel="dns-prefetch" href="{SERVER}">'
-        f'<script>{GUARD}</script><script>{SNAP}</script><script>{PREF}</script><script type="speculationrules">{RULES}</script>')
+        f'<script>{PREF}</script><script type="speculationrules">{RULES}</script>')
 
 SIDE_PAGES = ['index', 'chat', 'messages', 'ai', 'browser', 'call', 'clips', 'sports-arcade']
 SIDE_CSS = ('<style>html.rr-side body{padding-left:76px!important}@media(max-width:760px){html.rr-side body{padding-left:0!important;padding-bottom:64px!important}}</style>'
