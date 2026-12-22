@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Strongman Rivals</title>
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#13100c;--bgc:#13100c;--acc:#f59e0b;--m1:#f59e0b55;--m2:#13100cee;--b1:#f59e0b;--b2:#f59e0b}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Chalking up… 💪</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script><script>/* show the menu straight away and load the 3D world behind it: taps on the menu wait, then run the moment it's ready */(function(){var l=document.getElementById('load');if(!l)return;l.classList.add('mini');var q=[],ready=false;function hint(){var m=document.getElementById('menu');if(!m)return;var b=m.querySelector('.box')||m,h=document.getElementById('ldHint');if(!h){h=document.createElement('div');h.id='ldHint';b.appendChild(h);}h.textContent='\u23f3 Starting as soon as the 3D world is loaded\u2026';}document.addEventListener('click',function(e){if(ready||!document.getElementById('load'))return;var m=document.getElementById('menu'),t=e.target.closest&&e.target.closest('button,[data-d],[data-m]');if(!m||!t||!m.contains(t))return;e.preventDefault();e.stopImmediatePropagation();q.push(t);hint();},true);var mo=new MutationObserver(function(){if(document.getElementById('load'))return;mo.disconnect();ready=true;var h=document.getElementById('ldHint');if(h)h.remove();setTimeout(function(){q.forEach(function(t){try{t.click()}catch(e){}})},60);});mo.observe(document.body,{childList:true,subtree:true});})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="hud" style="display:none"><span class="pill" id="ev">🚚 Truck Pull</span><span class="pill" id="info">⏱ <b id="tm">0.0</b></span><span class="pill">🏅 <b id="pts">0</b> pts</span></div>
+<div class="meter" id="meter"><i id="zone" style="left:62%;width:16%"></i><b id="mk"></b></div>
+<div id="menu"><div class="box">
+  <h1>STRONGMAN RIVALS</h1>
+  <p>Three events against three rivals in the stadium. <b>🚚 Truck Pull:</b> tap left, right, left, right to drag a truck 20 m. <b>🪵 Log Lift:</b> stop the bar in the green to clean and press the log as many times as you can in 40 s. <b>🛞 Tire Flip:</b> tap as the ring hits the target to flip a giant tire down the course. Most points wins!</p>
+  <div class="row"><button class="btn ghost" data-d="easy">Easy</button><button class="btn ghost" data-d="normal">Normal</button><button class="btn ghost" data-d="hard">Hard</button></div>
+  <div class="row"><button class="btn" id="play">💪 Start the contest</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys"><b>← →</b> or <b>A D</b> to pull · <b>Space</b> or tap to lift and flip · phone buttons appear in each event</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<div id="ringUI" style="position:fixed;left:50%;top:58%;transform:translate(-50%,-50%);width:150px;height:150px;z-index:5;display:none;pointer-events:none"><div style="position:absolute;inset:45px;border:6px solid #22c55e;border-radius:50%"></div><div id="ringO" style="position:absolute;inset:0;border:6px solid #fde047;border-radius:50%"></div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { boot, sun, person, drive, pads, menu, difficulty, run, tags, stands, grassTex, canvasTex, $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys, THREE, hash, clamp, lerp, touch, W, H, AP } from './rf/play.js';
+Object.assign(AP, { pull: { lean: 38, armR: [.12, -.5, .85], foreR: [0, -.1, 1], armL: [.12, -.5, .85], foreL: [0, -.1, 1], drop: .12 }, rack: { armR: [.35, -.2, .9], foreR: [-.5, .8, .3], armL: [.35, -.2, .9], foreL: [-.5, .8, .3] }, press: { armR: [.18, 1, .1], foreR: [.05, 1, .05], armL: [.18, 1, .1], foreL: [.05, 1, .05] }, squatGrip: { armR: [.2, -.7, .7], foreR: [0, -.7, .7], armL: [.2, -.7, .7], foreL: [0, -.7, .7], thighR: [.15, -.5, .85], shinR: [0, -1, -.1], thighL: [.15, -.5, .85], shinL: [0, -1, -.1], drop: .42, lean: 45 } });
+
+const G = await boot({ sky: true, fov: 48, exposure: 1.0, envI: .65, bloom: .15 });
+const { scene, camera, pbr } = G;
+const NL = 4, laneX = i => (i - 1.5) * 4.2, LEN = 20;
+
+/* ---------- arena ---------- */
+const grass = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ map: grassTex([30, 30], 10), roughness: 1 })); grass.rotation.x = -Math.PI / 2; grass.receiveShadow = true; scene.add(grass);
+const lanesM = pbr('concrete_pavement', 2, 8, { color: '#9a958c' });
+for (let i = 0; i < NL; i++) { const l = new THREE.Mesh(new THREE.PlaneGeometry(3.4, LEN + 12), lanesM); l.rotation.x = -Math.PI / 2; l.position.set(laneX(i), .01, -LEN / 2 + 2); l.receiveShadow = true; scene.add(l);
+  const fin = new THREE.Mesh(new THREE.PlaneGeometry(3.4, .2), new THREE.MeshBasicMaterial({ color: '#f8fafc' })); fin.rotation.x = -Math.PI / 2; fin.position.set(laneX(i), .02, -LEN); scene.add(fin); }
+const FANS = [stands(G, { x0: -16, x1: 16, z: -LEN - 8, side: -1, rows: 6, y0: .6, fill: .85 }), stands(G, { x0: -LEN - 6, x1: 8, z: 11, side: 1, along: 'z', rows: 5, y0: .6, fill: .7 })];
+const banner = new THREE.Mesh(new THREE.PlaneGeometry(20, 1.6), new THREE.MeshBasicMaterial({ map: canvasTex(1024, 80, (x, w, h) => { x.fillStyle = '#b45309'; x.fillRect(0, 0, w, h); x.fillStyle = '#fff'; x.font = '900 56px system-ui'; x.textAlign = 'center'; x.fillText('STRONGMAN RIVALS · ARCADE RIVALS', w / 2, 60); }) })); banner.position.set(0, 2.2, -LEN - 6.5); scene.add(banner);
+scene.add(new THREE.HemisphereLight('#eef4ff', '#3a4a2a', .6));
+const key = sun(G, { color: '#fff4de', i: 2.1, pos: [8, 20, 10], size: 18 }); key.follow(0, -LEN / 2);
+
+/* ---------- props: trucks, logs, tires ---------- */
+const chrome = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 1, roughness: .2 }), rubber = new THREE.MeshStandardMaterial({ color: '#1f2023', roughness: .85 }), glass = new THREE.MeshPhysicalMaterial({ color: '#1e293b', roughness: .05, metalness: .2 });
+function truck(col) { const g = new THREE.Group(), paint = new THREE.MeshPhysicalMaterial({ color: col, roughness: .3, clearcoat: 1, metalness: .3 });
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.1, 2.2), paint); cab.position.set(0, 1.6, -1.1); const box = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.6, 4.6), new THREE.MeshStandardMaterial({ color: '#e5e7eb', roughness: .6 })); box.position.set(0, 1.9, -4.7);
+  const win = new THREE.Mesh(new THREE.PlaneGeometry(2, .9), glass); win.position.set(0, 2.15, .01); const grill = new THREE.Mesh(new THREE.BoxGeometry(1.8, .7, .1), chrome); grill.position.set(0, 1, 0);
+  const bump = new THREE.Mesh(new THREE.BoxGeometry(2.4, .3, .3), chrome); bump.position.set(0, .55, .05); g.add(cab, box, win, grill, bump);
+  for (const [x, z] of [[-1.15, -1.2], [1.15, -1.2], [-1.15, -5.6], [1.15, -5.6]]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, .4, 24), rubber); w.rotation.z = Math.PI / 2; w.position.set(x, .5, z); g.add(w); }
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(g); return g; }
+const logM = new THREE.MeshStandardMaterial({ map: canvasTex(256, 64, (x, w, h) => { x.fillStyle = '#7c4a24'; x.fillRect(0, 0, w, h); for (let i = 0; i < 60; i++) { x.strokeStyle = `rgba(40,20,5,${hash(i) * .5})`; x.beginPath(); x.moveTo(0, hash(i + 1) * h); x.lineTo(w, hash(i + 2) * h); x.stroke(); } }), roughness: .8 });
+function log() { const g = new THREE.Group(); const l = new THREE.Mesh(new THREE.CylinderGeometry(.2, .2, 2, 20), logM); l.rotation.z = Math.PI / 2; l.castShadow = true; g.add(l); for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.CircleGeometry(.2, 20), new THREE.MeshStandardMaterial({ color: '#c08a52' })); e.position.x = s; e.rotation.y = s * Math.PI / 2; g.add(e); } scene.add(g); return g; }
+function tire() { const t = new THREE.Mesh(new THREE.TorusGeometry(.72, .32, 16, 36), rubber); t.castShadow = true; scene.add(t); return t; }
+const TRUCKS = ['#dc2626', '#2563eb', '#16a34a', '#f59e0b'].map(truck), LOGS = [0, 1, 2, 3].map(log), TIRES = [0, 1, 2, 3].map(tire);
+
+/* ---------- athletes ---------- */
+const tg = tags();
+const LOOK = [{ base: 'soldier', tint: '#ffd8b8', n: 'Brick' }, { base: 'soldier', tint: '#cfe0ff', n: 'You', me: 1 }, { base: 'xbot', glow: '#f59e0b', n: 'Titan', h: 1.9 }, { base: 'soldier', tint: '#e2ffd0', n: 'Moose', h: 1.85 }];
+const A = LOOK.map((l, i) => { const C = person(G, l); return { C, i, name: l.n, me: !!l.me, pts: 0, tag: tg.make() }; });
+const ME = A[1];
+const rope = A.map(() => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: '#d6b77a' })); scene.add(l); return l; });
+
+/* ---------- contest ---------- */
+const diff = difficulty('normal', 'sm'); const D = { easy: { pull: .85, reps: [3, 6], flip: .75 }, normal: { pull: 1, reps: [5, 8], flip: .9 }, hard: { pull: 1.12, reps: [7, 10], flip: 1.05 } };
+const EV = ['truck', 'log', 'tire'], EVN = { truck: '🚚 Truck Pull', log: '🪵 Log Lift', tire: '🛞 Tire Flip' };
+let S = { mode: 'menu', t: 0 };
+const P = pads({ stick: false, buttons: [{ id: 'bL', label: 'L', color: '#dc2626cc', big: true, onDown: () => input('L') }, { id: 'bA', label: '💪', color: '#f59e0bcc', big: true, onDown: () => input('A') }, { id: 'bR', label: 'R', color: '#2563ebcc', big: true, onDown: () => input('R') }] });
+{ const a = $('acts'); a.style.flexDirection = 'row'; a.style.left = '12px'; a.style.justifyContent = 'space-between'; a.style.bottom = 'max(70px, calc(env(safe-area-inset-bottom) + 60px))'; }
+const showBtns = () => { if (!touch) return; $('bL').style.display = $('bR').style.display = S.ev === 'truck' ? '' : 'none'; $('bA').style.display = S.ev === 'truck' ? 'none' : ''; };
+function start() { menu(false); for (const a of A) a.pts = 0; S = { mode: 'play', t: 0, k: 0 }; $('pts').textContent = 0; P.show(true); beginEvent(0); }
+function beginEvent(k) { S.k = k; S.ev = EV[k]; S.phase = 'ready'; S.cd = 2.2; S.et = 0; $('ev').textContent = EVN[S.ev]; showBtns(); show(EVN[S.ev], 1.6); const d = D[diff()];
+  for (const a of A) { a.z = 0; a.v = 0; a.done = 0; a.reps = 0; a.stage = 0; a.flips = 0; a.anim = 0; a.last = ''; a.cpu = { pull: (2.2 + Math.random() * .5) * d.pull * (a.me ? 1 : 1), reps: Math.round(lerp(d.reps[0], d.reps[1], Math.random())), flipT: 1.7 / d.flip * (.9 + Math.random() * .25) }; }
+  TRUCKS.forEach((t, i) => { t.visible = S.ev === 'truck'; t.position.set(laneX(i), 0, 3.2); t.rotation.y = Math.PI; }); LOGS.forEach((l, i) => { l.visible = S.ev === 'log'; l.position.set(laneX(i), .2, -.45); }); TIRES.forEach((t, i) => { t.visible = S.ev === 'tire'; t.rotation.set(Math.PI / 2, 0, 0); t.position.set(laneX(i), .32, -1); });
+  rope.forEach(r => r.visible = S.ev === 'truck'); $('meter').style.display = 'none'; $('ringUI').style.display = 'none';
+  $('info').innerHTML = S.ev === 'log' ? '⏱ <b id="tm">40</b> · <b id="rp">0</b> reps' : S.ev === 'tire' ? '⏱ <b id="tm">0.0</b> · <b id="rp">0</b>/8 flips' : '⏱ <b id="tm">0.0</b> · <b id="rp">0</b> m'; }
+$('play').onclick = start; $('lb').onclick = () => showBoards(); boards('strongman', [['smwins', '💪 Strongman Rivals · contests won', 'sum'], ['smpull', '🚚 Strongman · fastest truck pull (s)', 'min']]);
+{ const r = LS.get('smRec', null); if (r) $('rec').innerHTML = `Contests won: <b>${r.w}</b> of ${r.g}`; }
+function input(k) { if (S.mode !== 'play' || S.phase !== 'go' || ME.done) return;
+  if (S.ev === 'truck') { if (k === 'L' || k === 'R') { if (k !== ME.last) { ME.v += .55 * (1 - ME.v / 2.9); ME.last = k; if (Math.random() < .4) tone(120, .05, 'sawtooth', .02); } else ME.v *= .9; } }
+  else if (S.ev === 'log' && k === 'A') { const u = S.mk, z = S.zone; if (u >= z[0] && u <= z[0] + z[1]) { ME.stage++; tone(500 + ME.stage * 200, .1, 'triangle', .05); if (ME.stage >= 2) { ME.reps++; ME.stage = 0; ME.anim = .7; FANS.forEach(f => f.cheer(1)); tone(880, .2, 'sine', .05); } else ME.anim = .35; newZone(); } else { ME.stage = 0; ME.anim = -.6; noise(.15, .06); show('Dropped it! 😬', .6); newZone(); } }
+  else if (S.ev === 'tire' && k === 'A' && ME.anim <= 0) { const r = S.ring; if (Math.abs(r - .3) < .09) { ME.flips++; ME.anim = .8; noise(.12, .06); tone(300, .15, 'triangle', .05); S.ring = 1; if (ME.flips >= 8) { ME.done = S.et; finishLine(ME); } } else { S.ring = 1; ME.anim = .5; tone(150, .1, 'square', .04); show('Slipped! 💦', .5); } } }
+addEventListener('keydown', e => { if (e.repeat) return; if (e.code === 'ArrowLeft' || e.code === 'KeyA') input('L'); if (e.code === 'ArrowRight' || e.code === 'KeyD') input('R'); if (e.code === 'Space' || e.code === 'Enter') input('A'); });
+$('gl').addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && S.ev !== 'truck') input('A'); });
+function newZone() { const w = { easy: .2, normal: .15, hard: .11 }[diff()] * (ME.stage ? .85 : 1); S.zone = [.25 + Math.random() * (.7 - w), w]; $('zone').style.left = (S.zone[0] * 100) + '%'; $('zone').style.width = (S.zone[1] * 100) + '%'; }
+function finishLine(a) { a.place = 1 + A.filter(b => b !== a && b.done && b.done <= a.done).length; if (a.me) show(`${['', '🥇', '🥈', '🥉', '4th'][a.place]} ${a.done.toFixed(1)}s`, 1.4); }
+function endEvent() { S.phase = 'end'; S.endT = 2.8; let order;
+  if (S.ev === 'log') order = [...A].sort((a, b) => b.reps - a.reps); else { const key = a => a.done || 999 - (S.ev === 'truck' ? -a.z : a.flips); order = [...A].sort((a, b) => key(a) - key(b)); }
+  order.forEach((a, k) => a.pts += [4, 3, 2, 1][k]); const me = order.indexOf(ME) + 1; $('pts').textContent = ME.pts; FANS.forEach(f => f.cheer(2));
+  if (S.ev === 'truck' && ME.done) { const b = LS.get('smPull', 0); if (!b || ME.done < b) LS.set('smPull', +ME.done.toFixed(1)); post('smpull', +ME.done.toFixed(1), ME.done.toFixed(1) + 's'); }
+  show(`${EVN[S.ev]}: ${['', '🥇 1st', '🥈 2nd', '🥉 3rd', '4th'][me]}<small>${order.map(a => (a.me ? 'You' : a.name) + ' ' + (S.ev === 'log' ? a.reps + ' reps' : a.done ? a.done.toFixed(1) + 's' : '—')).join(' · ')}</small>`, 2.6); $('meter').style.display = 'none'; $('ringUI').style.display = 'none'; }
+function endContest() { S.mode = 'over'; P.show(false); const order = [...A].sort((a, b) => b.pts - a.pts), place = order.indexOf(ME) + 1, win = place === 1;
+  const coins = Math.round(([0, 90, 55, 35, 20][place]) * { easy: .7, normal: 1, hard: 1.5 }[diff()]); pay(coins, 'Strongman Rivals'); const r = LS.get('smRec', { w: 0, g: 0 }); r.g++; if (win) { r.w++; post('smwins', 1, 'win'); } LS.set('smRec', r); result('strongman', { win, place, score: ME.pts, diff: diff() });
+  show(win ? '🏆 Strongest in the arena!' : `You finished ${['', '1st', '2nd', '3rd', '4th'][place]}`, 2.4); S.after = 2.8;
+  S.endHtml = `<b style="font-size:20px;color:${win ? '#fde047' : '#fff'}">${win ? '🏆 Champion!' : 'Place ' + place}</b> · ${ME.pts} pts · +${coins} coins<br>${order.map(a => (a.me ? 'You' : a.name) + ' ' + a.pts).join(' · ')}<br>Contests won: ${r.w} of ${r.g}`; }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(), camL = new THREE.Vector3(), v3 = new THREE.Vector3(), p1 = new THREE.Vector3(), p2 = new THREE.Vector3(); let idle = 0;
+function step(dt) { S.t += dt; for (const f of FANS) f.update(S.t, dt); const d = D[diff()];
+  if (S.mode === 'menu') { idle += dt; A.forEach(a => { a.C.g.position.set(laneX(a.i), 0, 0); a.C.g.rotation.y = 0; drive(a.C, dt, 0, a.me ? 'handsHips' : 'none'); a.tag.style.display = 'none'; }); rope.forEach(r => r.visible = false); camera.position.set(Math.sin(idle * .15) * 8, 3, 9); camera.lookAt(0, 1.2, 0); return; }
+  if (S.mode === 'over') { S.after -= dt; if (S.after <= 0) { S.mode = 'menu'; menu(true); $('rec').innerHTML = S.endHtml; } }
+  if (S.mode === 'play') {
+    if (S.phase === 'ready') { const b = Math.ceil(S.cd); S.cd -= dt; if (Math.ceil(S.cd) !== b && S.cd > 0 && S.cd < 1.6) tone(440, .08, 'square', .04); if (S.cd <= 0) { S.phase = 'go'; S.et = 0; show('GO! 💪', .6); tone(880, .3, 'square', .05); FANS.forEach(f => f.cheer(1.2)); if (S.ev === 'log') { newZone(); S.mk = 0; S.mt = 0; $('meter').style.display = 'block'; } if (S.ev === 'tire') { S.ring = 1; $('ringUI').style.display = 'block'; } } }
+    else if (S.phase === 'go') { S.et += dt;
+      if (S.ev === 'truck') { for (const a of A) { if (a.done) { a.v = lerp(a.v, 0, dt * 3); continue; } if (a.me) a.v = Math.max(0, a.v - dt * (.35 + a.v * .22)); else a.v = lerp(a.v, a.cpu.pull * (.75 + Math.sin(S.et * 1.3 + a.i) * .12), dt * .8); a.z -= a.v * dt; if (-a.z >= LEN) { a.z = -LEN; a.done = S.et; finishLine(a); } }
+        $('tm').textContent = S.et.toFixed(1); $('rp').textContent = Math.round(-ME.z); if (A.every(a => a.done) || S.et > 45) { for (const a of A) if (!a.done) a.done = 0; endEvent(); } }
+      if (S.ev === 'log') { const left = 40 - S.et; S.mt += dt * ({ easy: .8, normal: 1.05, hard: 1.35 }[diff()] + ME.stage * .15); S.mk = 1 - Math.abs(1 - (S.mt % 2)); $('mk').style.left = (S.mk * 100) + '%'; $('tm').textContent = Math.max(0, Math.ceil(left)); $('rp').textContent = ME.reps;
+        for (const a of A) if (!a.me) { const target = a.cpu.reps * S.et / 40; if (a.reps < Math.floor(target)) { a.reps++; a.anim = .7; } } if (left <= 0) endEvent(); }
+      if (S.ev === 'tire') { S.ring = Math.max(0, S.ring - dt * { easy: .8, normal: 1, hard: 1.25 }[diff()]); if (S.ring <= 0) S.ring = 1; $('ringO').style.inset = ((1 - S.ring) * 72) + 'px'; $('tm').textContent = S.et.toFixed(1); $('rp').textContent = ME.flips;
+        for (const a of A) if (!a.me && !a.done) { a.ct = (a.ct || 0) + dt; if (a.ct > a.cpu.flipT) { a.ct = 0; a.flips++; a.anim = .8; if (a.flips >= 8) { a.done = S.et; finishLine(a); } } }
+        if (A.every(a => a.done) || S.et > 60) endEvent(); } }
+    else if (S.phase === 'end') { S.endT -= dt; if (S.endT <= 0) { if (S.k < 2) beginEvent(S.k + 1); else endContest(); } } }
+  // bodies and props
+  for (const a of A) { const x = laneX(a.i); a.anim = a.anim > 0 ? a.anim - dt : Math.min(0, a.anim + dt); let pose = 'none', spd = 0, clip = 'idle';
+    if (S.ev === 'truck') { a.C.g.position.set(x, 0, a.z); a.C.g.rotation.y = Math.PI; pose = S.phase === 'go' && !a.done ? 'pull' : a.done && S.phase !== 'ready' ? 'cheer' : 'pull'; spd = a.v; clip = a.v > .15 ? 'walk' : 'idle';
+      TRUCKS[a.i].position.z = a.z + 3.2; p1.set(x, 1.05, a.z + .1); p2.set(x, .6, a.z + 3.1); rope[a.i].geometry.setFromPoints([p1, p2]); }
+    else if (S.ev === 'log') { a.C.g.position.set(x, 0, 0); a.C.g.rotation.y = 0; const lift = a.me ? (a.anim < 0 ? 0 : a.stage === 1 ? 1 : a.anim > 0 ? 2 : 0) : (a.anim > .35 ? 2 : a.anim > 0 ? 1 : 0);
+      pose = lift === 2 ? 'press' : lift === 1 ? 'rack' : 'squatGrip'; const L = LOGS[a.i], ty = lift === 2 ? 2.15 : lift === 1 ? 1.45 : .32; L.position.y = lerp(L.position.y, ty, Math.min(1, dt * 12)); L.position.z = lift ? .3 : .45; }
+    else { const T = TIRES[a.i], u = a.anim > 0 ? 1 - a.anim / .8 : 0, base = -1 - a.flips * 1.4; a.C.g.position.set(x, 0, base + (a.anim > 0 ? -u * 1.4 : 0) + .9); a.C.g.rotation.y = Math.PI; pose = a.anim > .4 ? 'squatGrip' : a.anim > 0 ? 'press' : a.done ? 'cheer' : 'squatGrip';
+      T.rotation.x = Math.PI / 2 - (a.anim > 0 ? u * Math.PI : 0); T.position.set(x, .32 + Math.sin(u * Math.PI) * .7, base - (a.anim > 0 ? u * 1.4 : 0)); if (a.anim <= 0) T.position.z = base; }
+    drive(a.C, dt, spd, pose, { clip, rate: clip === 'walk' ? .7 : 1 });
+    tg.place(a.tag, camera, a.C.g.position.x, 2.3, a.C.g.position.z, a.me ? '▼ YOU' : a.name + (S.ev === 'log' ? ' · ' + a.reps : ''), a.me ? '#fde047' : '#fff'); }
+  // camera
+  const tall = H() > W(), mz = S.ev === 'truck' ? ME.z : S.ev === 'tire' ? -1 - ME.flips * 1.4 : 0;
+  if (S.ev === 'log') { camP.set(laneX(1) + 1.2, tall ? 2.3 : 2.1, tall ? 5.6 : 4.6); camL.set(laneX(1) + .3, 1.3, 0); }
+  else { camP.set(laneX(1) + (tall ? 5 : 5.5), tall ? 5.2 : 3.6, mz - (tall ? 10 : 7.5)); camL.set(laneX(1) - .5, 1, mz + 1.5); }
+  camera.position.lerp(camP, Math.min(1, dt * 3)); camera.lookAt(camL); }
+G.ready(); run(G, step);
+if (TEST) window.__G = { get S() { return S; }, A, ME, start, step, input };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

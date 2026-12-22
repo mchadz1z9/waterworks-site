@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Drop Four</title>
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#140d08;--bgc:#140d08;--acc:#ef4444;--m1:#ef444455;--m2:#140d08ee;--b1:#ef4444;--b2:#f59e0b}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Setting up the game table… 🔴</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script><script>/* show the menu straight away and load the 3D world behind it: taps on the menu wait, then run the moment it's ready */(function(){var l=document.getElementById('load');if(!l)return;l.classList.add('mini');var q=[],ready=false;function hint(){var m=document.getElementById('menu');if(!m)return;var b=m.querySelector('.box')||m,h=document.getElementById('ldHint');if(!h){h=document.createElement('div');h.id='ldHint';b.appendChild(h);}h.textContent='\u23f3 Starting as soon as the 3D world is loaded\u2026';}document.addEventListener('click',function(e){if(ready||!document.getElementById('load'))return;var m=document.getElementById('menu'),t=e.target.closest&&e.target.closest('button,[data-d],[data-m]');if(!m||!t||!m.contains(t))return;e.preventDefault();e.stopImmediatePropagation();q.push(t);hint();},true);var mo=new MutationObserver(function(){if(document.getElementById('load'))return;mo.disconnect();ready=true;var h=document.getElementById('ldHint');if(h)h.remove();setTimeout(function(){q.forEach(function(t){try{t.click()}catch(e){}})},60);});mo.observe(document.body,{childList:true,subtree:true});})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="hud" style="display:none"><span class="pill" id="turn">🔴 Your turn</span><span class="pill">🔴 <b id="wA">0</b> – <b id="wB">0</b> 🟡</span></div>
+<div id="menu"><div class="box">
+  <h1>DROP FOUR</h1>
+  <p>The classic four-in-a-row board game on a real wooden table. Drop your 🔴 discs into the columns and get <b>four in a row</b> (across, up and down, or diagonal) before the other player does. Play the computer or a friend on the same device.</p>
+  <div class="row"><button class="btn ghost" data-d="easy">Easy</button><button class="btn ghost" data-d="normal">Normal</button><button class="btn ghost" data-d="hard">Hard</button></div>
+  <div class="row"><button class="btn" id="pC">🤖 vs Computer</button><button class="btn" id="p2" style="--b1:#f59e0b;--b2:#ef4444">👥 2 Players</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys">Tap or click a column to drop a disc · keys <b>1–7</b>, or <b>←/→</b> then <b>Space</b></p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { boot, sun, menu, difficulty, run, woodTex, canvasTex, $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys, THREE, hash, clamp, lerp, touch, W, H } from './rf/play.js';
+
+const G = await boot({ night: true, people: false, fov: 42, exposure: .85, envI: .55, bg: '#120c08', bloom: .25 });
+const { scene, camera } = G;
+const COLS = 7, ROWS = 6, CELL = 1, BX = c => (c - 3) * CELL, BY = r => .62 + r * CELL;   // r = 0 is the bottom row
+
+/* ---------- the room and the table ---------- */
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ map: woodTex([6, 6], 24), roughness: .6, color: '#8f6a4c' })); floor.rotation.x = -Math.PI / 2; floor.position.y = -3.2; floor.receiveShadow = true; scene.add(floor);
+const tableM = new THREE.MeshPhysicalMaterial({ map: woodTex([2, 1], 18), color: '#a0623a', roughness: .35, clearcoat: .6, clearcoatRoughness: .2 });
+const table = new THREE.Mesh(new THREE.BoxGeometry(12, .25, 6), tableM); table.position.set(0, -.13, 0); table.castShadow = table.receiveShadow = true; scene.add(table);
+for (const [x, z] of [[-5.5, -2.6], [5.5, -2.6], [-5.5, 2.6], [5.5, 2.6]]) { const l = new THREE.Mesh(new THREE.BoxGeometry(.3, 3, .3), tableM); l.position.set(x, -1.75, z); scene.add(l); }
+const wallT = canvasTex(512, 256, (x, w, h) => { x.fillStyle = '#3b2a22'; x.fillRect(0, 0, w, h); for (let i = 0; i < w; i += 24) { x.fillStyle = i % 48 ? '#43302a' : '#382720'; x.fillRect(i, 0, 24, h); } }, [6, 1]);
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(40, 14), new THREE.MeshStandardMaterial({ map: wallT, roughness: .9 })); wall.position.set(0, 3.8, -8); scene.add(wall);
+// a warm hanging lamp
+const lamp = new THREE.Mesh(new THREE.ConeGeometry(1.2, .8, 32, 1, true), new THREE.MeshStandardMaterial({ color: '#1f2937', side: THREE.DoubleSide, metalness: .5 })); lamp.position.set(0, 9, 1); scene.add(lamp);
+const bulb = new THREE.Mesh(new THREE.SphereGeometry(.25, 16, 12), new THREE.MeshBasicMaterial({ color: '#fff3d6', toneMapped: false })); bulb.position.set(0, 8.6, 1); scene.add(bulb);
+const warm = new THREE.PointLight('#ffd9a0', 55, 30, 1.6); warm.position.set(0, 8.4, 1); warm.castShadow = true; warm.shadow.mapSize.set(1024, 1024); scene.add(warm);
+scene.add(new THREE.HemisphereLight('#ffe8cc', '#2a1a10', .3));
+sun(G, { color: '#ffe6c7', i: .8, pos: [-4, 10, 8], size: 7 });
+
+/* ---------- the board: a plastic frame with round holes ---------- */
+const frameShape = new THREE.Shape(); frameShape.moveTo(-3.75, 0); frameShape.lineTo(3.75, 0); frameShape.lineTo(3.75, 6.25); frameShape.lineTo(-3.75, 6.25); frameShape.closePath();
+for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS; r++) { const h = new THREE.Path(); h.absarc(BX(c), BY(r) - .0, .41, 0, Math.PI * 2, true); frameShape.holes.push(h); }
+const frameM = new THREE.MeshPhysicalMaterial({ color: '#1e3a8a', roughness: .35, clearcoat: .6, clearcoatRoughness: .15 });
+for (const z of [-.19, .19]) { const f = new THREE.Mesh(new THREE.ExtrudeGeometry(frameShape, { depth: .08, bevelEnabled: true, bevelSize: .02, bevelThickness: .02, bevelSegments: 2, curveSegments: 24 }), frameM); f.position.z = z - .04; f.castShadow = true; f.receiveShadow = true; scene.add(f); }
+for (const s of [-1, 1]) { const side = new THREE.Mesh(new THREE.BoxGeometry(.14, 6.3, .5), frameM); side.position.set(s * 3.8, 3.1, 0); side.castShadow = true; scene.add(side); const foot = new THREE.Mesh(new THREE.BoxGeometry(.5, .14, 1.8), frameM); foot.position.set(s * 3.8, .07, 0); foot.castShadow = true; scene.add(foot); }
+{ const base = new THREE.Mesh(new THREE.BoxGeometry(7.7, .1, .5), frameM); base.position.set(0, .05, 0); scene.add(base); }
+
+/* ---------- discs ---------- */
+const discG = new THREE.CylinderGeometry(.39, .39, .22, 36); discG.rotateX(Math.PI / 2);
+const RED = new THREE.MeshPhysicalMaterial({ color: '#dc2626', roughness: .3, clearcoat: .7 }), YEL = new THREE.MeshPhysicalMaterial({ color: '#facc15', roughness: .3, clearcoat: .7 });
+const ghost = new THREE.Mesh(discG, RED.clone()); ghost.material.transparent = true; ghost.material.opacity = .55; ghost.position.set(0, 7, 0); scene.add(ghost); ghost.visible = false;
+let B, DISCS = [], S = { mode: 'menu', t: 0 };
+function clearBoard() { for (const d of DISCS) scene.remove(d.m); DISCS = []; B = Array.from({ length: COLS }, () => []); }
+
+/* ---------- rules + computer player ---------- */
+const at = (b, c, r) => (c >= 0 && c < COLS && r >= 0 && r < ROWS) ? (b[c][r] || 0) : -1;
+function winLine(b, p) { for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS; r++) for (const [dc, dr] of [[1, 0], [0, 1], [1, 1], [1, -1]]) { let k = 0; while (k < 4 && at(b, c + dc * k, r + dr * k) === p) k++; if (k === 4) return [0, 1, 2, 3].map(i => [c + dc * i, r + dr * i]); } return null; }
+function score(b, p) { let s = 0; const o = 3 - p; for (let r = 0; r < ROWS; r++) if (b[3][r] === p) s += 3;
+  for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS; r++) for (const [dc, dr] of [[1, 0], [0, 1], [1, 1], [1, -1]]) { let mine = 0, theirs = 0, empty = 0;
+    for (let k = 0; k < 4; k++) { const v = at(b, c + dc * k, r + dr * k); if (v === -1) { mine = -9; break; } if (v === p) mine++; else if (v === o) theirs++; else empty++; }
+    if (mine < 0) continue; if (mine === 4) s += 1000; else if (mine === 3 && empty === 1) s += 6; else if (mine === 2 && empty === 2) s += 2; if (theirs === 3 && empty === 1) s -= 8; }
+  return s; }
+// did the disc just placed at column c (top of that column) make four?
+function fourAt(b, c) { const r = b[c].length - 1, p = b[c][r]; for (const [dc, dr] of [[1, 0], [0, 1], [1, 1], [1, -1]]) { let n = 1; for (const s of [1, -1]) { let k = 1; while (at(b, c + dc * k * s, r + dr * k * s) === p) { n++; k++; } } if (n >= 4) return true; } return false; }
+function negamax(b, depth, a, beta, p, last) { if (last >= 0 && fourAt(b, last)) return -100000 - depth; const moves = [3, 2, 4, 1, 5, 0, 6].filter(c => b[c].length < ROWS); if (!moves.length) return 0; if (depth === 0) return score(b, p) - score(b, 3 - p);
+  let best = -1e9; for (const c of moves) { b[c].push(p); const v = -negamax(b, depth - 1, -beta, -a, 3 - p, c); b[c].pop(); if (v > best) best = v; if (v > a) a = v; if (a >= beta) break; } return best; }
+function cpuMove() { const d = { easy: 1, normal: 3, hard: 5 }[diff()], p = 2; const moves = [3, 2, 4, 1, 5, 0, 6].filter(c => B[c].length < ROWS);
+  if (diff() === 'easy' && Math.random() < .35) return moves[Math.floor(Math.random() * moves.length)];
+  let best = -1e9, pick = moves[0]; for (const c of moves) { B[c].push(p); const v = (fourAt(B, c) ? 1e6 : -negamax(B, d, -1e9, 1e9, 1, c)) + (Math.random() - .5) * (diff() === 'easy' ? 6 : .5); B[c].pop(); if (v > best) { best = v; pick = c; } } return pick; }
+
+/* ---------- play ---------- */
+const diff = difficulty('normal', 'df');
+function start(two) { menu(false); clearBoard(); S = { mode: 'play', t: 0, two, turn: 1, col: 3, busy: 0, wA: S.wA || 0, wB: S.wB || 0, moves: 0 }; ghost.visible = true; turnText(); show(two ? '👥 Red goes first' : '🔴 You go first', 1); }
+$('pC').onclick = () => { S.wA = S.wB = 0; start(false); }; $('p2').onclick = () => { S.wA = S.wB = 0; start(true); }; $('lb').onclick = () => showBoards();
+boards('dropfour', [['d4wins', '🔴 Drop Four · wins vs computer', 'sum']]);
+{ const r = LS.get('d4Rec', null); if (r) $('rec').innerHTML = `Record vs computer: <b>${r.w}</b> wins · ${r.l} losses · ${r.d} draws`; }
+function turnText() { $('turn').textContent = S.mode !== 'play' ? '' : S.two ? (S.turn === 1 ? '🔴 Red to play' : '🟡 Yellow to play') : (S.turn === 1 ? '🔴 Your turn' : '🟡 Computer thinking…'); $('wA').textContent = S.wA; $('wB').textContent = S.wB; ghost.material.color.copy(S.turn === 1 ? RED.color : YEL.color); }
+function drop(c) { if (S.mode !== 'play' || S.busy || c < 0 || c >= COLS || B[c].length >= ROWS) return false; if (!S.two && S.turn !== 1) return false;
+  const p = S.turn, r = B[c].length; B[c].push(p); const m = new THREE.Mesh(discG, p === 1 ? RED : YEL); m.castShadow = true; m.position.set(BX(c), 7.2, 0); scene.add(m); DISCS.push({ m, c, r, y: 7.2, vy: 0, ty: BY(r), done: false }); S.busy = 1; S.moves++; tone(440, .05, 'sine', .03); return true; }
+function afterDrop() { const p = S.turn, line = winLine(B, p); if (line) return end(p, line); if (B.every(col => col.length >= ROWS)) return end(0, null); S.turn = 3 - p; turnText();
+  if (!S.two && S.turn === 2) { S.think = .45; } }
+function end(p, line) { S.mode = 'over'; ghost.visible = false; if (line) for (const [c, r] of line) { const d = DISCS.find(x => x.c === c && x.r === r); if (d) { d.m.material = d.m.material.clone(); d.m.material.emissive = new THREE.Color(p === 1 ? '#ff4040' : '#ffe066'); d.m.material.emissiveIntensity = .9; d.glow = 1; } }
+  let msg; if (!p) msg = "It's a draw! 🤝"; else if (S.two) msg = p === 1 ? '🔴 Red wins!' : '🟡 Yellow wins!'; else msg = p === 1 ? '🏆 You win!' : '🤖 The computer wins';
+  if (p === 1) S.wA++; else if (p === 2) S.wB++; show(msg, 2.2); tone(p === 1 || S.two ? 784 : 220, .5, 'triangle', .06);
+  if (!S.two) { const r = LS.get('d4Rec', { w: 0, l: 0, d: 0 }); if (p === 1) r.w++; else if (p === 2) r.l++; else r.d++; LS.set('d4Rec', r); const coins = p === 1 ? { easy: 15, normal: 35, hard: 70 }[diff()] : p === 0 ? 8 : 3; pay(coins, 'Drop Four'); if (p === 1) post('d4wins', 1, 'win'); result('dropfour', { win: p === 1, diff: diff() });
+    S.endHtml = `<b style="font-size:20px;color:${p === 1 ? '#fde047' : '#fff'}">${msg}</b> · +${coins} coins<br>Record: ${r.w} wins · ${r.l} losses · ${r.d} draws`; }
+  else S.endHtml = `<b style="font-size:20px;color:#fde047">${msg}</b> · 🔴 ${S.wA} – ${S.wB} 🟡`;
+  turnText(); S.after = 2.6; }
+// pointer: pick the column under the finger or mouse
+const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), m2 = new THREE.Vector2(), hp = new THREE.Vector3();
+const colAt = (x, y) => { m2.set(x / W() * 2 - 1, -y / H() * 2 + 1); ray.setFromCamera(m2, camera); if (!ray.ray.intersectPlane(plane, hp)) return -1; return Math.floor(hp.x / CELL + 3.5); };
+addEventListener('pointermove', e => { if (S.mode === 'play') { const c = colAt(e.clientX, e.clientY); if (c >= 0 && c < COLS) S.col = c; } });
+$('gl').addEventListener('pointerup', e => { if (S.mode !== 'play') return; const c = colAt(e.clientX, e.clientY); if (c >= 0 && c < COLS) { S.col = c; drop(c); } });
+addEventListener('keydown', e => { if (S.mode !== 'play' || e.repeat) return; const n = +e.key; if (n >= 1 && n <= 7) { S.col = n - 1; drop(n - 1); } if (e.code === 'ArrowLeft') S.col = Math.max(0, S.col - 1); if (e.code === 'ArrowRight') S.col = Math.min(6, S.col + 1); if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowDown') drop(S.col); });
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(), v3 = new THREE.Vector3(); let idle = 0;
+function step(dt) { S.t += dt;
+  for (const d of DISCS) { if (d.done) { if (d.glow) d.m.material.emissiveIntensity = .5 + Math.sin(S.t * 8) * .4; continue; } d.vy -= 30 * dt; d.y += d.vy * dt; if (d.y <= d.ty) { d.y = d.ty; if (d.vy < -3) { d.vy = -d.vy * .25; tone(160 + d.r * 20, .05, 'square', .03); } else { d.vy = 0; d.done = true; S.busy = 0; if (S.mode === 'play') afterDrop(); } } d.m.position.y = d.y; }
+  if (S.mode === 'play' && !S.two && S.turn === 2 && !S.busy) { S.think -= dt; if (S.think <= 0) { const c = cpuMove(); S.turn = 2; const keep = S.two; S.two = true; drop(c); S.two = keep; } }
+  if (S.mode === 'over') { S.after -= dt; if (S.after <= 0) { S.mode = 'menu'; menu(true); $('rec').innerHTML = S.endHtml; } }
+  ghost.position.x = lerp(ghost.position.x, BX(S.col), Math.min(1, dt * 14)); ghost.position.y = 7.15 + Math.sin(S.t * 4) * .05; ghost.visible = S.mode === 'play' && !S.busy && (S.two || S.turn === 1);
+  const tall = H() > W();
+  if (S.mode === 'menu') { idle += dt; camP.set(Math.sin(idle * .15) * 6, 5.5, 11 + Math.cos(idle * .15) * 2); }
+  else camP.set(0, tall ? 4.4 : 4.1, tall ? 17 : 11.2);
+  camera.position.lerp(camP, Math.min(1, dt * 3)); camera.lookAt(0, 3.3, 0); }
+G.ready(); for (const m of [RED, YEL, ghost.material]) m.envMapIntensity = G.envI; run(G, step);
+if (TEST) window.__G = { get S() { return S; }, get B() { return B; }, start, step, drop, cpuMove };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
