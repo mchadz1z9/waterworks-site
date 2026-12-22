@@ -302,7 +302,9 @@ export class Match {
       if (Math.min(dp, dpk) < .75 && c.deke <= 0) { const pr = .36 + (sk.p.r.def - c.p.r.hand) / 180 + (sk.team === this.user ? .06 : (this.df.ai - .75) * .3 - (c.team === this.user ? (1 - this.df.ai) * .25 : 0)); if (Math.random() < pr) { this.loose(c, sk); this.say(pick([`Poke check by ${this.name(sk)}!`, `${this.name(sk)} knocks it away.`, `Great stick from ${this.name(sk)}.`]), 1.6); return; } }
       const db = Math.hypot(c.x - rx, c.z - rz); if (db < .8 && Math.random() < (this.cfg.pens === false ? 0 : .04)) { this.trip(c); this.penalty(sk, 'Tripping'); } }
     else if (!c && !P.owner) { const dp = Math.hypot(P.x - rx, P.z - rz); if (dp < .8 && P.y < .5) { P.vx = fx * 4 + (Math.random() - .5) * 2; P.vz = fz * 4 + (Math.random() - .5) * 2; P.last = sk; P.lastT = sk.team; this.clearIcing(); } } }
-  bodyCheck(sk) { if (sk.chk > 0) return; sk.chk = .42; sk.act = 'check'; sk.actT = 0; const [fx, fz] = this.fwd(sk); const v = Math.hypot(sk.vx, sk.vz); const b = Math.min(2.2, 9.6 - v); if (b > 0) { const dx = sk.vx / (v || 1), dz = sk.vz / (v || 1); sk.vx += (v > .5 ? dx : fx) * b; sk.vz += (v > .5 ? dz : fz) * b; } }
+  bodyCheck(sk) { if (sk.chk > 0) return; sk.chk = .5; sk.act = 'check'; sk.actT = 0; let [fx, fz] = this.fwd(sk);
+    { let best = null, bd = 9; for (const o of this.onIce(this.T[1 - sk.team])) { if (o.down > 0) continue; const dx = o.x - sk.x, dz = o.z - sk.z, d = Math.hypot(dx, dz); if (d > 3.6) continue; const ahead = (dx * fx + dz * fz) / (d || 1); if (ahead < .35 && d > 1.6) continue; if (d < bd) { bd = d; best = o; } }
+      if (best) { const dx = best.x - sk.x, dz = best.z - sk.z, d = Math.hypot(dx, dz) || 1, v0 = Math.max(4.5, Math.hypot(sk.vx, sk.vz)); fx = dx / d; fz = dz / d; sk.vx = fx * v0; sk.vz = fz * v0; sk.ry = Math.atan2(fx, fz); } } const v = Math.hypot(sk.vx, sk.vz); const b = Math.min(2.2, 9.6 - v); if (b > 0) { const dx = sk.vx / (v || 1), dz = sk.vz / (v || 1); sk.vx += (v > .5 ? dx : fx) * b; sk.vz += (v > .5 ? dz : fz) * b; } }
   trip(v) { v.down = 1.1; v.act = 'down'; v.actT = 0; if (this.puck.owner === v) this.loose(v, null); }
   loose(c, by) { const P = this.puck; P.owner = null; P.cd = 0; const a = Math.random() * 6.28; P.vx = c.vx * .6 + Math.cos(a) * 3; P.vz = c.vz * .6 + Math.sin(a) * 3; P.last = by || c; P.lastT = (by || c).team; c.cd = .5; if (by) by.cd = 0; this.clearIcing(); }
 
@@ -335,9 +337,11 @@ export class Match {
       const tgt = this.spot(sk); tx = tgt[0]; tz = tgt[1]; sprint = tgt[2]; face = tgt[3];
       // defensive actions when the carrier is close
       const c = P.owner; if (c && c.team !== sk.team && sk.think <= 0) { sk.think = rand(.12, .3) / k; const dd = Math.hypot(c.x - sk.x, c.z - sk.z);
-        const v = Math.hypot(sk.vx, sk.vz); if (dd < 2.4 && v > 5.5 && Math.random() < .3 * k && this.cfg.hits !== false) this.bodyCheck(sk); else if (dd < 1.7 && Math.random() < .3 * k) this.pokeCheck(sk); }
+        const cbd = boards(c.x, c.z, 1.4); if (cbd && dd < 1.4 && sk.chk <= 0) { sk.standOff = .6; sk.sx = c.x + cbd.nx * 1.5; sk.sz = c.z + cbd.nz * 1.5; }
+        const v = Math.hypot(sk.vx, sk.vz); if (dd < 2.4 && v > 5.5 && Math.random() < .17 * k && this.cfg.hits !== false) this.bodyCheck(sk); else if (dd < 1.7 && Math.random() < .3 * k) this.pokeCheck(sk); }
       // shot blocking: defenders slide into the lane (just stand in it)
     }
+    if (sk.standOff > 0 && P.owner && P.owner.team !== sk.team) { sk.standOff -= dt; tx = sk.sx; tz = sk.sz; }
     tx = clamp(tx, -RL + 1.3, RL - 1.3); tz = clamp(tz, -RW + 1.2, RW - 1.2);
     { const cb = boards(tx, tz, 1.3); if (cb) { tx += cb.nx * cb.pen; tz += cb.nz * cb.pen; } }
     for (const sg of [-1, 1]) { const a2 = (tx - sg * GLX) * sg; if (a2 > -.6 && a2 < GD + .6 && Math.abs(tz) < GW + .6) { if (!has) tz = Math.sign(tz || 1) * (GW + .8); } }
@@ -396,14 +400,14 @@ export class Match {
     if (sk.down > 0) { sk.down -= dt; sk.vx *= 1 - 2.5 * dt; sk.vz *= 1 - 2.5 * dt; if (sk.down <= 0) { sk.act = 'skate'; } }
     else if (sk.act !== 'skate' && sk.act !== 'wind' && sk.act !== 'fo' && sk.actT > (sk.act === 'cel' ? 2.6 : .45)) sk.act = 'skate';
     const spr = c.sprint && sk.stam > .15 ? 1 : 0;
-    const top = (6.2 + r.spd * .032) * (spr ? 1.12 : 1) * (.82 + sk.stam * .18) * (has ? .94 : 1) * (sk.act === 'wind' ? .7 : 1) * (this.phase === 'so' ? 1 : 1);
+    const top = (6.9 + r.spd * .036) * (spr ? 1.12 : 1) * (.82 + sk.stam * .18) * (has ? .94 : 1) * (sk.act === 'wind' ? .7 : 1) * (this.phase === 'so' ? 1 : 1);
     sk.stam = clamp(sk.stam - dt * (spr ? .05 : Math.hypot(sk.vx, sk.vz) > 6 ? .012 : -.02) * (1.4 - r.end / 120), 0, 1);
     let ax = 0, az = 0; const v = Math.hypot(sk.vx, sk.vz);
     if (sk.down <= 0 && c.m > .05) { const tvx = c.x * top * c.m, tvz = c.z * top * c.m; let dvx = tvx - sk.vx, dvz = tvz - sk.vz; const dv = Math.hypot(dvx, dvz);
-      const reverse = v > 3 && (c.x * sk.vx + c.z * sk.vz) / v < -.3; const acc = reverse ? 13 : (3 + r.spd * .038) * (spr ? 1.15 : 1);
+      const reverse = v > 3 && (c.x * sk.vx + c.z * sk.vz) / v < -.3; const acc = reverse ? 14 : (3.6 + r.spd * .042) * (spr ? 1.15 : 1);
       const k = Math.min(1, acc * dt / (dv || 1)); ax = dvx * k; az = dvz * k; sk.vx += ax; sk.vz += az;
       if (reverse && v > 4.5) this.spray(sk, v);
-      sk.amp = lerp(sk.amp, reverse ? .2 : clamp(dv / 3 + .25, .3, 1), Math.min(1, dt * 6)); }
+      sk.amp = lerp(sk.amp, reverse ? .2 : clamp(Math.max(dv / 3 + .25, v / top * .9 * c.m), .3, 1), Math.min(1, dt * 6)); }
     else { const f = 1 - (sk.down > 0 ? 2 : .5) * dt; sk.vx *= f; sk.vz *= f; sk.amp = lerp(sk.amp, 0, Math.min(1, dt * 3)); }
     sk.x += sk.vx * dt; sk.z += sk.vz * dt; sk.spd = Math.hypot(sk.vx, sk.vz);
     // boards
@@ -415,15 +419,19 @@ export class Match {
     let want = sk.ry; if (sk.act === 'fo') want = sk.ry; else if (c.face != null && sk !== this.ctrl) want = Math.atan2(c.face - sk.x, this.puck.z - sk.z);
     else if (sk.spd > .9) want = Math.atan2(sk.vx, sk.vz); else if (sk !== this.ctrl) want = Math.atan2(this.puck.x - sk.x, this.puck.z - sk.z);
     if (has && sk.spd > .5) want = Math.atan2(sk.vx, sk.vz);
-    sk.ry += wrapA(want - sk.ry) * Math.min(1, dt * (sk.spd > 6 ? 6 : 10));
-    sk.ph += dt * (1.4 + sk.spd * .3) * (sk.amp > .1 ? 1 : .3);
+    const ry0 = sk.ry; sk.ry += wrapA(want - sk.ry) * Math.min(1, dt * (sk.spd > 6 ? 6 : 10)); if (dt > 0) sk.turn = lerp(sk.turn || 0, wrapA(sk.ry - ry0) / dt, Math.min(1, dt * 8));
+    sk.ph += dt * (1.6 + sk.spd * .34) * (sk.amp > .1 ? 1 : .3);
   }
   collide(dt) {
     const L = this.allSk.filter(s => s.on);
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j]; const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), R = .9;
-      if (d < R && d > 1e-4) { const nx = dx / d, nz = dz / d, pen = R - d; a.x -= nx * pen / 2; a.z -= nz * pen / 2; b.x += nx * pen / 2; b.z += nz * pen / 2;
+      if (d < R && d > 1e-4) { const nx = dx / d, nz = dz / d, pen = R - d;
+        // whoever is against the boards doesn't get squashed into them, and the player you control can always slide free
+        let fa = .5; const ab = !!boards(a.x, a.z, .5), bb = !!boards(b.x, b.z, .5); if (ab && !bb) fa = .1; else if (bb && !ab) fa = .9; if (a === this.ctrl) fa = Math.min(fa, .25); else if (b === this.ctrl) fa = Math.max(fa, .75);
+        a.x -= nx * pen * fa; a.z -= nz * pen * fa; b.x += nx * pen * (1 - fa); b.z += nz * pen * (1 - fa);
+        for (const o of [a, b]) { const ob = boards(o.x, o.z, .45); if (ob) { o.x += ob.nx * ob.pen; o.z += ob.nz * ob.pen; } }
         const rv = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz; if (rv < 0) { const j2 = -rv * .6; a.vx -= nx * j2; a.vz -= nz * j2; b.vx += nx * j2; b.vz += nz * j2;
-          if (a.team !== b.team) { const hitter = a.chk > 0 ? a : b.chk > 0 ? b : null; if (hitter && -rv > 2.4) this.hit(hitter, hitter === a ? b : a, -rv); } } } }
+          if (a.team !== b.team) { const hitter = a.chk > 0 ? a : b.chk > 0 ? b : null; if (hitter && -rv > (hitter === this.ctrl ? 1.5 : 2.4)) this.hit(hitter, hitter === a ? b : a, Math.max(-rv, hitter === this.ctrl ? 3 : 0)); } } } }
     // skaters bounce off goalies
     for (const T of this.T) { const g = T.g; if (!g.on) continue; for (const s of L) { const dx = s.x - g.x, dz = s.z - g.z, d = Math.hypot(dx, dz); if (d < .8 && d > 1e-4) { s.x = g.x + dx / d * .8; s.z = g.z + dz / d * .8; const vn = s.vx * dx / d + s.vz * dz / d; if (vn < 0) { s.vx -= dx / d * vn * 1.2; s.vz -= dz / d * vn * 1.2; } } } }
   }
@@ -431,7 +439,7 @@ export class Match {
     const nearBoards = !!boards(v.x, v.z, 1.6), fromBehind = (Math.sin(v.ry) * (v.x - h.x) + Math.cos(v.ry) * (v.z - h.z)) / (this.dist(h, v) || 1) > .55;
     if (pow > 3.2 || Math.random() < .35) { this.trip(v); } else if (this.puck.owner === v && Math.random() < .7) this.loose(v, h);
     v.vx += (v.x - h.x) * pow * .6; v.vz += (v.z - h.z) * pow * .6; h.T.hits++; this.st(h.p.id).hits++;
-    noise(.14, .12); tone(90, .12, 'sine', .08); this.A.crowd.cheer(1.2); this.shake = .25;
+    noise(.14, .12); tone(90, .12, 'sine', .08); if (nearBoards) { noise(.3, .1); tone(60, .25, 'triangle', .06); } this.A.crowd.cheer(nearBoards ? 2 : 1.2); this.shake = nearBoards ? .4 : .25;
     this.say(pick([`BIG HIT by ${this.name(h)}!`, `${this.name(h)} lays out ${this.name(v)}!`, `${this.name(v)} gets rocked by ${this.name(h)}!`, `What a check from ${this.name(h)}!`]), 2, 1);
     if (this.cfg.pens !== false) { if (nearBoards && fromBehind && Math.random() < .3) this.penalty(h, 'Boarding'); else if (pow > 5.5 && Math.random() < .12) this.penalty(h, 'Charging'); else if (Math.random() < .015) this.penalty(h, 'Roughing'); } }
   spray(sk, v) { if (Math.random() > .5) return; const S = this.sprays; const p = S.next(); if (!p) return; const [fx, fz] = this.fwd(sk); p.position.set(sk.x + fx * .3, .05, sk.z + fz * .3); p.userData.v = [sk.vx * .3 + (Math.random() - .5) * 2, 1 + Math.random() * 1.5, sk.vz * .3 + (Math.random() - .5) * 2]; p.userData.t = .5; p.visible = true; if (Math.random() < .2) noise(.06, .015); }
@@ -448,10 +456,10 @@ export class Match {
     if (behind) { tx = nx - s * .25; tz = Math.sign(pz || 1) * (GW - .25); }
     else { const dx = px - nx, dz = pz - 0, d = Math.hypot(dx, dz) || 1, depth = clamp(.35 + d * .045, .45, 1.25); tx = nx + dx / d * depth; tz = dz / d * depth; tz = clamp(tz, -GW * 1.15, GW * 1.15); }
     if (g.react > 0 && P.shot && g.shotId === P.shot.id) { g.react -= dt; if (g.react <= 0) { // read the shot: slide to where it will cross
-        const tt = Math.max(.01, (Math.abs(g.x - P.x)) / Math.abs(P.vx || 1)), zc = P.z + P.vz * tt, yc = P.y + P.vy * tt - .5 * G9 * tt * tt; g.readZ = zc; g.readY = yc;
+        const tt = Math.max(.01, (Math.abs(g.x - P.x)) / Math.abs(P.vx || 1)), zc = P.z + P.vz * tt, yc = P.y + P.vy * tt - .5 * G9 * tt * tt, miss = (Math.random() + Math.random() + Math.random() - 1.5) * 1.4 * (.36 + (90 - gr.ref) * .008 + (P.shot.deke ? .15 : 0) + (P.shot.slap ? .06 : 0)); g.readZ = zc + miss; g.readY = yc;
         g.act = yc < .35 ? 'fly' : (zc - g.z) * s * -1 > 0 ? 'glove' : 'block'; if (yc < .35) g.act = 'fly'; g.actT = 0; } }
     if (g.readZ != null && g.react <= 0 && P.shot && g.shotId === P.shot.id) tz = clamp(g.readZ, -GW, GW);
-    const lat = 3.2 + gr.posi * .02 + (g.react <= 0 ? 1.4 : 0), dxg = tx - g.x, dzg = tz - g.z, dg = Math.hypot(dxg, dzg); if (dg > 1e-3) { const m = Math.min(dg, lat * dt); g.x += dxg / dg * m; g.z += dzg / dg * m; }
+    const lat = 2.4 + gr.posi * .015 + (g.react <= 0 && g.readZ != null ? .9 : 0), dxg = tx - g.x, dzg = tz - g.z, dg = Math.hypot(dxg, dzg); if (dg > 1e-3) { const m = Math.min(dg, lat * dt); g.x += dxg / dg * m; g.z += dzg / dg * m; }
     const wantR = Math.atan2(P.x - g.x, P.z - g.z); g.ry += wrapA(wantR - g.ry) * Math.min(1, dt * 8);
     if (g.act !== 'ready' && g.actT > .7 && !(P.owner === null && P.holdBy === g)) g.act = 'ready';
     // a slow puck in the crease gets covered
@@ -460,23 +468,25 @@ export class Match {
   /* is the puck passing the goalie's body right now? */
   saveCheck(g, prev) {
     const P = this.puck, T = g.T, nx = this.netX(T, true), s = Math.sign(nx); if (!g.on || g.saveDone && P.shot && g.shotId === P.shot.id) return;
-    const fx = g.x - nx, fz = g.z, fl = Math.hypot(fx, fz) || 1, ux = fx / fl, uz = fz / fl;          // out from the net through the goalie
+    // judge it along the puck's own path, so a goalie backing into his net can't let it slip through him
+    const pv = Math.hypot(P.vx, P.vz); if (pv < 1e-3) return; const ux = -P.vx / pv, uz = -P.vz / pv;
     const along = (P.x - g.x) * ux + (P.z - g.z) * uz, alongP = (prev[0] - g.x) * ux + (prev[1] - g.z) * uz;
     if (!(alongP > 0 && along <= 0)) return; const lat = (P.z - g.z) * ux - (P.x - g.x) * uz, al = Math.abs(lat), y = P.y, v = Math.hypot(P.vx, P.vz);
     if (al > 1.25 || y > 1.7 || v < 2.5) return;
     if (P.shot) g.saveDone = true;
     const ready = g.react <= 0, gloveSide = lat * -s > 0, gr = g.p.r;
     let reach = y < .35 ? (g.act === 'fly' ? .92 : .55) : y < .95 ? (gloveSide ? .85 : .78) : y < 1.3 ? (gloveSide ? .82 : .55) : .3;
-    if (!ready) reach *= .55; reach += (gr.ref - 75) * .004;
-    let p; if (al < .32 && y < 1.2) p = .985; else if (al < reach) p = .958 + (gr.ref + gr.posi - 150) / 500 - Math.min(.05, Math.max(0, v - 30) * .003) + (T.i === this.user ? .015 : this.df.gk); else p = al < reach + .18 ? .35 : .05;
+    if (!ready) reach *= .55; else reach += .13; reach += (gr.ref - 75) * .004;
+    let p; if (al < .28 && y < 1.2) p = .975; else if (al < reach) p = .93 - (al - .28) / Math.max(.1, reach - .28) * .42 + (gr.ref + gr.posi - 150) / 500 - Math.min(.05, Math.max(0, v - 30) * .003) + (T.i === this.user ? .015 : this.df.gk); else p = al < reach + .15 ? .25 : .03;
     if (P.shot && P.shot.deke && al < .7) p -= .15; if (this.screened(g)) p -= .06;
-    if (Math.random() < clamp(p, .02, .985)) this.save(g, gloveSide && y > .35 && y < 1.4, lat); }
+    g.svY = y; g.svLat = al; g.svGlove = gloveSide;
+    if (Math.random() < clamp(p, .02, .985)) this.save(g, gloveSide && y > .35 && y < 1.4, lat); else if (P.shot) { g.act = 'reach'; g.actT = 0; } }
   screened(g) { const P = this.puck; for (const o of this.onIce(this.T[1 - g.team])) { const d = Math.hypot(o.x - g.x, o.z - g.z); if (d < 2.2 && Math.abs((o.z - g.z) * (P.x - g.x) - (o.x - g.x) * (P.z - g.z)) / (Math.hypot(P.x - g.x, P.z - g.z) || 1) < .5) return true; } return false; }
   save(g, glove, lat) {
     if (this.phase === 'so') { g.act = this.puck.y < .35 ? 'fly' : 'glove'; g.actT = 0; this.puck.vx *= -.2; this.puck.vz *= .3; this.soResult(false); return; }
     const P = this.puck, T = g.T, nx = this.netX(T, true), s = Math.sign(nx), v = Math.hypot(P.vx, P.vz), shooter = P.shot && P.shot.by;
     const shotOnNet = true; if (P.shot) { this.T[1 - T.i].sog++; this.st(g.p.id).sa++; this.st(g.p.id).sv++; if (shooter) this.st(shooter.p.id).sog++; }
-    const gr = g.p.r; g.act = glove ? 'glove' : P.y < .35 ? 'fly' : 'block'; g.actT = 0;
+    const gr = g.p.r; g.act = glove ? 'glove' : P.y < .35 ? (Math.abs(lat) > .45 ? 'pad' : 'fly') : 'block'; g.actT = 0;
     if (glove && Math.random() < .62 + gr.glove / 400) { this.freeze(g); this.say(pick([`Glove save by ${g.p.last}!`, `${g.p.last} snags it out of the air!`, `Flashing leather, ${g.p.last}!`]), 2, 1); this.A.crowd.cheer(.8); tone(260, .08, 'sine', .04); return; }
     // rebound out from the net
     const out = -s, ang = (Math.random() - .5) * 1.6 + lat * .6, rs = v * (.14 + Math.random() * .2) * (1.3 - gr.reb / 100);
@@ -540,8 +550,10 @@ export class Match {
   netCheck(prev) {
     const P = this.puck;
     for (const s of [-1, 1]) { const gx = s * GLX, was = (prev[0] - gx) * s, now = (P.x - gx) * s;
-      if (was < 0 && now >= 0) { // crossing the goal line in front of the net
-        const az = Math.abs(P.z); if (az < GW - PUCKR && P.y < GH - PUCKR) { this.goal(s); return true; }
+      // the whole puck has to be over the line, between the posts and under the bar
+      if (was < PUCKR && now >= PUCKR && Math.abs(P.z) < GW - PUCKR && P.y < GH - PUCKR && Math.abs(prev[1]) < GW + .2) { this.goal(s); return true; }
+      if (was < 0 && now >= 0) { // reaching the goal line in front of the net
+        const az = Math.abs(P.z); if (az < GW - PUCKR && P.y < GH - PUCKR) { continue; }
         if (az < GW + PUCKR + .03 && P.y < GH + .05) { // post or crossbar
           if (P.y > GH - PUCKR - .02 && az < GW) { P.vy = -Math.abs(P.vy) * .5 - 1; P.vx *= .7; } else { P.vx = -P.vx * .55; P.vz += Math.sign(P.z) * Math.abs(P.vx) * .4; }
           P.x = gx - s * .05; tone(1760, .35, 'triangle', .07); tone(2640, .25, 'sine', .03); this.say(pick(['Off the post!', 'Clank! Hits the iron!', 'Rings it off the post!']), 1.8, 1); this.A.crowd.cheer(.6); return false; }
@@ -549,6 +561,12 @@ export class Match {
         if (this.icing && this.T[this.icing.team].dir === s && (this.phase === 'play')) { const T = this.T[this.icing.team]; this.whistle('Icing', () => this.faceoff([-T.dir * EZX, Math.sign(P.z || 1) * DZ])); return true; }
         if (P.shot) { P.shot = null; } }
       // the net frame from behind or the side
+      // inside the net: the mesh catches it (back, sides and roof)
+      { const ax = (P.x - gx) * s, pax = (prev[0] - gx) * s; if (pax > 0 && pax < GD && Math.abs(prev[1]) < GW && prev[2] < GH) { const back = GD * (1 - Math.min(1, (P.z / GW) ** 2) * .32) - PUCKR;
+          if (ax > back) { P.x = gx + s * back; P.vx = -P.vx * .12; P.vz *= .5; P.vy *= .5; }
+          if (Math.abs(P.z) > GW - PUCKR) { P.z = Math.sign(P.z) * (GW - PUCKR); P.vz = -P.vz * .15; P.vx *= .6; }
+          const roof = GH - (Math.max(0, ax) / GD) * .45 - PUCKR; if (P.y > roof) { P.y = roof; P.vy = -Math.abs(P.vy) * .2; P.vx *= .6; P.vz *= .6; }
+          continue; } }
       const ax = (P.x - gx) * s; if (ax > 0 && ax < GD + .05 && Math.abs(P.z) < GW + .06 && P.y < GH + .05) { const pax = (prev[0] - gx) * s;
         if (pax >= GD + .05) { P.x = gx + s * (GD + .06); P.vx = -P.vx * .3; } else if (Math.abs(prev[1]) >= GW + .06) { P.z = Math.sign(P.z) * (GW + .07); P.vz = -P.vz * .3; } else if (pax <= 0 && !this.inNet) { P.vx *= -.3; } } }
     return false;
@@ -586,7 +604,7 @@ export class Match {
   /* ---------- goals ---------- */
   goal(s) {
     if (this.phase !== 'play' && this.phase !== 'so') return; const P = this.puck, T = this.T.find(t => t.dir === s), op = this.T[1 - T.i];
-    P.vx *= .2; P.vz *= .2; P.vy = 0; P.x = s * (GLX + .6); this.inNet = true;
+    this.inNet = true; P.shot = null;
     if (this.phase === 'so') { this.soResult(true); return; }
     if (this.mode === 'practice') { this.A.goalLight(s, true); this.horn(true); this.banner('<small>PRACTICE</small>GOAL!', 1.4); this.phase = 'stop'; this.pt = 0; this.stopLen = 1.4; this.next = () => { this.A.goalLight(s, false); this.inNet = false; this.startPractice(); }; return; }
     const scorer = P.shot && P.shot.team === T.i ? P.shot.by : (P.last && P.last.team === T.i ? P.last : this.onIce(T).sort((a, b) => this.dist(a, P) - this.dist(b, P))[0]);
@@ -670,17 +688,17 @@ export class Match {
     this.el.style.display = 'none'; this.banner(''); this.tagEl.remove(); this.nameEl.remove(); this.A.goalLight(1, false); this.A.goalLight(-1, false); }
 
   /* ---------- replays ---------- */
-  record(dt) { this._ra = (this._ra || 0) + dt; if (this._ra < 1 / 30) return; this._ra = 0; if (this.phase === 'replay') return;
-    const P = this.puck, f = { t: this.t, p: [P.x, P.y, P.z], s: this.allSk.map(s => [s.x, s.z, s.ry, s.act, s.actT, s.ph, s.amp, s.spd, s.on ? 1 : 0, P.owner === s ? 1 : 0]), g: this.T.map(T => [T.g.x, T.g.z, T.g.ry, T.g.act, T.g.actT, T.g.on ? 1 : 0]) };
-    this.rec[this.recI % 240] = f; this.recI++; }
-  startReplay() { const n = Math.min(this.recI, 240), frames = []; for (let i = this.recI - n; i < this.recI; i++) frames.push(this.rec[i % 240]); const from = frames.findIndex(f => f.t > this.goalAt - 4.2);
+  record(dt) { if (this.phase === 'replay') return;
+    const P = this.puck, f = { t: this.t, p: [P.x, P.y, P.z], s: this.allSk.map(s => [s.x, s.z, s.ry, s.act, s.actT, s.ph, s.amp, s.spd, s.on ? 1 : 0, P.owner === s ? 1 : 0, s.turn || 0]), g: this.T.map(T => [T.g.x, T.g.z, T.g.ry, T.g.act, T.g.actT, T.g.on ? 1 : 0, T.g.svY, T.g.svLat, T.g.svGlove]) };
+    this.rec[this.recI % 480] = f; this.recI++; }
+  startReplay() { const n = Math.min(this.recI, 480), frames = []; for (let i = this.recI - n; i < this.recI; i++) frames.push(this.rec[i % 480]); const from = frames.findIndex(f => f.t > this.goalAt - 4.2);
     this.rep = frames.slice(Math.max(0, from)); if (this.rep.length < 10) { this.afterGoal(); return; } this.phase = 'replay'; this.repT = 0; this.repCam = Math.random() < .5 ? 0 : 1; this.banner('<small>REPLAY</small>', 0); $('ban').classList.add('rep'); this.P.show(false); }
   replayStep(dt) { this.repT += dt; const R = this.rep, t0 = R[0].t, tt = t0 + this.repT * .65, last = R[R.length - 1];
     if (tt >= last.t || this.repT > 9) { this.endReplay(); return; }
     if (this.user != null && this.repT > .6) { const I = this.readInput(); if (I.shootD || I.passD || I.checkD) { this.endReplay(); return; } }
     let i = 0; while (i < R.length - 2 && R[i + 1].t < tt) i++; const a = R[i], b = R[i + 1], u = clamp((tt - a.t) / ((b.t - a.t) || 1), 0, 1);
-    this.allSk.forEach((s, k) => { const A = a.s[k], B = b.s[k]; s.x = lerp(A[0], B[0], u); s.z = lerp(A[1], B[1], u); s.ry = A[2] + wrapA(B[2] - A[2]) * u; s.act = A[3]; s.actT = lerp(A[4], B[4], u); s.ph = lerp(A[5], B[5], u); s.amp = A[6]; s.spd = A[7]; s.on = !!A[8]; s._has = A[9]; });
-    this.T.forEach((T, k) => { const A = a.g[k], B = b.g[k]; T.g.x = lerp(A[0], B[0], u); T.g.z = lerp(A[1], B[1], u); T.g.ry = A[2]; T.g.act = A[3]; T.g.actT = A[4]; T.g.on = !!A[5]; });
+    this.allSk.forEach((s, k) => { const A = a.s[k], B = b.s[k]; s.x = lerp(A[0], B[0], u); s.z = lerp(A[1], B[1], u); s.ry = A[2] + wrapA(B[2] - A[2]) * u; s.act = A[3]; s.actT = lerp(A[4], B[4], u); s.ph = lerp(A[5], B[5], u); s.amp = A[6]; s.spd = A[7]; s.on = !!A[8]; s._has = A[9]; s.turn = A[10] || 0; });
+    this.T.forEach((T, k) => { const A = a.g[k], B = b.g[k]; T.g.x = lerp(A[0], B[0], u); T.g.z = lerp(A[1], B[1], u); T.g.ry = A[2]; T.g.act = A[3]; T.g.actT = lerp(A[4], B[4], u); T.g.on = !!A[5]; T.g.svY = A[6]; T.g.svLat = A[7]; T.g.svGlove = A[8]; });
     this.puck.x = lerp(a.p[0], b.p[0], u); this.puck.y = lerp(a.p[1], b.p[1], u); this.puck.z = lerp(a.p[2], b.p[2], u);
     this.render(dt * .65, true); }
   endReplay() { if (this.phase !== 'replay') return; $('ban').classList.remove('rep'); this.banner(''); for (const s of this.allSk) s._has = 0; this.phase = 'goal'; this.repDone = true; this.afterGoal(); if (this.user != null) this.P.show(true); }
@@ -702,32 +720,49 @@ export class Match {
     if (this.user != null && touch) { const has = P.owner && P.owner.team === this.user; const ck = $('bCk'), pa = $('bPa'); if (ck) { const t = has ? 'DEKE' : 'CHECK'; if (ck.textContent !== t) ck.textContent = t; } if (pa) { const t = has ? 'PASS' : 'SWITCH'; if (pa.textContent !== t) pa.textContent = t; } }
   }
   pose(sk, dt) {
-    const A = sk.A, k = 'r27_' + A.C._id, side = sk.p.shoots === 'L' ? -1 : 1, s = Math.sin(sk.ph), a = sk.amp, sp = clamp(sk.spd / 8, 0, 1);
+    // a real skating stance: knees bent, hips back, chest and head up; strides push out to the side and back,
+    // and the outside leg crosses over on tight turns
+    const A = sk.A, k = 'r27_' + A.C._id, side = sk.p.shoots === 'L' ? -1 : 1, s = Math.sin(sk.ph), a = clamp(sk.amp, 0, 1), sp = clamp(sk.spd / 9, 0, 1);
     const L = (o, u, f) => [o, u, f]; const mix = (p, q, w) => [lerp(p[0], q[0], w), lerp(p[1], q[1], w), lerp(p[2], q[2], w)];
-    const push = L(.5, -.84, -.35), rec = L(.06, -.85, .42), pushS = L(.32, -1, -.32), recS = L(0, -1, -.35);
-    const wR = clamp((s + 1) / 2, 0, 1) * a, wL = clamp((1 - s) / 2, 0, 1) * a;
-    const P = { lean: 20 + sp * 14 + a * 4, drop: .1 + a * .05,
-      thighR: mix(L(.1, -.88, .3), mix(rec, push, wR), a > .05 ? 1 : 0), shinR: mix(L(0, -1, -.28), mix(recS, pushS, wR), a > .05 ? 1 : 0),
-      thighL: mix(L(.1, -.88, .3), mix(rec, push, wL), a > .05 ? 1 : 0), shinL: mix(L(0, -1, -.28), mix(recS, pushS, wL), a > .05 ? 1 : 0) };
-    // hands on the stick: bottom hand on the shooting side, top hand across the body
-    const bot = side > 0 ? 'R' : 'L', top = side > 0 ? 'L' : 'R'; const sw = Math.sin(this.t * 7.5 + sk.ph) * (this.puck.owner === sk || sk._has ? .25 : .06);
-    P['arm' + bot] = L(.25, -.55, .75 + sw * .3); P['fore' + bot] = L(.05, -.5, .85); P['arm' + top] = L(-.12, -.35, .8); P['fore' + top] = L(-.35, -.15, .9);
-    if (sk.act === 'wind') { const u = clamp(sk.actT / .35, 0, 1); P['arm' + bot] = mix(P['arm' + bot], L(.55, .35, -.6), u); P['fore' + bot] = mix(P['fore' + bot], L(.4, .6, -.4), u); P['arm' + top] = mix(P['arm' + top], L(.3, .4, -.2), u); P.lean += 6 * u; }
-    else if (sk.act === 'shoot') { const u = clamp(sk.actT / .3, 0, 1); P['arm' + bot] = L(-.1, lerp(-.2, .5, u), 1); P['fore' + bot] = L(-.05, lerp(-.1, .5, u), 1); P['arm' + top] = L(-.4, lerp(0, .5, u), .8); P.lean += 10; }
-    else if (sk.act === 'poke') { const u = Math.sin(clamp(sk.actT / .35, 0, 1) * Math.PI); P['arm' + bot] = mix(P['arm' + bot], L(.1, -.25, 1), u); P['fore' + bot] = mix(P['fore' + bot], L(0, -.3, 1), u); P.lean += 12 * u; }
-    else if (sk.act === 'check') { P.lean += 14; P['arm' + top] = L(.6, .1, .55); }
-    else if (sk.act === 'cel') { P.armR = L(.45, 1, .15); P.foreR = L(.2, 1, .1); P.armL = L(.5, .9, .2); P.foreL = L(.2, 1, .1); P.lean = 4; }
-    else if (sk.act === 'fo') { P.lean = 38; P.drop = .24; P.thighR = L(.35, -.75, .5); P.shinR = L(.1, -1, -.25); P.thighL = L(.35, -.75, .5); P.shinL = L(.1, -1, -.25); }
-    else if (sk.act === 'down') { const u = clamp(sk.actT / .25, 0, 1); P.thighR = L(.05, -.05, 1); P.shinR = L(0, -1, 0); P.thighL = L(.1, -.6, .5); P.shinL = L(0, -.1, -1); P.drop = .5 * u; P.lean = 30 * u; P.armR = L(.6, -.2, .6); P.armL = L(.6, -.2, .6); }
+    const turn = clamp(sk.turn || 0, -3, 3), cross = sp > .35 && Math.abs(turn) > .9 ? clamp((Math.abs(turn) - .9) / 1.2, 0, 1) : 0, inR = turn < 0; // turning right?
+    const glideT = L(.14, -.62, .77), glideS = L(.04, -1, -.3);                       // knees well bent, shins angled forward
+    const pushT = L(.58, -.74, -.2), pushS = L(.64, -.76, -.05);                        // leg driving out to the side and back
+    const recT = L(.04, -.5, .86), recS = L(0, -1, -.36);                              // leg coming back under the body
+    const crossT = L(-.42, -.55, .72), crossS = L(-.3, -1, -.25);                      // outside leg stepping over
+    const wR = clamp((s + 1) / 2, 0, 1), wL = 1 - wR;
+    const leg = (push, outside) => { const t = mix(recT, pushT, push), sh = mix(recS, pushS, push); if (outside && cross > 0 && push < .45) return [mix(t, crossT, cross * (1 - push * 2)), mix(sh, crossS, cross * (1 - push * 2))]; return [t, sh]; };
+    const [tR, sR] = leg(wR, cross > 0 && !inR), [tL, sL] = leg(wL, cross > 0 && inR);
+    const P = { hip: 6 + sp * 8, lean: 3 + sp * 3, head: -40 - sp * 6, drop: .24 + sp * .04 + a * .02, roll: turn * 4 * sp,
+      thighR: mix(glideT, tR, a), shinR: mix(glideS, sR, a), thighL: mix(glideT, tL, a), shinL: mix(glideS, sL, a) };
+    // hands on the stick: bottom hand low on the shooting side, top hand at the hip; the free arm swings on a hard stride
+    const bot = side > 0 ? 'R' : 'L', top = side > 0 ? 'L' : 'R'; const has = this.puck.owner === sk || sk._has; const sw = Math.sin(this.t * 7.5 + sk.ph) * (has ? .25 : .06);
+    P['arm' + bot] = L(.28, -.72, .62 + sw * .3); P['fore' + bot] = L(.06, -.62, .78); P['arm' + top] = L(-.08, -.58, .8); P['fore' + top] = L(-.32, -.32, .88);
+    if (!has && sp > .55 && a > .5 && sk.act === 'skate') { const swing = Math.sin(sk.ph) * side; P['arm' + top] = L(.35, -.65, swing * .7); P['fore' + top] = L(.2, -.5, .3 + swing * .5); }
+    if (sk.act === 'wind') { const u = clamp(sk.actT / .35, 0, 1); P['arm' + bot] = mix(P['arm' + bot], L(.55, .35, -.6), u); P['fore' + bot] = mix(P['fore' + bot], L(.4, .6, -.4), u); P['arm' + top] = mix(P['arm' + top], L(.3, .4, -.2), u); P.lean += 4 * u; P.drop += .04 * u; }
+    else if (sk.act === 'shoot') { const u = clamp(sk.actT / .3, 0, 1); P['arm' + bot] = L(-.1, lerp(-.3, .45, u), 1); P['fore' + bot] = L(-.05, lerp(-.2, .45, u), 1); P['arm' + top] = L(-.4, lerp(-.1, .45, u), .8); P.lean += 8; }
+    else if (sk.act === 'poke') { const u = Math.sin(clamp(sk.actT / .35, 0, 1) * Math.PI); P['arm' + bot] = mix(P['arm' + bot], L(.1, -.3, 1), u); P['fore' + bot] = mix(P['fore' + bot], L(0, -.35, 1), u); P.lean += 10 * u; }
+    else if (sk.act === 'check') { const u = Math.sin(clamp(sk.actT / .42, 0, 1) * Math.PI); P.hip += 6 * u; P.lean += 10 * u; P.roll += -side * 14 * u; P['arm' + top] = L(.75, .05, .5); P['fore' + top] = L(.2, .6, .5); P['arm' + bot] = L(.7, -.15, .55); P['fore' + bot] = L(.3, .5, .6); P.thighL = L(.2, -.7, .65); P.thighR = L(.2, -.7, .65); }
+    else if (sk.act === 'cel') { P.armR = L(.45, 1, .15); P.foreR = L(.2, 1, .1); P.armL = L(.5, .9, .2); P.foreL = L(.2, 1, .1); P.hip = 4; P.lean = 0; P.head = -6; P.drop = .1; }
+    else if (sk.act === 'fo') { P.hip = 22; P.lean = 10; P.head = -34; P.drop = .3; P.thighR = L(.4, -.62, .62); P.shinR = L(.1, -1, -.2); P.thighL = L(.4, -.62, .62); P.shinL = L(.1, -1, -.2); }
+    else if (sk.act === 'down') { const u = clamp(sk.actT / .25, 0, 1); P.thighR = L(.05, -.05, 1); P.shinR = L(0, -1, 0); P.thighL = L(.1, -.6, .5); P.shinL = L(0, -.1, -1); P.drop = .5 * u; P.hip = 20; P.lean = 30 * u; P.head = -10; P.roll = 0; P.armR = L(.6, -.2, .6); P.armL = L(.6, -.2, .6); }
+    if (TEST && window.__pov) Object.assign(P, window.__pov);
     AP[k] = P; drive(A.C, dt, 0, k, { clip: 'idle' });
   }
   gPose(g, dt) {
-    const A = g.A, k = 'r27g_' + A.C._id, L = (o, u, f) => [o, u, f], u = clamp(g.actT / .15, 0, 1);
-    const P = { lean: 26, drop: .22, thighR: L(.32, -.85, .35), shinR: L(.18, -1, -.1), thighL: L(.32, -.85, .35), shinL: L(.18, -1, -.1),
-      armL: L(.55, -.25, .55), foreL: L(.25, .45, .75), armR: L(.45, -.6, .5), foreR: L(.05, -.5, .85) };
-    if (g.act === 'fly' && g.actT < .9) { Object.assign(P, { drop: lerp(.22, .55, u), thighR: L(.62, -.7, .3), shinR: L(.95, -.05, -.3), thighL: L(.62, -.7, .3), shinL: L(.95, -.05, -.3), lean: 18 }); }
-    else if (g.act === 'glove' && g.actT < .9) { P.armL = L(.95, .4, .25); P.foreL = L(.55, .75, .25); P.drop = .3; }
-    else if (g.act === 'block' && g.actT < .9) { P.armR = L(.95, .15, .25); P.foreR = L(.6, .4, .4); P.drop = .32; }
+    // ready stance: wide and low, glove up and open, blocker out, stick flat; saves reach for the puck with the glove,
+    // the blocker or a pad kicked out along the ice
+    const A = g.A, k = 'r27g_' + A.C._id, L = (o, u, f) => [o, u, f], u = clamp(g.actT / .12, 0, 1), back = clamp((g.actT - .55) / .35, 0, 1), w = u * (1 - back);
+    const mix = (p, q, t) => [lerp(p[0], q[0], t), lerp(p[1], q[1], t), lerp(p[2], q[2], t)];
+    const P = { hip: 2, lean: 6, head: -32, drop: .27, thighR: L(.45, -.74, .5), shinR: L(.26, -1, -.05), thighL: L(.45, -.74, .5), shinL: L(.26, -1, -.05),
+      armL: L(.72, -.18, .62), foreL: L(.3, .55, .78), armR: L(.58, -.5, .62), foreR: L(.12, -.58, .82) };
+    const y = g.svY ?? .6, al = clamp(Math.abs(g.svLat ?? .5), 0, 1.3), gl = g.svGlove ?? true;   // where the puck crossed: height, distance from the middle, glove side?
+    const reach = (yy) => L(clamp(.35 + al * .65, .35, 1), clamp((yy - 1.05) * 1.6, -.75, .9), .38);
+    if (g.act === 'fly' || g.act === 'pad') { const fly = { drop: lerp(.27, .56, w), hip: 0, lean: 10, thighR: mix(P.thighR, L(.68, -.66, .3), w), shinR: mix(P.shinR, L(.96, -.06, -.28), w), thighL: mix(P.thighL, L(.68, -.66, .3), w), shinL: mix(P.shinL, L(.96, -.06, -.28), w) };
+      Object.assign(P, fly); if (g.act === 'pad' && al > .45) { const sd = gl ? 'L' : 'R'; P['thigh' + sd] = mix(P['thigh' + sd], L(.95, -.28, .12), w); P['shin' + sd] = mix(P['shin' + sd], L(1, -.03, -.08), w); } }
+    if (g.act === 'glove') { P.armL = mix(P.armL, reach(y), w); P.foreL = mix(P.foreL, reach(y + .35), w); P.drop = lerp(.27, .34, w); P.roll = 8 * w; }
+    else if (g.act === 'block') { P.armR = mix(P.armR, reach(y), w); P.foreR = mix(P.foreR, reach(y + .2), w); P.drop = lerp(.27, .34, w); P.roll = -8 * w; }
+    if (g.act === 'reach') { const sd = gl ? 'L' : 'R'; if (y < .4) { P['thigh' + sd] = mix(P['thigh' + sd], L(.95, -.3, .1), w); P['shin' + sd] = mix(P['shin' + sd], L(1, -.05, -.05), w); P.drop = lerp(.27, .5, w); }
+      else { P['arm' + sd] = mix(P['arm' + sd], reach(y), w); P['fore' + sd] = mix(P['fore' + sd], reach(y + .3), w); } P.roll = (gl ? 10 : -10) * w; }
     AP[k] = P; drive(A.C, dt, 0, k, { clip: 'idle' });
   }
   camStep(dt, replay) {

@@ -244,6 +244,9 @@ function turnW(C, bn, axisW, ang) { const B = C.b[bn]; if (!B || !ang) return; B
 function applyPose(C, P, w) {
   if (!P || w <= 0) return; C.g.getWorldQuaternion(_gq);
   const right = _b.set(-1, 0, 0).applyQuaternion(_gq).clone();
+  if ((P.hip || P.roll) && C.b.hips) { const h = C.b.hips; if (!C._hq0) C._hq0 = h.quaternion.clone(); else h.quaternion.copy(C._hq0); h.updateMatrixWorld(true); } // start from the clip's hips every frame
+  if (P.hip) turnW(C, 'hips', right, -P.hip * D2R * w);
+  if (P.roll) { const fw = _a.set(0, 0, 1).applyQuaternion(_gq).clone(); turnW(C, 'hips', fw, P.roll * D2R * w); }
   if (P.lean) turnW(C, 'spine1', right, -P.lean * D2R * w);
   if (P.head) turnW(C, 'neck', right, -P.head * D2R * w);
   for (const k of ORDER) { const v = P[k]; if (!v) continue; const [b, c, side] = LIMB[k];

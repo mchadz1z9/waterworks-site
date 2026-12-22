@@ -281,7 +281,7 @@ export class Game {
     for (const [ri, r] of this.play.prog.entries()) { if (ri >= nRead && !(r.k === 1 && t > 2.2)) continue; if (op.screen && r.k !== 1) continue; if ((r.x - this.los) * d < 2 && r.k !== 1 && t < 2.6) continue; const sep = this.sepOf(r), T = Math.hypot(r.x - QB.x, r.z - QB.z) / (17 + (QB.p.r.thp || 70) * .09), depth = (r.x - this.los) * d + Math.max(0, r.vx * d) * T;
       const fs = this.futSep(QB, r); let s = Math.min(sep, fs) + (this.down >= 3 && depth > togo && depth < togo + 12 ? .8 : 0) + Math.min(depth, 12) * .04 - (depth > 18 ? (this.play.deepOK ? 1 : 9) + (depth - 18) * .05 : 0); if (r.k === 1) s -= t > 2.2 ? 0 : .5; s += gauss() * .45; if (s > bs) { bs = s; best = r; } }
     const press = this.nearestFoe(QB, null, 2.2, true), heat = this.nearestFoe(QB, null, 3.6, true);
-    const need = t < 1.9 ? 2.1 : t < 2.6 ? 1.5 : 1.05;
+    const need = this.play.dp.blitz ? 1.6 : t < 1.9 ? 2.1 : t < 2.6 ? 1.5 : 1.05;
     if (best && (bs > need || (heat && bs > .9) || (press && bs > .3))) return this.startThrow(best);
     if (press && Math.random() < .55 + (QB.p.r.tha || 70) / 400) return this.throwAway();
     if (heat && t > 2.1 && Math.random() < .45 + (QB.p.r.tha || 70) / 400) return this.throwAway();
@@ -313,6 +313,7 @@ export class Game {
 
   /* ---------- contact ---------- */
   tackles(c) { const B = this.ball; if (!c || B.owner !== c) return; const QB = this.O[0], sackable = c === QB && !this.play.thrown && !this.qbRun && this.play.op.kind !== 'run';
+    if (sackable && QB.act === 'throw' && QB.actT > .08 && this.throwTo) { this.release(); return; } // he gets the throw off as he's hit
     let tack = 0; for (const f of this.all) { if (f.side === c.side || f.down > 0 || f.stun > 0 || f.eng) continue; if (Math.hypot(f.x - c.x, f.z - c.z) < 2.2) tack++; }
     for (const f of this.all) { if (f.side === c.side || f.down > 0 || f.stun > 0 || f.tc > 0) continue; const dd = Math.hypot(f.x - c.x, f.z - c.z); if (dd > (f.dive > 0 ? 1.7 : f.eng ? .8 : 1.2)) continue;
       f.tc = .7; const elu = ((c.p.r.agi || 60) + (c.p.r.str || 60)) / 2; let pT = (f.eng ? .45 : .77) + ((f.p.r.tkl || 60) - elu) / 140 + (tack - 1) * .12 - (c.juke > 0 ? .34 : 0) - (c.spin > 0 ? .3 : 0) + (sackable ? .06 : 0) + (f.dive > 0 ? .1 : 0);
