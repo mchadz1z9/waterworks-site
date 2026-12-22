@@ -1,4 +1,16 @@
 /* Arcade Coins: the site-wide currency and shop (coins.js) */
+/* light mode (✨ menu, or Edit my profile): site pages like Profile, Clans and Stocks turn light; the home page and games keep their own colours */
+(function(){ let on=false; try{ on=localStorage.getItem('rrLight')==='1'; }catch(e){} const pg=(location.pathname.split('/').pop()||'index').replace(/\.html$/,'')||'index';
+  const SITE=['profile','avatar','clans','trophy','bank','stocks','crates','pass','esports','studio','market','marketday','league','vault','trade','crypto','cardmarket','fantasy','updates','more','free-games','mystuff','scores','packs','premium','lottery','messages','sportsbook','exchange','today'];
+  window.RRLIGHT={ site:SITE.includes(pg), get on(){ return on; }, set(v){ on=!!v; try{ localStorage.setItem('rrLight',on?'1':'0'); }catch(e){} document.documentElement.classList.toggle('rrLight',on&&this.site); } };
+  if(!SITE.includes(pg)) return;
+  const st=document.createElement('style'); st.textContent=`html.rrLight{--bg:#f3f5fa;--p1:#ffffff;--p2:#eef1f7;--line:#d3d9e6;--tx:#111827;--mut:#4b5563;--panel:#ffffff;--panel2:#eef1f7;--ink:#111827;--muted:#4b5563;color-scheme:light;background:#f3f5fa!important}
+html.rrLight body{background:#f3f5fa!important;color:#111827}
+html.rrLight #arena,html.rrLight #rrSceneCv,html.rrLight canvas.rrBg{display:none!important}
+html.rrLight input,html.rrLight select,html.rrLight textarea{background:#fff!important;color:#111827!important;border-color:#cbd5e1!important}
+html.rrLight .sec .sh h2,html.rrLight .sh h2{background:none!important;-webkit-text-fill-color:#111827!important;color:#111827!important}
+html.rrLight ::-webkit-scrollbar-track{background:#e5e7eb}`;
+  (document.head||document.documentElement).appendChild(st); if(on) document.documentElement.classList.add('rrLight'); })();
 /* floating buttons wait, unseen, until vibe.js docks them in one row (or the ⋯ menu on phones), so they don't jump around while the page loads */
 (function(){ if(window.RR_ADMIN) return; const st=document.createElement('style'); st.textContent='html:not(.rrDockOn) #rrPhotoB,html:not(.rrDockOn) #rrEmoB,html:not(.rrDockOn) #rrSceneB,html:not(.rrDockOn) #rrVibeB,html:not(.rrDockOn) #rrpF,html:not(.rrDockOn) #rrMtB,html:not(.rrDockOn) #rrCoin,html:not(.rrDockOn) #rrAcctB,html:not(.rrDockOn) #rrRpB{opacity:0!important;pointer-events:none!important}'; (document.head||document.documentElement).appendChild(st);
   setTimeout(()=>document.documentElement.classList.add('rrDockOn'),6000); })();
