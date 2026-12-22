@@ -7,21 +7,22 @@
   const COL=['#ef4444','#f97316','#facc15','#22c55e','#14b8a6','#0ea5e9','#3b82f6','#6366f1','#a855f7','#ec4899','#f8fafc','#111827','#64748b','#7c2d12'];
   const BG=['#1e293b','#0c4a6e','#14532d','#4c1d95','#831843','#78350f','#0f766e','#1e1b4b','#3f3f46','#7f1d1d'];
   const N={hs:10,ey:6,mo:6,tp:5};
-  const DEF={sk:2,hs:1,hc:0,ey:0,mo:0,tp:0,tc:5,pc:11,sh:10,bg:0,num:7,rc:0,g:{}};
+  const DEF={sk:2,hs:1,hc:0,ey:0,mo:0,tp:0,tc:5,pc:11,sh:10,bg:0,num:7,rc:0,cx:0,g:{}};
   const SLOTS=['head','face','neck','back','badge'];
   const clampI=(v,n,d)=>{ v=parseInt(v,10); return v>=0&&v<n?v:d; };
   /* shop colours can be plain hex or bright "glow" numbers (0-2.4); turn both into hex */
   const hex=c=>{ if(typeof c==='string') return /^#[0-9a-f]{3,8}$/i.test(c)?c:'#facc15'; if(Array.isArray(c)) return '#'+c.slice(0,3).map(v=>Math.max(0,Math.min(255,Math.round(v/2.4*255))).toString(16).padStart(2,'0')).join(''); return '#facc15'; };
-  function norm(a){ a=Object.assign({},DEF,a||{}); return {sk:clampI(a.sk,SKIN.length,2),hs:clampI(a.hs,N.hs,1),hc:clampI(a.hc,HAIRC.length,0),ey:clampI(a.ey,N.ey,0),mo:clampI(a.mo,N.mo,0),tp:clampI(a.tp,N.tp,0),tc:clampI(a.tc,COL.length,5),pc:clampI(a.pc,COL.length,11),sh:clampI(a.sh,COL.length,10),bg:clampI(a.bg,BG.length,0),num:clampI(a.num,100,7),rc:clampI(a.rc,REAL.P.length+1,0),g:Object.assign({},a.g||{})}; }
+  function norm(a){ a=Object.assign({},DEF,a||{}); return {sk:clampI(a.sk,SKIN.length,2),hs:clampI(a.hs,N.hs,1),hc:clampI(a.hc,HAIRC.length,0),ey:clampI(a.ey,N.ey,0),mo:clampI(a.mo,N.mo,0),tp:clampI(a.tp,N.tp,0),tc:clampI(a.tc,COL.length,5),pc:clampI(a.pc,COL.length,11),sh:clampI(a.sh,COL.length,10),bg:clampI(a.bg,BG.length,0),num:clampI(a.num,100,7),rc:clampI(a.rc,REAL.P.length+2,0),cx:clampI(a.cx,44,0),g:Object.assign({},a.g||{})}; }
   function load(){ try{ return norm(JSON.parse(localStorage.getItem('rrAvatar')||'null')); }catch(e){ return norm(null); } }
   function save(a){ try{ localStorage.setItem('rrAvatar',JSON.stringify(norm(a))); localStorage.setItem('rrAvatarSet','1'); }catch(e){} try{ dispatchEvent(new CustomEvent('rr-avatar')); }catch(e){} }
   /* the current gear from the shop (only items you own and have equipped) */
   function gearNow(){ const g={}; try{ if(window.RRCOIN&&RRCOIN.eqKey) for(const s of SLOTS){ const k=RRCOIN.eqKey(s); if(k) g[s]=k; } }catch(e){} return g; }
-  /* short code: a1.sk.hs.hc.ey.mo.tp.tc.pc.sh.bg.num[.rc]~ (rc = realistic character; older pages ignore it and draw the cartoon)
+  /* short code: a1.sk.hs.hc.ey.mo.tp.tc.pc.sh.bg.num[.rc[.cx]]~ (rc 13 = your own character: sk skin, hc hair colour, ey eye colour, cx = style + 11*freckles + 22*girl face)
+      (rc = realistic character; older pages ignore it and draw the cartoon)
      headKey,faceKey,neckKey,backKey,badgeKey */
-  function code(a){ a=norm(a||load()); const g=Object.keys(a.g||{}).length?a.g:gearNow(); return 'a1.'+[a.sk,a.hs,a.hc,a.ey,a.mo,a.tp,a.tc,a.pc,a.sh,a.bg,a.num].concat(a.rc?[a.rc]:[]).join('.')+'~'+SLOTS.map(s=>(g[s]||'').replace(/[^a-z0-9_]/gi,'').slice(0,20)).join(','); }
+  function code(a){ a=norm(a||load()); const g=Object.keys(a.g||{}).length?a.g:gearNow(); return 'a1.'+[a.sk,a.hs,a.hc,a.ey,a.mo,a.tp,a.tc,a.pc,a.sh,a.bg,a.num].concat(a.rc?[a.rc]:[]).concat(a.rc===CUSTOM?[a.cx]:[]).join('.')+'~'+SLOTS.map(s=>(g[s]||'').replace(/[^a-z0-9_]/gi,'').slice(0,20)).join(','); }
   function decode(c){ const m=String(c||'').match(/^a1\.([0-9.]+)~([a-z0-9_,]*)$/i); if(!m) return null; const v=m[1].split('.'); const ks=m[2].split(',');
-    const a=norm({sk:v[0],hs:v[1],hc:v[2],ey:v[3],mo:v[4],tp:v[5],tc:v[6],pc:v[7],sh:v[8],bg:v[9],num:v[10],rc:v[11]}); a.g={}; SLOTS.forEach((s,i)=>{ if(ks[i]) a.g[s]=ks[i]; }); return a; }
+    const a=norm({sk:v[0],hs:v[1],hc:v[2],ey:v[3],mo:v[4],tp:v[5],tc:v[6],pc:v[7],sh:v[8],bg:v[9],num:v[10],rc:v[11],cx:v[12]}); a.g={}; SLOTS.forEach((s,i)=>{ if(ks[i]) a.g[s]=ks[i]; }); return a; }
   const itemVal=k=>{ try{ const it=window.RRCOIN&&RRCOIN.itemOf?RRCOIN.itemOf(k):null; return it?(it.val||it.ic):null; }catch(e){ return null; } };
   /* Realistic characters: original people drawn with shading. rc 0 = classic cartoon, 1..n = a character below. */
   function makeReal(COL,BG,itemVal,hex){
@@ -90,7 +91,12 @@
       }
       return ['',''];
     }
-    function svg(a,full,id){ const p=P[a.rc-1]; const k=p.sk, hc=p.hr, tc=fab(COL[a.tc]), pc=fab(COL[a.pc]), shc=fab(COL[a.sh]), bg=BG[a.bg];
+    /* Make your own: built from the same parts as the characters above */
+    const STYLES=['messy','fade','wavy','swept','fringe','part','pony','puffs','bob','wavylong','long'];
+    const RSKIN=['#f4d6c2','#f1cdb4','#eec4a6','#ecc8a4','#c98d62','#a9734d','#7a4a2e','#5a3420'];
+    const REYE=['#4f7fa8','#5d7a4a','#7a5a2e','#4a2e1c','#2a1a12','#6b7b8c'];
+    const person=a=>({n:'You',g:Math.floor(a.cx/22)?'g':'b',sk:RSKIN[a.sk]||RSKIN[2],hr:HAIRC[a.hc]||HAIRC[0],hs:STYLES[a.cx%11],ey:REYE[a.ey]||REYE[3],fr:Math.floor(a.cx/11)%2});
+    function svg(a,full,id){ const p=a.rc===P.length+1?person(a):P[a.rc-1]; if(!p) return ''; const k=p.sk, hc=p.hr, tc=fab(COL[a.tc]), pc=fab(COL[a.pc]), shc=fab(COL[a.sh]), bg=BG[a.bg];
       const kD=sh(k,.8), kDD=sh(k,.66), kL=sh(k,1.1), lip=mix(k,rgb(k)[0]>170?'#b4584c':'#4a2220',.38), lipD=sh(lip,.82);
       const boy=p.g==='b', jaw=boy?'C56.6 27.4 54.4 30.4 50 30.9 C45.6 30.4 43.4 27.4 42.6 22.4':'C56.3 27.8 53.8 30.8 50 31 C46.2 30.8 43.7 27.8 42.7 22.4';
       const o=[], G=a.g||{}, back=G.back?itemVal(G.back):null, neck=G.neck?itemVal(G.neck):null, face=G.face?itemVal(G.face):null, head=G.head?itemVal(G.head):null, badge=G.badge?itemVal(G.badge):null;
@@ -170,10 +176,11 @@
         else if(head.t==='crown') o.push(`<path d="M43.6 8.4 L44.4 2.2 L47.4 5.4 L50 1 L52.6 5.4 L55.6 2.2 L56.4 8.4 Z" fill="${c}" stroke="#a16207" stroke-width=".3"/><circle cx="50" cy="5.6" r=".7" fill="#ef4444"/>`);
         else o.push(`<path d="M42.2 13 Q50 10.6 57.8 13 L57.8 14.8 Q50 12.4 42.2 14.8 Z" fill="${c}"/>`); }
       o.push('</svg>'); return o.join(''); }
-    return {P,svg,rgb};
+    return {P,svg,rgb,STYLES,RSKIN,REYE};
   }
   
   const REAL=makeReal(COL,BG,k=>itemVal(k),hex);
+  const CUSTOM=REAL.P.length+1;
   let uid=0;
   /* full=true: whole body (100x130); full=false: head and shoulders for chat (100x100) */
   function svg(a,full){ a=typeof a==='string'?(decode(a)||norm(null)):norm(a); if(a.rc) return REAL.svg(a,full,'av'+(++uid)); const id='av'+(++uid), sk=SKIN[a.sk], hc=HAIRC[a.hc], tc=COL[a.tc], pc=COL[a.pc], shc=COL[a.sh];
@@ -236,12 +243,23 @@
     if(badge&&typeof badge==='string') o.push(`<text x="${full?64:63}" y="${full?78:80}" font-size="11" text-anchor="middle">${badge.replace(/[<>&]/g,'')}</text>`);
     o.push('</svg>'); return o.join(''); }
   /* make a look for a realistic character: its outfit, plus the closest cartoon skin and hair so older pages show something similar */
-  function pick(i,a){ a=norm(a||load()); if(!i){ a.rc=0; return a; } const p=REAL.P[i-1]; if(!p) return a;
+  function pick(i,a){ a=norm(a||load()); if(!i){ a.rc=0; return a; }
     const near=(c,L)=>{ const A=REAL.rgb(c); let b=0,bd=1e9; L.forEach((x,j)=>{ const B=REAL.rgb(x), d=(A[0]-B[0])**2+(A[1]-B[1])**2+(A[2]-B[2])**2; if(d<bd){ bd=d; b=j; } }); return b; };
     const HS={messy:1,fade:1,wavy:4,swept:2,fringe:9,part:1,pony:6,puffs:5,bob:4,wavylong:8,long:8};
+    if(i===CUSTOM){ if(a.rc===CUSTOM) return a; const q=a.rc?REAL.P[a.rc-1]:null;
+      /* start from whoever you are now: a character's face, or the cartoon's skin and hair colour */
+      const st=q?REAL.STYLES.indexOf(q.hs):({1:0,2:3,4:2,5:7,6:6,8:10,9:4}[a.hs]||0), sk=q?near(q.sk,REAL.RSKIN):a.sk, ey=q?near(q.ey,REAL.REYE):3, hc=q?near(q.hr,HAIRC):a.hc, girl=q?q.g==='g':[4,6,8].includes(a.hs);
+      return Object.assign(a,{rc:CUSTOM,sk,hc,ey,cx:Math.max(0,st)+11*(q&&q.fr?1:0)+22*(girl?1:0),hs:HS[REAL.STYLES[Math.max(0,st)]]||1,mo:0}); }
+    const p=REAL.P[i-1]; if(!p) return a;
     return Object.assign(a,{rc:i,sk:near(p.sk,SKIN),hc:near(p.hr,HAIRC),hs:HS[p.hs]||1,ey:0,mo:0,tp:p.tp,tc:p.tc,pc:p.pc,sh:p.sh,bg:p.bg,num:p.num!=null?p.num:a.num}); }
+  /* change one part of your own character: style, freckles or face (girl) */
+  function setPart(a,k,v){ a=norm(a); if(a.rc!==CUSTOM) a=pick(CUSTOM,a); let st=a.cx%11, fr=Math.floor(a.cx/11)%2, gl=Math.floor(a.cx/22);
+    if(k==='style') st=Math.max(0,Math.min(10,v|0)); else if(k==='fr') fr=v?1:0; else if(k==='girl') gl=v?1:0;
+    const HS={messy:1,fade:1,wavy:4,swept:2,fringe:9,part:1,pony:6,puffs:5,bob:4,wavylong:8,long:8};
+    a.cx=st+11*fr+22*gl; a.hs=HS[REAL.STYLES[st]]||1; return a; }
+  const parts=a=>{ a=norm(a); return {style:a.cx%11,fr:Math.floor(a.cx/11)%2,girl:Math.floor(a.cx/22)}; };
   const mini=(c)=>svg(typeof c==='string'?c:(c||load()),false);
-  window.RRAV={ load, save, code, decode, svg, mini, gearNow, pick, CHARS:REAL.P, SKIN, HAIRC, COL, BG, N, SLOTS, isSet:()=>{ try{ return localStorage.getItem('rrAvatarSet')==='1'; }catch(e){ return false; } } };
+  window.RRAV={ load, save, code, decode, svg, mini, gearNow, pick, setPart, parts, CHARS:REAL.P, CUSTOM, STYLES:REAL.STYLES, RSKIN:REAL.RSKIN, REYE:REAL.REYE, SKIN, HAIRC, COL, BG, N, SLOTS, isSet:()=>{ try{ return localStorage.getItem('rrAvatarSet')==='1'; }catch(e){ return false; } } };
   /* chat may connect before this file loads: send the avatar as soon as both are ready */
   { let n=0; const push=()=>{ if(!window.RRAV.isSet()) return; if(window.RRC&&RRC.ready&&RRC.setAv){ RRC.setAv(code()); return; } if(++n<30) setTimeout(push,1000); }; setTimeout(push,800); }
 })();
