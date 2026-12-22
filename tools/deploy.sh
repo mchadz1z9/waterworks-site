@@ -10,7 +10,7 @@ if [ $CHECK = 0 ]; then
 fi
 OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
 L=$OUT/live; mkdir "$L"; cd rink-rivals
-cp ./*.html ./*.js ./*.css ./*.webp ./*.rbxlx _headers _routes.json updates.json "$L/"
+cp ./*.html ./*.js ./*.css ./*.webp ./*.rbxlx _headers _redirects _routes.json updates.json "$L/"
 cp -r oss lib rf "$L/"; cp -r functions "$OUT/functions"; cd ..
 python3 tools/assetver.py "$L"; python3 tools/speed.py "$L"; python3 tools/site_files.py "$L" >/dev/null
 echo "{\"v\":\"$(date +%s)\"}" > "$L/version.json"
