@@ -63,7 +63,10 @@ export function makeStage(canvas, W, H) {
       if (avg > .026 && Q.tier < 4) { Q.tier++; Q.dropped = true; Q.good = 0; applyQ(); }
       else if (avg < .013 && !Q.dropped && Q.tier > 0) { if (++Q.good >= 2) { Q.tier--; Q.good = 0; applyQ(); } } }
     if (Q.tier >= 3) renderer.render(scene, camera); else composer.render(); }
-  return { renderer, scene, camera, composer, bloom, glitch, resize, render, Q, startQuality() { applyQ(); } };
+  return { renderer, scene, camera, composer, bloom, glitch, resize, render, Q, startQuality() { applyQ(); },
+    /* build every shader once while the loading screen is still up, so the game doesn't freeze on its first frames */
+    async warm() { try { if (renderer.compileAsync) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera); } catch (e) {}
+      try { composer.render(); } catch (e) {} await new Promise(r => requestAnimationFrame(() => r())); } };
 }
 
 /* ---------------- textures ---------------- */
