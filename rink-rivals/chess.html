@@ -45,6 +45,8 @@ main{ max-width:1060px; margin:0 auto; padding:12px 14px 22px; }
 #cv{ display:block; width:100%; height:auto; position:relative; z-index:1; }
 #gl{ position:absolute; inset:0; width:100%; height:100%; display:none; }
 .r3 #gl{ display:block; }
+#gl3{ position:absolute; inset:0; width:100%; height:100%; display:none; }
+.r3.x3 #gl{ display:none; } .r3.x3 #gl3{ display:block; }
 .viewbtn{ position:absolute; top:8px; right:8px; z-index:4; font:inherit; font-size:15px; color:#fff; background:rgba(5,8,18,.78); border:2px solid #ffd166; border-radius:999px; padding:3px 12px; cursor:pointer; }
 .viewbtn:hover{ background:rgba(20,28,51,.95); }
 .stage:fullscreen{ width:100vw; height:100vh; border-radius:0; display:flex; align-items:center; justify-content:center; background:#05080f; }
@@ -177,7 +179,7 @@ kbd{ display:inline-block; min-width:24px; padding:1px 7px; margin:0 2px; border
   </section>
 
   <div class="stage" id="stage">
-    <canvas id="gl"></canvas>
+    <canvas id="gl"></canvas><canvas id="gl3"></canvas>
     <button class="viewbtn" id="viewBtn2" tabindex="-1">View: Broadcast 3D</button>
     <canvas id="cv" role="img" aria-label="Chess & Checkers game"></canvas>
     <div class="banner" id="banner"></div>
@@ -189,6 +191,14 @@ kbd{ display:inline-block; min-width:24px; padding:1px 7px; margin:0 2px; border
   <footer class="keys" id="keysHelp"></footer>
   <section class="hub" id="hub" aria-label="Season hub"></section>
 </main>
+<script>if(/[?&]test\b/.test(location.search)){window.__errs=[];addEventListener('error',function(e){__errs.push(String(e.message)+' @'+e.lineno)});addEventListener('unhandledrejection',function(e){__errs.push('rejected: '+(e.reason&&e.reason.message||e.reason))})}</script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+/* load the realistic 3D board in the background; until then (or if it fails) the older 3D view keeps working */
+import { init } from './rf/chess3d.js';
+try { window.CH3D = await init(document.getElementById('gl3')); document.getElementById('stage').classList.add('x3'); if (typeof setView3 === 'function' && !R3.ok) setView3(true); }
+catch (e) { console.error(e); if (/[?&]test\b/.test(location.search)) (window.__errs = window.__errs || []).push('chess3d: ' + (e && e.message)); }
+</script>
 <script src="online.js"></script>
 <script>
 (() => {
@@ -596,7 +606,7 @@ function drawHUD(){ drawPanel(); drawButtons();
 function draw(){ ctx.clearRect(0,0,W,H); if(view3) render3D(frameDtG); if(!G||phase==='menu'){ if(!view3){ ctx.fillStyle=THEMES[themeSel].table; ctx.fillRect(0,0,W,H); } return; } if(!view3) draw2D(); drawHUD(); }
 
 /* ---------- clicking the board ---------- */
-function pickSquare(px,py){ if(!view3){ for(let d=0;d<64;d++){ const [x,y]=sq2D(d); if(px>=x&&px<x+B2.s&&py>=y&&py<y+B2.s) return d; } return -1; }
+function pickSquare(px,py){ if(view3&&window.CH3D&&CH3D.ok) return CH3D.pick(px/W,py/H); if(!view3){ for(let d=0;d<64;d++){ const [x,y]=sq2D(d); if(px>=x&&px<x+B2.s&&py>=y&&py<y+B2.s) return d; } return -1; }
   const r=cv.getBoundingClientRect(), u=(px/W), v=(py/H); const p=R3.unproject(u,v); if(!p) return -1; const x=p[0]/K3, z=p[1]/K3, f=Math.floor(4-x), rk=Math.floor(z+4); if(f<0||f>7||rk<0||rk>7) return -1; return rk*8+f; }
 function canvasXY(e){ const r=cv.getBoundingClientRect(); return [(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]; }
 cv.addEventListener('pointerdown',e=>{ if(!G||phase!=='play') return; audio(); const [px,py]=canvasXY(e);
@@ -985,7 +995,7 @@ void main(){vec4 t=texture2D(uTex,vUV*uUVR.zw+uUVR.xy);if(t.a<0.04)discard;gl_Fr
 const R3=makeR3($('gl'),$('stage')); var UCX=R3.UCX||R3.UB;
 const K3=100;
 let view3=R3.ok, built3=false, frameDtG=1/60;
-function setView3(on){ view3=R3.ok&&on; $('stage').classList.toggle('r3',view3); $('btnView').textContent=view3?'3D':'2D'; $('viewBtn2').textContent=view3?'View: 3D (V)':'View: 2D (V)'; }
+function setView3(on){ view3=(R3.ok||!!(window.CH3D&&CH3D.ok))&&on; $('stage').classList.toggle('r3',view3); $('btnView').textContent=view3?'3D':'2D'; $('viewBtn2').textContent=view3?'View: 3D (V)':'View: 2D (V)'; }
 const hx3=h=>{ const n=parseInt(h.slice(1),16); return [((n>>16)&255)/255,((n>>8)&255)/255,(n&255)/255]; };
 /* world: file f, rank r -> x = 3.5 - f, z = r - 3.5 (one square = one unit) */
 const wX=f=>3.5-f, wZ=r=>r-3.5, dPos=d=>[wX(d&7),wZ(d>>3)];
@@ -1019,7 +1029,33 @@ function drawCheckerPiece(p,X,Y,Z,lift){ const {T,S,mm,UC}=R3, K=K3, red=p<=2, c
   const disc=y=>{ R3.part(UC,mm(T(X*K,(y0+y+.06)*K,Z*K),S(.4*K,.12*K,.4*K)),col); R3.part(UC,mm(T(X*K,(y0+y+.121)*K,Z*K),S(.3*K,.004*K,.3*K)),rim); R3.part(UC,mm(T(X*K,(y0+y+.123)*K,Z*K),S(.24*K,.004*K,.24*K)),col); };
   disc(0); if(p===2||p===4){ disc(.125); (R3.partE||R3.part)(UC,mm(T(X*K,(y0+.255)*K,Z*K),S(.12*K,.01*K,.12*K)),[.95,.75,.2]); } }
 function drawPiece(p,X,Z,lift,face){ if(isChess()) drawChessPiece(p,X,0,Z,face,lift); else drawCheckerPiece(p,X,0,Z,lift); }
-function render3D(dt){ build3(); const K=K3, E2=R3.partE||R3.part;
+/* the realistic board (rf/chess3d.js) draws the same scene when it has loaded; the older renderer stays as a fallback */
+function render3Dx(dt){ const ch=G?isChess():gameSel==='chess', T=THEMES[themeSel], st={theme:T,themeIdx:themeSel,chess:ch,pieces:[],pads:[],dots:[],hover:null};
+  const put=(p,x,z,lift,face,s)=>st.pieces.push({p,x,z,lift:lift||0,face:face||0,s});
+  if(!G||phase==='menu'){ const a=performance.now()/7000; st.eye=[Math.sin(a)*11,8,Math.cos(a)*11]; st.center=[0,0,0]; st.fov=42;
+    if(ch){ const bd=[4,2,3,5,6,3,2,4,1,1,1,1,1,1,1,1].concat(Array(32).fill(0),[9,9,9,9,9,9,9,9,12,10,11,13,14,11,10,12]); for(let d=0;d<64;d++) if(bd[d]){ const [x,z]=dPos(d); put(bd[d],x,z,0,bd[d]&8?Math.PI:0); } }
+    else for(let d=0;d<64;d++){ const r=d>>3, f=d&7; if((r+f)%2===0&&(r<3||r>4)){ const [x,z]=dPos(d); put(r<3?1:3,x,z,0,0); } }
+    CH3D.render(st); return; }
+  const side=G.mode==='local'&&!G.over?ENG().side:(G.flip?1:0), sg=(G.mode==='local'?(side?-1:1)*(G.flip?-1:1):(G.flip?-1:1));
+  if(G.camS==null) G.camS=sg; G.camS=lerp(G.camS,sg,Math.min(1,dt*3)); const cs=G.camS, ang=(1-cs)*Math.PI/2;
+  const eyes=[[8.6,8.4],[14,.6],[4,8.8]], e0=eyes[G.cam||0]; st.eye=[e0[1]*Math.sin(ang)-1.3*cs,e0[0],-e0[1]*Math.cos(ang)]; st.center=[-1.3*cs,0,cs*.4]; st.fov=G.cam===1?40:44;
+  /* phones held upright: step back so the whole board fits */
+  const r=$('stage').getBoundingClientRect(); if(r.width&&r.height&&r.width/r.height<1.2){ const k=1.25; st.eye=st.eye.map((v,i)=>i===1?v*k:v*k); }
+  const bd=boardArr(), A=G.anim, hide=new Set(A?A.list.map(q=>q.path[q.path.length-1]):[]);
+  const pad=(d,col,a)=>{ const [x,z]=dPos(d); st.pads.push({x,z,col,a}); };
+  if(G.last){ pad(G.last.from,[.95,.85,.35],.45); pad(G.last.to,[1,.88,.3],.55); }
+  if(G.sel>=0) pad(G.sel,[.35,.85,.45],.6); if(G.hint){ pad(G.hint.from,[.35,.55,.95],.6); pad(G.hint.to,[.35,.55,.95],.6); }
+  if(G.hover>=0&&myTurn()&&G.hover!==G.sel){ const [x,z]=dPos(G.hover); st.hover={x,z}; }
+  if(isChess()&&CE.inCheck()&&!G.over){ const k=bd.findIndex(p=>p===(CE.side?14:6)); if(k>=0) pad(k,[.95,.15,.15],.65); }
+  if(showLegal&&G.sel>=0) for(const m of legalUI().filter(m=>m.from===G.sel)){ const [x,z]=dPos(m.to), cap=bd[m.to]||(m.caps&&m.caps.length); st.dots.push({x,z,cap:!!cap}); }
+  for(let d=0;d<64;d++){ const p=bd[d]; if(!p||hide.has(d)) continue; const [x,z]=dPos(d); put(p,x,z,d===G.sel?.14:0,pieceSide(p)?Math.PI:0); }
+  if(A){ const u=clamp(A.t/A.dur,0,1), e=u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2;
+    for(const c of A.caps){ if(u<.7){ const [x,z]=dPos(c.d); put(c.p,x,z,0,pieceSide(c.p)?Math.PI:0,1-u*.4); } }
+    for(const q of A.list){ const seg=q.path.length-1, k=Math.min(seg-1,Math.floor(e*seg)), lu=e*seg-k, [x0,z0]=dPos(q.path[k]), [x1,z1]=dPos(q.path[k+1]), arc=(q.knight?.6:.25)*Math.sin(lu*Math.PI); put(q.crown&&u>.95?q.p+1:q.p,lerp(x0,x1,lu),lerp(z0,z1,lu),arc,pieceSide(q.p)?Math.PI:0); } }
+  for(const c of [0,1]){ G.capt[c].forEach((p,i)=>{ const sx=c?1:-1, x=(5.3+Math.floor(i/8)*.75)*-sx, z=(i%8-3.5)*.85*(c?1:-1); put(p,x,z,0,c?0:Math.PI,.8); }); }
+  CH3D.render(st); }
+function render3D(dt){ if(window.CH3D&&CH3D.ok){ try{ render3Dx(dt); return; }catch(e){ console.error(e); if(TEST) (window.__errs=window.__errs||[]).push('3d: '+e.message); CH3D.ok=false; $('stage').classList.remove('x3'); } }
+  build3(); const K=K3, E2=R3.partE||R3.part;
   if(!G||phase==='menu'){ const a=performance.now()/7000; R3.frame({eye:[Math.sin(a)*11*K,8*K,Math.cos(a)*11*K],center:[0,0,0],fov:42,near:5,far:20000,sky:[.09,.08,.07]},()=>{
       const bd=gameSel==='chess'?[4,2,3,5,6,3,2,4,1,1,1,1,1,1,1,1].concat(Array(32).fill(0),[9,9,9,9,9,9,9,9,12,10,11,13,14,11,10,12]):null;
       if(bd){ for(let d=0;d<64;d++) if(bd[d]){ const [x,z]=dPos(d); drawChessPiece(bd[d],x,0,z,bd[d]&8?Math.PI:0,0); } }
