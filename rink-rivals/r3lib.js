@@ -218,13 +218,13 @@ void main(){vec4 t=texture2D(uTex,vUV*uUVR.zw+uUVR.xy);if(t.a<0.04)discard;gl_Fr
 
   /* ---- ground and static scenery ---- */
   let ground=null, groundTex=null, world=null, crowdM=null, chunks=[], fogMax=.55, cullD=0;
-  function setGround(canvas,x0,z0,x1,z1,mip){ LASTG=[canvas,x0,z0,x1,z1,mip];
+  function setGround(canvas,x0,z0,x1,z1,mip){ LASTG=[canvas,x0,z0,x1,z1,mip]; if(window.R3X_WANT&&!window.R3X_FAIL) return;
     if(groundTex) gl.deleteTexture(groundTex);
     groundTex=mkTex(canvas,!!mip);
     ground=texMesh([x0,0,z0, x1,0,z0, x1,0,z1, x0,0,z0, x1,0,z1, x0,0,z1],[0,0, 1,0, 1,1, 0,0, 1,1, 0,1]);
   }
   /* opt.chunk: split the scenery into square tiles of that size so tiles far beyond the fog can be skipped (big pieces stay in one always-drawn mesh) */
-  let LASTS=null, LASTG=null; function setStatic(build,opt){ LASTS=[build,opt]; const c=new Geo(); let g=new Geo(); const CH=opt&&opt.chunk, tiles=new Map();
+  let LASTS=null, LASTG=null; function setStatic(build,opt){ LASTS=[build,opt]; if(window.R3X_WANT&&!window.R3X_FAIL) return; const c=new Geo(); let g=new Geo(); const CH=opt&&opt.chunk, tiles=new Map();
     if(CH){ const glob=g; g={ add(pr,m,col,ph){ const sx=Math.hypot(m[0],m[1],m[2]), sz=Math.hypot(m[8],m[9],m[10]); if(Math.max(sx,sz)>CH*.5){ glob.add(pr,m,col,ph); return; } const k=Math.floor(m[12]/CH)+','+Math.floor(m[14]/CH); let t=tiles.get(k); if(!t){ t=new Geo(); t.cx=(Math.floor(m[12]/CH)+.5)*CH; t.cz=(Math.floor(m[14]/CH)+.5)*CH; tiles.set(k,t); } t.add(pr,m,col,ph); },
       quad(a,b,c2,d,col,ph){ glob.quad(a,b,c2,d,col,ph); }, glob }; }
     build(g,c,{primBox,primCyl,primSphere,T,S,RX,RY,RZ,mm,I}); freeMesh(world); freeMesh(crowdM); for(const t of chunks) freeMesh(t.mesh); chunks=[];

@@ -84,7 +84,8 @@ export async function attach(R3, o = {}) {
   function mkMesh(fn) { const g = new XGeo(); fn(g, { primBox, primCyl, primSphere }); const h = { x3: true, x3c: true }; shapeGeo.set(h, g.geo()); return h; }
 
   /* ---------- people: physique.js bodies become motion-captured people ---------- */
-  const kit = await loadKit(() => { }, { street: false, hdr: false });
+  const needPeople = o.people ?? (!!window.RRPHY || !!R3.athlete);   // the 4 MB of bodies load only where people are drawn
+  const kit = needPeople ? await loadKit(() => { }, { street: false, hdr: false }) : null;
   const actors = [], v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qG = new THREE.Quaternion(), mB = new THREE.Matrix4();
   let used = 0, standPel = null, on = false; try { standPel = window.RRPHY(R3, K).pose('stand', 0, 0, .17).pelvis[1]; } catch (e) { }
   const BASES = ['soldier', 'michelle', 'soldier', 'soldier', 'michelle'];
@@ -186,8 +187,8 @@ export async function attach(R3, o = {}) {
   /* ---------- switch over ---------- */
   const ls = R3.lastStatic && R3.lastStatic(); if (ls) buildStatic(ls[0], ls[1]); const lg = R3.lastGround && R3.lastGround(); if (lg) buildGround(...lg);
   const keep = { frame: R3.frame, part: R3.part, partE: R3.partE, athlete: R3.athlete, ball: R3.ball, setStatic: R3.setStatic, setGround: R3.setGround, proj: R3.proj, unproject: R3.unproject, shadow: R3.shadow, mkMesh: R3.mkMesh };
-  Object.assign(R3, { frame, part, partE, ...(R3.athlete ? { athlete } : {}), ...(R3.ball ? { ball: ballF } : {}), setStatic(b, op) { buildStatic(b, op); return keep.setStatic(b, op); }, setGround(...a) { buildGround(...a); return keep.setGround(...a); }, proj, unproject, shadow() { }, mkMesh, three: true });
+  Object.assign(R3, { frame, part, partE, ...(R3.athlete && kit ? { athlete } : {}), ...(R3.ball ? { ball: ballF } : {}), setStatic(b, op) { buildStatic(b, op); return keep.setStatic(b, op); }, setGround(...a) { buildGround(...a); return keep.setGround(...a); }, proj, unproject, shadow() { }, mkMesh, three: true });
   old.style.opacity = '0'; old.dataset.noNeon = '';   // the neon glow now copies our canvas
-  window.RRBODY = body; on = true;
+  if (kit) window.RRBODY = body; on = true;
   return { ok: true, off() { on = false; Object.assign(R3, keep); if (!keep.partE) delete R3.partE; delete R3.three; old.style.opacity = ''; delete old.dataset.noNeon; cv.remove(); window.RRBODY = null; } };
 }
