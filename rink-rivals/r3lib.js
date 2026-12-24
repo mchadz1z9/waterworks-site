@@ -218,13 +218,13 @@ void main(){vec4 t=texture2D(uTex,vUV*uUVR.zw+uUVR.xy);if(t.a<0.04)discard;gl_Fr
 
   /* ---- ground and static scenery ---- */
   let ground=null, groundTex=null, world=null, crowdM=null, chunks=[], fogMax=.55, cullD=0;
-  function setGround(canvas,x0,z0,x1,z1,mip){
+  function setGround(canvas,x0,z0,x1,z1,mip){ LASTG=[canvas,x0,z0,x1,z1,mip];
     if(groundTex) gl.deleteTexture(groundTex);
     groundTex=mkTex(canvas,!!mip);
     ground=texMesh([x0,0,z0, x1,0,z0, x1,0,z1, x0,0,z0, x1,0,z1, x0,0,z1],[0,0, 1,0, 1,1, 0,0, 1,1, 0,1]);
   }
   /* opt.chunk: split the scenery into square tiles of that size so tiles far beyond the fog can be skipped (big pieces stay in one always-drawn mesh) */
-  function setStatic(build,opt){ const c=new Geo(); let g=new Geo(); const CH=opt&&opt.chunk, tiles=new Map();
+  let LASTS=null, LASTG=null; function setStatic(build,opt){ LASTS=[build,opt]; const c=new Geo(); let g=new Geo(); const CH=opt&&opt.chunk, tiles=new Map();
     if(CH){ const glob=g; g={ add(pr,m,col,ph){ const sx=Math.hypot(m[0],m[1],m[2]), sz=Math.hypot(m[8],m[9],m[10]); if(Math.max(sx,sz)>CH*.5){ glob.add(pr,m,col,ph); return; } const k=Math.floor(m[12]/CH)+','+Math.floor(m[14]/CH); let t=tiles.get(k); if(!t){ t=new Geo(); t.cx=(Math.floor(m[12]/CH)+.5)*CH; t.cz=(Math.floor(m[14]/CH)+.5)*CH; tiles.set(k,t); } t.add(pr,m,col,ph); },
       quad(a,b,c2,d,col,ph){ glob.quad(a,b,c2,d,col,ph); }, glob }; }
     build(g,c,{primBox,primCyl,primSphere,T,S,RX,RY,RZ,mm,I}); freeMesh(world); freeMesh(crowdM); for(const t of chunks) freeMesh(t.mesh); chunks=[];
@@ -425,6 +425,6 @@ void main(){vec4 t=texture2D(uTex,vUV*uUVR.zw+uUVR.xy);if(t.a<0.04)discard;gl_Fr
   function mkMesh(fn,old){ const g=new Geo(); fn(g,{primBox,primCyl,primSphere}); if(!old) return upload(g);
     for(const [k,arr] of [['pos',g.p],['nor',g.n],['col',g.c],['ph',g.ph]]){ gl.bindBuffer(gl.ARRAY_BUFFER,old[k]); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.DYNAMIC_DRAW); }
     old.n=g.p.length/3; curMesh=null; return old; }
-  return {ok:true,hq:GHI,aq:()=>AQ,setAtlas,smoothAtlas,setChunk,dropChunk,clearChunks,shInfo:()=>{ let st=null; if(PS){ gl.bindFramebuffer(gl.FRAMEBUFFER,PS.fb); const px=new Uint8Array(64*64*4); gl.readPixels(SHTX/2-32,SHTX/2-32,64,64,gl.RGBA,gl.UNSIGNED_BYTE,px); gl.bindFramebuffer(gl.FRAMEBUFFER,null); let mn=9,mx=0; for(let i=0;i<px.length;i+=4){ const d=px[i]/255+px[i+1]/65025; mn=Math.min(mn,d); mx=Math.max(mx,d); } st=[mn,mx]; } return {on:SHON,ps:PS===null?"null":!!PS,L:LIGHT,tx:SHTX,st,M:SHM&&Array.from(SHM).map(v=>+v.toFixed(5))}; },setGround,setStatic,crowdRow,frame,part,athlete,ball,shadow,proj,unproject,mkMesh,freeMesh,UB,UC,US,T,S,RX,RY,RZ,mm,beam,I};
+  return {ok:true,glc,lastStatic:()=>LASTS,lastGround:()=>LASTG,hq:GHI,aq:()=>AQ,setAtlas,smoothAtlas,setChunk,dropChunk,clearChunks,shInfo:()=>{ let st=null; if(PS){ gl.bindFramebuffer(gl.FRAMEBUFFER,PS.fb); const px=new Uint8Array(64*64*4); gl.readPixels(SHTX/2-32,SHTX/2-32,64,64,gl.RGBA,gl.UNSIGNED_BYTE,px); gl.bindFramebuffer(gl.FRAMEBUFFER,null); let mn=9,mx=0; for(let i=0;i<px.length;i+=4){ const d=px[i]/255+px[i+1]/65025; mn=Math.min(mn,d); mx=Math.max(mx,d); } st=[mn,mx]; } return {on:SHON,ps:PS===null?"null":!!PS,L:LIGHT,tx:SHTX,st,M:SHM&&Array.from(SHM).map(v=>+v.toFixed(5))}; },setGround,setStatic,crowdRow,frame,part,athlete,ball,shadow,proj,unproject,mkMesh,freeMesh,UB,UC,US,T,S,RX,RY,RZ,mm,beam,I};
 }
 
