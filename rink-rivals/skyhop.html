@@ -1,126 +1,324 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Arcade Rivals - Sky Hopper</title>
-<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=optional" rel="stylesheet">
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#7dd3fc;--bgc:#0c4a6e;--acc:#0284c7;--m1:#e0f2fecc;--m2:#1e3a8aee;--b1:#38bdf8;--b2:#f472b6}
+#hud .pill b{color:#fde68a}
+#pw{position:fixed;left:50%;top:58px;transform:translateX(-50%);width:140px;height:9px;border-radius:6px;background:#ffffff44;z-index:4;display:none;overflow:hidden}#pw i{display:block;height:100%;width:0;background:#fde047}
+.ft{position:absolute;transform:translate(-50%,-50%);font:900 18px system-ui;color:#fff;text-shadow:0 2px 0 #0369a1,0 3px 10px #0008;white-space:nowrap}
+.hero{min-width:86px}.hero small{display:block;font:700 11px system-ui;opacity:.85}.hero.lock{opacity:.45}
+#over{display:none}#over .big2{font:900 44px system-ui;color:#fde047;text-shadow:0 3px 0 #b45309}
+.stat{display:inline-block;margin:4px 10px;font:800 15px system-ui}.stat b{display:block;font-size:22px;color:#fff}
+.cl{color:#bae6fd;font:700 13px system-ui}
+</style>
 </head>
 <body>
-<script src="arcadekit.js"></script>
-<script>
-/* Sky Hopper: an original endless jumper. A little bouncy hero hops up from cloud to cloud on its own;
-   you steer left and right (keys, tilt-free touch halves, or mouse). Springs, jetpacks and balloons boost you,
-   some clouds move, crumble or vanish, and birds and storm clouds get in the way. The sky changes as you climb. */
-(function(){
-const W=540, H=860;  /* a tall play area: the kit letterboxes it on wide screens */
-const {rr,text,rand,clamp,lerp}=AK;
-const SKINS=[{n:'Bounce',body:'#fb7185',belly:'#ffe4e6',need:0},{n:'Sprout',body:'#4ade80',belly:'#dcfce7',need:2000},{n:'Splash',body:'#38bdf8',belly:'#e0f2fe',need:5000},{n:'Ember',body:'#fb923c',belly:'#ffedd5',need:9000},{n:'Royal',body:'#a78bfa',belly:'#ede9fe',need:15000},{n:'Gold',body:'#facc15',belly:'#fef9c3',need:25000}];
-let G=null, steer=0, ptr=null;
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Floating up to the clouds… ☁️</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button><a href="skyhop-classic" style="display:block;margin-top:12px;color:#bae6fd;font:700 15px system-ui">Play the classic version</a>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script><script>/* show the menu straight away and load the 3D world behind it: taps on the menu wait, then run the moment it's ready */(function(){var l=document.getElementById('load');if(!l)return;l.classList.add('mini');var q=[],ready=false;function hint(){var m=document.getElementById('menu');if(!m)return;var b=m.querySelector('.box')||m,h=document.getElementById('ldHint');if(!h){h=document.createElement('div');h.id='ldHint';b.appendChild(h);}h.textContent='\u23f3 Starting as soon as the 3D world is loaded\u2026';}document.addEventListener('click',function(e){if(ready||!document.getElementById('load'))return;var m=document.getElementById('menu'),t=e.target.closest&&e.target.closest('button,[data-d],[data-m]');if(!m||!t||!m.contains(t))return;e.preventDefault();e.stopImmediatePropagation();q.push(t);hint();},true);var mo=new MutationObserver(function(){if(document.getElementById('load'))return;mo.disconnect();ready=true;var h=document.getElementById('ldHint');if(h)h.remove();setTimeout(function(){q.forEach(function(t){try{t.click()}catch(e){}})},60);});mo.observe(document.body,{childList:true,subtree:true});})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="hud" style="display:none"><span class="pill">⬆️ <b id="ht">0</b> m</span><span class="pill">🪙 <b id="cn">0</b></span><span class="pill">⭐ <b id="sc">0</b></span></div>
+<div id="pw"><i id="pwi"></i></div>
+<div id="menu"><div class="box">
+  <h1>SKY HOPPER</h1>
+  <div id="main">
+  <p>Bounce up through the clouds as high as you can. Grab springs, jetpacks and balloons, stomp birds, dodge storms, and unlock new heroes as your best score grows.</p>
+  <div class="row" id="who"></div>
+  <div class="row"><button class="btn" data-m="play">☁️ Hop!</button><button class="btn ghost" data-m="daily" id="dailyB">📅 Daily Challenge</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys"><b>←/→</b> or <b>A/D</b> to steer · on a phone or with a mouse, hold where you want to go · go off one side to come back on the other</p>
+  <p class="keys">White clouds are safe, <b>grey ones crumble</b>, <b>faint ones vanish</b>, blue ones move. Land on a bird from above to stomp it.</p>
+  <p class="keys" id="rec"></p>
+  <p class="cl"><a href="skyhop-classic" style="color:#bae6fd">Play the classic flat version</a> · <a href="skyhop3d" style="color:#bae6fd">Sky Hopper 3D</a></p>
+  </div>
+  <div id="over">
+    <h2 id="ovT" style="font:900 26px system-ui;margin:6px 0">Game over</h2>
+    <div id="ovNew" style="font:900 16px system-ui;color:#fde047"></div>
+    <div class="big2" id="ovS">0</div>
+    <div id="ovStats"></div>
+    <div class="row"><button class="btn" id="again">☁️ Play again</button><button class="btn ghost" id="toMenu">Menu</button><button class="btn ghost" id="lb2">🏆</button></div>
+  </div>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+/* Sky Hopper, rebuilt in 3D. The rules are the same as the classic version (skyhop-classic.html): the game still runs in
+   its old 540 x 860 "pixel" world, and every frame those positions are shown as 3D objects. Scores, unlocked heroes and the
+   leaderboards are shared with the classic version. */
+import { boot, sun, menu, run, canvasTex, grassTex, $, TEST, tone, noise, show, boards, post, result, showBoards, keys, THREE, clamp, lerp, W as VW, H as VH } from './rf/play.js';
 
-function unlocked(){ const b=AK.best(); return SKINS.filter(s=>b>=s.need); }
-function newGame(){ const sk=unlocked().slice(-1)[0];
-  G={ cam:0, top:0, score:0, coins:0, maxY:0, over:false, t:0, skin:sk, plats:[], items:[], foes:[], fx:[], texts:[],
-    p:{x:W/2,y:H-120,vx:0,vy:-900,face:1,squash:0,jet:0,balloon:0,shield:0,dead:false} };
-  G.plats.push({x:W/2-60,y:H-60,w:120,k:'n'}); let y=H-60; while(y>-H*2) y=addRow(y);
-  AK.toast(`Playing as ${sk.n} · steer with ← → or touch the sides`,2200); }
-function diff(){ return clamp(G.maxY/12000,0,1); }
-function addRow(y){ const d=diff(), gap=lerp(70,150,d)+rand(-12,18); y-=gap; const w=lerp(96,66,d)+rand(-8,8), x=rand(14,W-w-14);
-  const r=Math.random(); let k='n'; if(r<.12+d*.2) k='move'; else if(r<.18+d*.3) k='crumble'; else if(r<.21+d*.32&&G.plats.length>4) k='ghost';
-  const P={x,y,w,k,vx:k==='move'?rand(60,120)*(Math.random()<.5?-1:1)*(1+d):0}; G.plats.push(P);
-  const it=Math.random(); if(k!=='ghost'&&k!=='crumble'){ if(it<.07) G.items.push({k:'spring',p:P,ox:rand(10,w-26)}); else if(it<.085) G.items.push({k:'jet',x:x+w/2,y:y-30}); else if(it<.1) G.items.push({k:'balloon',x:x+w/2,y:y-36}); else if(it<.12) G.items.push({k:'shield',x:x+w/2,y:y-30}); }
-  if(Math.random()<.35) G.items.push({k:'coin',x:rand(30,W-30),y:y-rand(30,70)});
-  if(G.maxY>1500&&Math.random()<.05+d*.12) G.foes.push(Math.random()<.6?{k:'bird',x:rand(40,W-40),y:y-60,vx:rand(70,140)*(Math.random()<.5?-1:1),t:0}:{k:'storm',x:rand(60,W-60),y:y-70,t:0});
+const W = 540, H = 860, S = 1 / 54;               // play area in old pixels, and pixels per 3D unit
+const wx = x => (x - W / 2) * S, wy = y => -y * S;   // old pixels -> 3D
+const rand = (a, b) => a + Math.random() * (b - a);
+const SKINS = [{ n: 'Bounce', body: '#fb7185', belly: '#ffe4e6', need: 0 }, { n: 'Sprout', body: '#4ade80', belly: '#dcfce7', need: 2000 }, { n: 'Splash', body: '#38bdf8', belly: '#e0f2fe', need: 5000 }, { n: 'Ember', body: '#fb923c', belly: '#ffedd5', need: 9000 }, { n: 'Royal', body: '#a78bfa', belly: '#ede9fe', need: 15000 }, { n: 'Gold', body: '#facc15', belly: '#fef9c3', need: 25000 }];
+/* scores live where the classic version keeps them, so nothing is lost */
+const ymd = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+const dailyId = () => 'daily' + ymd();
+const getBest = (k = 'best') => { try { return +(localStorage.getItem('ak_skyhop_' + k) || 0) || 0; } catch (e) { return 0; } };
+const setBest = (k, v) => { try { localStorage.setItem('ak_skyhop_' + k, String(v)); } catch (e) { } };
+const unlocked = () => { const b = getBest(); return SKINS.filter(s => b >= s.need); };
+let pickN = null; try { pickN = localStorage.getItem('skyhopHero'); } catch (e) { }
+
+const G3 = await boot({ people: false, fov: 40, fovTall: 40, exposure: 1.08, envI: .75, bg: '#7dd3fc', bloom: .22 });
+const { scene, camera } = G3;
+camera.near = .5; camera.far = 260; camera.updateProjectionMatrix();
+
+/* ---------- sky, sun and the ground far below ---------- */
+const hemi = new THREE.HemisphereLight('#e0f2fe', '#a7c7a0', .9); scene.add(hemi);
+const key = sun(G3, { color: '#fff4e0', i: 2.1, pos: [5, 8, 9], size: 9, map: 1024 });
+scene.fog = new THREE.Fog('#bae6fd', 40, 150);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 160), new THREE.MeshStandardMaterial({ map: grassTex([40, 16], 18), roughness: 1, color: '#9fd18a' }));
+ground.rotation.x = -Math.PI / 2; ground.position.set(0, wy(H + 40), -40); ground.receiveShadow = true; scene.add(ground);
+{ // a few round trees and hills on the ground, so the start feels like taking off from a park
+  const trunk = new THREE.MeshStandardMaterial({ color: '#7c4a25', roughness: .9 }), leaf = new THREE.MeshStandardMaterial({ color: '#3f9f4a', roughness: .8 }), hill = new THREE.MeshStandardMaterial({ color: '#86c06f', roughness: 1 });
+  for (let i = 0; i < 26; i++) { const g = new THREE.Group(), x = rand(-30, 30), z = rand(-60, -3); if (Math.abs(x) < 3 && z > -8) continue;
+    const t = new THREE.Mesh(new THREE.CylinderGeometry(.15, .2, 1.4, 8), trunk); t.position.y = .7; g.add(t); const l = new THREE.Mesh(new THREE.IcosahedronGeometry(.9, 1), leaf); l.position.y = 1.9; l.scale.y = 1.15; g.add(l);
+    for (const m of [t, l]) m.castShadow = true; g.position.set(x, ground.position.y, z); g.scale.setScalar(rand(.8, 1.5)); scene.add(g); }
+  for (let i = 0; i < 9; i++) { const h = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), hill); h.scale.set(rand(10, 22), rand(2, 6), rand(6, 12)); h.position.set(rand(-60, 60), ground.position.y, rand(-120, -50)); scene.add(h); }
+}
+/* the sky color changes as you climb: blue day, sunset, dusk, night, then space (same stops as the classic version) */
+const STOPS = [[0, '#7dd3fc', '#e0f2fe'], [3000, '#fca5a5', '#fde68a'], [7000, '#818cf8', '#f0abfc'], [12000, '#1e1b4b', '#4c1d95'], [20000, '#020617', '#1e1b4b']];
+const cA = new THREE.Color(), cB = new THREE.Color(), skyTop = new THREE.Color(), skyBot = new THREE.Color();
+function skyAt(h) { let a = STOPS[0], b = STOPS[STOPS.length - 1]; for (let i = 0; i < STOPS.length - 1; i++) if (h >= STOPS[i][0] && h < STOPS[i + 1][0]) { a = STOPS[i]; b = STOPS[i + 1]; break; }
+  const k = b[0] === a[0] ? 0 : clamp((h - a[0]) / (b[0] - a[0]), 0, 1); skyTop.copy(cA.set(a[1])).lerp(cB.set(b[1]), k); skyBot.copy(cA.set(a[2])).lerp(cB.set(b[2]), k); }
+const skyC = document.createElement('canvas'); skyC.width = 4; skyC.height = 256; const skyX = skyC.getContext('2d'); const skyT = new THREE.CanvasTexture(skyC); skyT.colorSpace = THREE.SRGBColorSpace;
+let lastSky = -1;
+function paintSky(h) { const q = Math.round(h / 40); if (q === lastSky) return; lastSky = q; skyAt(h); const g = skyX.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, '#' + skyTop.getHexString()); g.addColorStop(1, '#' + skyBot.getHexString()); skyX.fillStyle = g; skyX.fillRect(0, 0, 4, 256); skyT.needsUpdate = true;
+  scene.fog.color.copy(skyBot); const night = clamp((h - 9000) / 6000, 0, 1); hemi.intensity = lerp(.9, .45, night); key.intensity = lerp(2.1, .9, night); key.color.set(h > 2500 && h < 8000 ? '#ffd2a8' : night > .5 ? '#c7d2fe' : '#fff4e0'); starM.opacity = night; }
+scene.background = skyT;
+/* stars for night and space */
+const starG = new THREE.BufferGeometry(), sp = []; for (let i = 0; i < 700; i++) sp.push(rand(-90, 90), rand(-50, 60), rand(-95, -70));
+starG.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+const starM = new THREE.PointsMaterial({ color: '#ffffff', size: .35, transparent: true, opacity: 0, fog: false, depthWrite: false }); const stars = new THREE.Points(starG, starM); scene.add(stars);
+
+/* ---------- clouds ---------- */
+const puffG = new THREE.SphereGeometry(1, 18, 12);
+const cloudM = { n: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, emissive: '#dbeafe', emissiveIntensity: .28 }),
+  move: new THREE.MeshStandardMaterial({ color: '#dbeafe', roughness: 1, emissive: '#93c5fd', emissiveIntensity: .25 }),
+  crumble: new THREE.MeshStandardMaterial({ color: '#d6d3d1', roughness: 1, emissive: '#78716c', emissiveIntensity: .12 }),
+  ghost: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, emissive: '#e0f2fe', emissiveIntensity: .45, transparent: true, opacity: .5, depthWrite: false }) };
+const arrowM = new THREE.MeshStandardMaterial({ color: '#3b82f6', emissive: '#2563eb', emissiveIntensity: .8 }), arrowG = new THREE.ConeGeometry(.09, .22, 10);
+const crackM = new THREE.MeshBasicMaterial({ color: '#57534e' });
+function makeCloud(P) { const g = new THREE.Group(), w = P.w * S, m = cloudM[P.k] || cloudM.n, n = Math.max(3, Math.round(P.w / 22));
+  const base = new THREE.Mesh(puffG, m); base.scale.set(w / 2, 9 * S, .55); base.position.set(w / 2, -8 * S, 0); g.add(base);
+  for (let i = 0; i < n; i++) { const r = (11 + ((i * 7 + P.w) % 5)) * S, b = new THREE.Mesh(puffG, m); b.scale.set(r, r * .85, r * 1.1); b.position.set((i + .5) / n * w, -3 * S + ((i % 2) * 2 - 1) * 1.5 * S, ((i % 3) - 1) * .08); g.add(b); }
+  if (P.k !== 'ghost') for (const c of g.children) { c.castShadow = true; c.receiveShadow = true; }
+  if (P.k === 'move') for (const s of [-1, 1]) { const a = new THREE.Mesh(arrowG, arrowM); a.rotation.z = -s * Math.PI / 2; a.position.set(s < 0 ? -.12 : w + .12, -6 * S, 0); g.add(a); }
+  if (P.k === 'crumble') for (const fx of [.3, .7]) { const c = new THREE.Mesh(new THREE.BoxGeometry(.03, .22, .02), crackM); c.position.set(w * fx, -6 * S, .5); c.rotation.z = fx < .5 ? .5 : -.4; g.add(c); }
+  scene.add(g); P.m = g; return g; }
+/* big soft clouds drifting behind the play area */
+const bgClouds = [], bgM = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, emissive: '#e0f2fe', emissiveIntensity: .3, transparent: true, opacity: .6, depthWrite: false });
+for (let i = 0; i < 14; i++) { const g = new THREE.Group(); for (let k = 0; k < 5; k++) { const b = new THREE.Mesh(puffG, bgM); const r = rand(1.2, 2.4); b.scale.set(r * 1.3, r, r); b.position.set((k - 2) * 1.6 + rand(-.4, .4), rand(-.4, .5), rand(-.5, .5)); g.add(b); }
+  g.position.set(rand(-30, 30), rand(-22, 12), rand(-60, -30)); g.scale.setScalar(rand(1.3, 2)); g.userData.v = rand(.15, .5) * (Math.random() < .5 ? -1 : 1); scene.add(g); bgClouds.push(g); }
+/* soft glowing edges show where you wrap around to the other side */
+const edgeT = canvasTex(64, 8, (x, w, h) => { const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(255,255,255,.55)'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
+const edges = [-1, 1].map(s => { const m = new THREE.Mesh(new THREE.PlaneGeometry(.7, 60), new THREE.MeshBasicMaterial({ map: edgeT, transparent: true, depthWrite: false, opacity: .35, fog: false })); m.position.set(s * (W / 2 + 14) * S, 0, -.6); if (s < 0) m.rotation.y = Math.PI; scene.add(m); return m; });
+
+/* ---------- the hero: a round, shiny bouncer with a belly, big eyes and little feet ---------- */
+const heroG = new THREE.Group(); scene.add(heroG);
+const bodyMat = new THREE.MeshPhysicalMaterial({ color: '#fb7185', roughness: .35, clearcoat: .8, clearcoatRoughness: .25, sheen: .4 });
+const bellyMat = new THREE.MeshPhysicalMaterial({ color: '#ffe4e6', roughness: .5, clearcoat: .3 });
+const eyeW = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: .15, clearcoat: 1 }), eyeB = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: .2 }), cheekM = new THREE.MeshBasicMaterial({ color: '#f43f5e', transparent: true, opacity: .35 });
+const R = 21 * S, inner = new THREE.Group(); heroG.add(inner);
+const body = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), bodyMat); body.scale.set(R, 23 * S, R * .95); body.castShadow = true; inner.add(body);
+const face = new THREE.Group(); inner.add(face);
+const belly = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), bellyMat); belly.scale.set(12 * S, 13 * S, 6 * S); belly.position.set(0, -6 * S, R * .72); face.add(belly);
+const pupils = [];
+for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), eyeW); e.scale.set(6 * S, 7 * S, 4 * S); e.position.set(s * 7 * S, 6 * S, R * .82); face.add(e);
+  const p = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), eyeB); p.scale.set(3.2 * S, 3.4 * S, 2 * S); p.position.set(s * 7 * S, 5 * S, R * .82 + 3.4 * S); face.add(p); pupils.push(p);
+  const c = new THREE.Mesh(new THREE.CircleGeometry(4 * S, 14), cheekM); c.scale.y = .6; c.position.set(s * 13 * S, -3 * S, R * .86); c.rotation.y = s * .45; face.add(c); }
+const mouth = new THREE.Mesh(new THREE.TorusGeometry(4 * S, .9 * S, 8, 16, Math.PI * .8), eyeB); mouth.rotation.z = Math.PI + Math.PI * .1; mouth.position.set(0, -4 * S, R * .93); face.add(mouth);
+const feet = [-1, 1].map(s => { const f = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), bodyMat); f.scale.set(7 * S, 5 * S, 8 * S); f.position.set(s * 10 * S, -21 * S, 2 * S); f.castShadow = true; inner.add(f); return f; });
+/* power-ups worn by the hero */
+const redM = new THREE.MeshPhysicalMaterial({ color: '#f43f5e', roughness: .15, clearcoat: 1 }), stringM = new THREE.MeshBasicMaterial({ color: '#64748b' });
+function balloonMesh(sc = 1) { const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 16), redM); b.scale.set(16 * S, 20 * S, 16 * S); b.position.y = 30 * S; g.add(b); const t = new THREE.Mesh(new THREE.ConeGeometry(3 * S, 4 * S, 8), redM); t.position.y = 9 * S; t.rotation.x = Math.PI; g.add(t); const s = new THREE.Mesh(new THREE.CylinderGeometry(.4 * S, .4 * S, 32 * S, 4), stringM); s.position.y = -8 * S; g.add(s); g.scale.setScalar(sc); return g; }
+const wornBalloon = balloonMesh(); wornBalloon.position.y = 30 * S; heroG.add(wornBalloon);
+const jetM = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: .8, roughness: .3 }), finM = new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: .4 });
+function jetMesh() { const g = new THREE.Group(); for (const s of [-1, 1]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(4 * S, 4 * S, 20 * S, 12), jetM); c.position.x = s * 5 * S; g.add(c); const n = new THREE.Mesh(new THREE.ConeGeometry(4 * S, 7 * S, 12), finM); n.position.set(s * 5 * S, 13 * S, 0); g.add(n); } return g; }
+const wornJet = jetMesh(); wornJet.position.set(0, 0, -R * .95); inner.add(wornJet);
+const bubbleM = new THREE.MeshPhysicalMaterial({ color: '#bae6fd', roughness: .05, transparent: true, opacity: .28, iridescence: 1, iridescenceIOR: 1.3, clearcoat: 1, depthWrite: false });
+const wornShield = new THREE.Mesh(new THREE.SphereGeometry(32 * S, 28, 20), bubbleM); heroG.add(wornShield);
+const heroShadow = new THREE.Mesh(new THREE.CircleGeometry(16 * S, 20), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: .18, depthWrite: false })); heroShadow.rotation.x = -Math.PI / 2; scene.add(heroShadow);
+function paintHero(sk) { bodyMat.color.set(sk.body); bellyMat.color.set(sk.belly); }
+
+/* ---------- items and foes ---------- */
+const coinG = new THREE.CylinderGeometry(9 * S, 9 * S, 2.5 * S, 24), coinM = new THREE.MeshStandardMaterial({ color: '#fbbf24', metalness: 1, roughness: .25, emissive: '#b37700', emissiveIntensity: .7 });
+const springCoilM = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: .9, roughness: .25 }), springPadM = new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: .35, emissive: '#7f1d1d', emissiveIntensity: .3 });
+const glowM = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .35, depthWrite: false });
+function itemMesh(i) { const g = new THREE.Group();
+  if (i.k === 'coin') { const c = new THREE.Mesh(coinG, coinM); c.rotation.x = Math.PI / 2; c.castShadow = true; g.add(c); }
+  else if (i.k === 'spring') { for (let k = 0; k < 3; k++) { const r = new THREE.Mesh(new THREE.TorusGeometry(5 * S, 1 * S, 6, 16), springCoilM); r.rotation.x = Math.PI / 2; r.position.y = (2 + k * 4) * S; g.add(r); } const pad = new THREE.Mesh(new THREE.CylinderGeometry(9 * S, 9 * S, 3 * S, 18), springPadM); pad.position.y = 14 * S; pad.castShadow = true; g.add(pad); g.userData.pad = pad; }
+  else { const halo = new THREE.Mesh(new THREE.SphereGeometry(20 * S, 20, 14), glowM); g.add(halo); g.userData.halo = halo;
+    if (i.k === 'jet') { const j = jetMesh(); j.rotation.z = .3; g.add(j); } else if (i.k === 'balloon') { const b = balloonMesh(.55); b.position.y = -12 * S; g.add(b); } else { const b = new THREE.Mesh(new THREE.SphereGeometry(12 * S, 20, 14), bubbleM.clone()); b.material.opacity = .5; g.add(b); } }
+  scene.add(g); i.m = g; return g; }
+const birdBody = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: .6 }), birdWing = new THREE.MeshStandardMaterial({ color: '#334155', roughness: .6, side: THREE.DoubleSide }), beakM = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: .4 });
+const stormM = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 1, emissive: '#1e293b', emissiveIntensity: .3 }), boltM = new THREE.MeshBasicMaterial({ color: '#fde047' });
+function foeMesh(f) { const g = new THREE.Group();
+  if (f.k === 'bird') { const b = new THREE.Mesh(puffG, birdBody); b.scale.set(16 * S, 10 * S, 9 * S); b.castShadow = true; g.add(b); const hd = new THREE.Mesh(puffG, birdBody); hd.scale.setScalar(7 * S); hd.position.set(13 * S, 5 * S, 0); g.add(hd);
+    const bk = new THREE.Mesh(new THREE.ConeGeometry(3 * S, 9 * S, 8), beakM); bk.rotation.z = -Math.PI / 2; bk.position.set(22 * S, 4 * S, 0); g.add(bk);
+    for (const s of [-1, 1]) { const e = new THREE.Mesh(puffG, eyeW); e.scale.setScalar(2.4 * S); e.position.set(16 * S, 8 * S, s * 5 * S); g.add(e); }
+    const wings = [-1, 1].map(s => { const piv = new THREE.Group(); piv.position.set(-2 * S, 4 * S, s * 6 * S); const w = new THREE.Mesh(new THREE.PlaneGeometry(16 * S, 22 * S), birdWing); w.rotation.x = Math.PI / 2; w.position.z = s * 11 * S; piv.add(w); g.add(piv); return piv; }); g.userData.wings = wings;
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(5 * S, 10 * S, 4), birdWing); tail.rotation.z = Math.PI / 2; tail.position.x = -18 * S; g.add(tail); }
+  else { for (const [dx, dy, r] of [[0, 0, 30], [-26, 6, 22], [26, 6, 22], [0, -14, 22], [-12, -6, 20], [14, -4, 20]]) { const b = new THREE.Mesh(puffG, stormM); b.scale.set(r * S, r * .85 * S, r * .9 * S); b.position.set(dx * S, -dy * S, 0); g.add(b); }
+    for (const s of [-1, 1]) { const e = new THREE.Mesh(puffG, eyeW); e.scale.set(5 * S, 4 * S, 2 * S); e.position.set(s * 9 * S, 2 * S, 24 * S); g.add(e); const p = new THREE.Mesh(puffG, eyeB); p.scale.set(2.4 * S, 2.4 * S, 1.2 * S); p.position.set(s * 9 * S, 1 * S, 26 * S); g.add(p); }
+    const bolt = new THREE.Group(); const pts = [[-6, 20], [4, 38], [-4, 40], [6, 60]]; for (let k = 0; k < pts.length - 1; k++) { const [x1, y1] = pts[k], [x2, y2] = pts[k + 1], len = Math.hypot(x2 - x1, y2 - y1), seg = new THREE.Mesh(new THREE.BoxGeometry(3 * S, len * S, 2 * S), boltM); seg.position.set((x1 + x2) / 2 * S, -(y1 + y2) / 2 * S, 0); seg.rotation.z = Math.atan2(x2 - x1, y2 - y1); bolt.add(seg); }
+    bolt.visible = false; g.add(bolt); g.userData.bolt = bolt; }
+  scene.add(g); f.m = g; return g; }
+const zap = new THREE.PointLight('#fde047', 0, 6, 2); scene.add(zap);
+
+/* sparkles and puffs: one pool of round particles */
+const NP = 320, pPos = new Float32Array(NP * 3), pCol = new Float32Array(NP * 3), pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+const dotT = canvasTex(64, 64, (x, w) => { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.5, 'rgba(255,255,255,.8)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, w, w); });
+const parts = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: .26, map: dotT, vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true })); parts.frustumCulled = false; scene.add(parts);
+const pc = new THREE.Color();
+
+/* floating "+25" texts */
+const tagBox = $('tags'), tv = new THREE.Vector3();
+function syncTexts() { const want = G ? G.texts : []; while (tagBox.children.length < want.length) { const d = document.createElement('div'); d.className = 'ft'; tagBox.appendChild(d); }
+  for (let i = 0; i < tagBox.children.length; i++) { const d = tagBox.children[i], t = want[i]; if (!t) { d.style.display = 'none'; continue; } tv.set(wx(t.x), wy(t.y), 0).project(camera);
+    d.style.display = ''; d.textContent = t.t; d.style.left = ((tv.x + 1) / 2 * VW()) + 'px'; d.style.top = ((1 - tv.y) / 2 * VH()) + 'px'; d.style.opacity = Math.min(1, t.life * 2); } }
+
+/* ---------- the game (same rules as the classic version) ---------- */
+let G = null, steer = 0, ptr = null, mode = 'play', seeded = null;
+const realRand = Math.random;
+function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function hashS(s) { let h = 1779033703 ^ s.length; for (let i = 0; i < s.length; i++) { h = Math.imul(h ^ s.charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; } return h >>> 0; }
+const withSeed = fn => { if (!seeded) return fn(); Math.random = seeded; try { return fn(); } finally { Math.random = realRand; } };
+function chosenSkin() { const u = unlocked(); return u.find(s => s.n === pickN) || u[u.length - 1]; }
+function clearWorld() { if (!G) return; for (const a of [G.plats, G.items, G.foes]) for (const o of a) if (o.m) scene.remove(o.m); }
+function newGame(m) { clearWorld(); mode = m; seeded = m === 'daily' ? mulberry(hashS('skyhop:' + ymd())) : null; const sk = chosenSkin(); paintHero(sk);
+  G = { cam: 0, top: 0, score: 0, coins: 0, maxY: 0, over: false, t: 0, skin: sk, plats: [], items: [], foes: [], fx: [], texts: [], shake: 0,
+    p: { x: W / 2, y: H - 120, vx: 0, vy: -900, face: 1, squash: 0, jet: 0, balloon: 0, shield: 0, dead: false } };
+  withSeed(() => { G.plats.push({ x: W / 2 - 60, y: H - 60, w: 120, k: 'n' }); let y = H - 60; while (y > -H * 2) y = addRow(y); });
+  for (const P of G.plats) makeCloud(P); for (const i of G.items) itemMesh(i); for (const f of G.foes) foeMesh(f);
+  $('over').style.display = 'none'; $('main').style.display = ''; menu(false); $('pw').style.display = 'none';
+  show(m === 'daily' ? 'Daily challenge! 📅' : `Playing as ${sk.n}`, 1.4); tone(660, .15, 'triangle', .05, 990); }
+function diff() { return clamp(G.maxY / 12000, 0, 1); }
+function addRow(y) { const d = diff(), gap = lerp(70, 150, d) + rand(-12, 18); y -= gap; const w = lerp(96, 66, d) + rand(-8, 8), x = rand(14, W - w - 14);
+  const r = Math.random(); let k = 'n'; if (r < .12 + d * .2) k = 'move'; else if (r < .18 + d * .3) k = 'crumble'; else if (r < .21 + d * .32 && G.plats.length > 4) k = 'ghost';
+  const P = { x, y, w, k, vx: k === 'move' ? rand(60, 120) * (Math.random() < .5 ? -1 : 1) * (1 + d) : 0 }; G.plats.push(P);
+  const it = Math.random(); if (k !== 'ghost' && k !== 'crumble') { if (it < .07) G.items.push({ k: 'spring', p: P, ox: rand(10, w - 26) }); else if (it < .085) G.items.push({ k: 'jet', x: x + w / 2, y: y - 30 }); else if (it < .1) G.items.push({ k: 'balloon', x: x + w / 2, y: y - 36 }); else if (it < .12) G.items.push({ k: 'shield', x: x + w / 2, y: y - 30 }); }
+  if (Math.random() < .35) G.items.push({ k: 'coin', x: rand(30, W - 30), y: y - rand(30, 70) });
+  if (G.maxY > 1500 && Math.random() < .05 + d * .12) G.foes.push(Math.random() < .6 ? { k: 'bird', x: rand(40, W - 40), y: y - 60, vx: rand(70, 140) * (Math.random() < .5 ? -1 : 1), t: 0 } : { k: 'storm', x: rand(60, W - 60), y: y - 70, t: 0 });
   return y; }
-
-function update(dt){ const p=G.p; G.t+=dt;
-  /* steering: keys, or hold a side of the screen / follow the pointer */
-  let ax=0; const K=AK.keys; if(K.has('ArrowLeft')||K.has('KeyA')) ax-=1; if(K.has('ArrowRight')||K.has('KeyD')) ax+=1;
-  if(ptr){ const dx=ptr.x-p.x; ax=Math.abs(dx)>12?Math.sign(dx)*Math.min(1,Math.abs(dx)/80):0; }
-  p.vx=lerp(p.vx,ax*430,Math.min(1,dt*9)); if(ax) p.face=Math.sign(ax);
-  if(p.jet>0){ p.jet-=dt; p.vy=-1250; G.fx.push({x:p.x-p.face*4,y:p.y+24,vx:rand(-30,30),vy:rand(140,260),t:.35,c:Math.random()<.5?'#fb923c':'#fde047',s:rand(4,8)}); }
-  else if(p.balloon>0){ p.balloon-=dt; p.vy=Math.max(p.vy-1600*dt,-520); }
-  else p.vy+=1650*dt;
-  p.x+=p.vx*dt; p.y+=p.vy*dt; if(p.x<-20) p.x=W+20; if(p.x>W+20) p.x=-20; p.squash=Math.max(0,p.squash-dt*4); p.shield=Math.max(0,p.shield-dt);
-  for(const P of G.plats){ if(P.k==='move'){ P.x+=P.vx*dt; if(P.x<6||P.x+P.w>W-6) P.vx*=-1; } if(P.fall){ P.vy=(P.vy||0)+1400*dt; P.y+=P.vy*dt; } }
+const sfx = { step() { tone(380 + Math.min(500, G.maxY / 20), .06, 'sine', .03); }, jump() { tone(520, .3, 'sine', .05, 1400); }, coin() { tone(1320, .08, 'sine', .04); tone(1760, .1, 'sine', .03); }, power() { tone(660, .12, 'triangle', .05, 1320); }, hit() { noise(.12, .05); tone(180, .1, 'square', .03); }, pop() { tone(900, .08, 'square', .03, 300); noise(.08, .04); }, lose() { noise(.25, .06); tone(300, .6, 'triangle', .05, 90); }, freeze() { tone(1200, .25, 'sine', .04, 600); } };
+function update(dt) { const p = G.p; G.t += dt;
+  let ax = 0; if (keys.has('ArrowLeft') || keys.has('KeyA')) ax -= 1; if (keys.has('ArrowRight') || keys.has('KeyD')) ax += 1;
+  if (ptr) { const dx = ptr.x - p.x; ax = Math.abs(dx) > 12 ? Math.sign(dx) * Math.min(1, Math.abs(dx) / 80) : 0; }
+  if (p.dead) ax = 0;
+  p.vx = lerp(p.vx, ax * 430, Math.min(1, dt * 9)); if (ax) p.face = Math.sign(ax);
+  if (p.jet > 0) { p.jet -= dt; p.vy = -1250; for (let k = 0; k < 2; k++) G.fx.push({ x: p.x - p.face * 4 + rand(-6, 6), y: p.y + 24, vx: rand(-30, 30), vy: rand(140, 260), t: .35, c: Math.random() < .5 ? '#fb923c' : '#fde047', s: rand(4, 8) }); }
+  else if (p.balloon > 0) { p.balloon -= dt; p.vy = Math.max(p.vy - 1600 * dt, -520); }
+  else p.vy += 1650 * dt;
+  p.x += p.vx * dt; p.y += p.vy * dt; if (p.x < -20) p.x = W + 20; if (p.x > W + 20) p.x = -20; p.squash = Math.max(0, p.squash - dt * 4); p.shield = Math.max(0, p.shield - dt);
+  for (const P of G.plats) { if (P.k === 'move') { P.x += P.vx * dt; if (P.x < 6 || P.x + P.w > W - 6) { P.vx *= -1; P.x = clamp(P.x, 6, W - 6 - P.w); } } if (P.fall) { P.vy = (P.vy || 0) + 1400 * dt; P.y += P.vy * dt; } }
   /* landing: only while falling, feet crossing the top of a platform */
-  if(p.vy>0&&!p.dead&&p.jet<=0){ for(const P of G.plats){ if(P.fall||P.gone) continue; const top=P.y, prev=p.y-p.vy*dt; if(prev+22<=top+2&&p.y+22>=top&&p.x>P.x-12&&p.x<P.x+P.w+12){
-      let jump=-900; const sp=G.items.find(i=>i.k==='spring'&&i.p===P&&Math.abs(p.x-(P.x+i.ox+8))<26); if(sp){ jump=-1500; sp.used=.3; AK.sfx('jump'); AK.tone(700,.2,'triangle',.1,1400); } else AK.sfx('step');
-      p.vy=jump; p.y=top-22; p.squash=1; for(let i=0;i<6;i++) G.fx.push({x:p.x+rand(-14,14),y:top,vx:rand(-60,60),vy:rand(-80,-20),t:.35,c:'#fff',s:rand(3,6)});
-      if(P.k==='crumble'){ P.fall=true; AK.sfx('hit'); } if(P.k==='ghost'){ P.gone=true; } break; } } }
-  /* items */
-  for(const i of G.items){ const ix=i.p?i.p.x+i.ox+8:i.x, iy=i.p?i.p.y-8:i.y; if(i.used) i.used-=dt; if(i.k==='spring'||i.taken) continue; if(Math.hypot(ix-p.x,iy-p.y)<30){ i.taken=true;
-      if(i.k==='coin'){ G.coins++; G.score+=25; AK.sfx('coin'); G.texts.push({x:ix,y:iy,t:'+25',life:.7}); }
-      else if(i.k==='jet'){ p.jet=2.2; AK.sfx('power'); G.texts.push({x:ix,y:iy,t:'Jetpack!',life:1}); }
-      else if(i.k==='balloon'){ p.balloon=3; AK.sfx('power'); G.texts.push({x:ix,y:iy,t:'Balloon!',life:1}); }
-      else if(i.k==='shield'){ p.shield=8; AK.sfx('freeze'); G.texts.push({x:ix,y:iy,t:'Bubble shield',life:1}); } } }
-  G.items=G.items.filter(i=>!i.taken);
-  /* foes: birds fly across, storm clouds zap; stomp a bird from above for points */
-  for(const f of G.foes){ f.t+=dt; if(f.k==='bird'){ f.x+=f.vx*dt; if(f.x<20||f.x>W-20) f.vx*=-1; f.fy=f.y+Math.sin(f.t*5)*8; } else f.fy=f.y+Math.sin(f.t*1.5)*6;
-    if(f.dead||p.dead) continue; const dx=p.x-f.x, dy=p.y-f.fy, R=f.k==='storm'?44:26;
-    if(Math.hypot(dx,dy)<R){ if(p.jet>0||p.shield>0){ f.dead=true; G.score+=150; AK.sfx('pop'); continue; }
-      if(f.k==='bird'&&p.vy>0&&dy<-6){ f.dead=true; p.vy=-1000; G.score+=150; AK.sfx('pop'); G.texts.push({x:f.x,y:f.fy,t:'Stomp +150',life:.9}); for(let k=0;k<10;k++) G.fx.push({x:f.x,y:f.fy,vx:rand(-120,120),vy:rand(-120,60),t:.6,c:'#f8fafc',s:rand(3,6)}); }
-      else { die(f.k==='storm'?'Zapped by a storm cloud':'Knocked out by a bird'); } } }
-  G.foes=G.foes.filter(f=>!f.dead&&f.y-G.cam<H+200);
-  /* camera follows upward only; score is the height reached */
-  const target=p.y-H*.42; if(target<G.cam) G.cam=lerp(G.cam,target,Math.min(1,dt*10)); G.maxY=Math.max(G.maxY,H-120-p.y); G.score=Math.max(G.score,Math.floor(G.maxY/10)+G.coins*25);
-  while(G.plats.length&&Math.min(...G.plats.map(q=>q.y))>G.cam-H) addRow(Math.min(...G.plats.map(q=>q.y)));
-  G.plats=G.plats.filter(q=>q.y-G.cam<H+120); G.items=G.items.filter(i=>(i.p?i.p.y:i.y)-G.cam<H+120);
-  for(const f of G.fx){ f.t-=dt; f.x+=f.vx*dt; f.y+=f.vy*dt; } G.fx=G.fx.filter(f=>f.t>0);
-  for(const t of G.texts){ t.life-=dt; t.y-=dt*40; } G.texts=G.texts.filter(t=>t.life>0);
-  if(!p.dead&&p.y-G.cam>H+40) die('Fell out of the sky');
-  if(p.dead){ p.deadT-=dt; if(p.deadT<=0&&!G.over){ G.over=true; const sc=G.score, nextSkin=SKINS.find(s=>s.need>AK.best()&&sc>=s.need);
-      AK.over({score:sc,title:p.why,txt:`${Math.floor(G.maxY/10)} m`,stats:[['Height',Math.floor(G.maxY/10)+' m'],['Coins',G.coins],[nextSkin?'Unlocked':'Hero',nextSkin?nextSkin.n+'!':G.skin.n]]}); } } }
-function die(why){ const p=G.p; if(p.dead) return; p.dead=true; p.why=why; p.deadT=1.1; p.vy=-500; AK.sfx('lose'); }
+  if (p.vy > 0 && !p.dead && p.jet <= 0) { for (const P of G.plats) { if (P.fall || P.gone) continue; const top = P.y, prev = p.y - p.vy * dt; if (prev + 22 <= top + 2 && p.y + 22 >= top && p.x > P.x - 12 && p.x < P.x + P.w + 12) {
+      let jump = -900; const spr = G.items.find(i => i.k === 'spring' && i.p === P && Math.abs(p.x - (P.x + i.ox + 8)) < 26); if (spr) { jump = -1500; spr.used = .3; sfx.jump(); show('BOING! 🟢', .5); } else sfx.step();
+      p.vy = jump; p.y = top - 22; p.squash = 1; for (let i = 0; i < 6; i++) G.fx.push({ x: p.x + rand(-14, 14), y: top, vx: rand(-60, 60), vy: rand(-80, -20), t: .35, c: '#ffffff', s: rand(3, 6) });
+      if (P.k === 'crumble') { P.fall = true; sfx.hit(); } if (P.k === 'ghost') { P.gone = true; for (let i = 0; i < 14; i++) G.fx.push({ x: P.x + rand(0, P.w), y: P.y + rand(-6, 10), vx: rand(-50, 50), vy: rand(-40, 40), t: .6, c: '#e0f2fe', s: rand(5, 9) }); } break; } } }
+  for (const i of G.items) { const ix = i.p ? i.p.x + i.ox + 8 : i.x, iy = i.p ? i.p.y - 8 : i.y; if (i.used) i.used -= dt; if (i.k === 'spring' || i.taken) continue; if (Math.hypot(ix - p.x, iy - p.y) < 30 && !p.dead) { i.taken = true;
+      if (i.k === 'coin') { G.coins++; G.score += 25; sfx.coin(); G.texts.push({ x: ix, y: iy, t: '+25', life: .7 }); for (let k = 0; k < 6; k++) G.fx.push({ x: ix, y: iy, vx: rand(-90, 90), vy: rand(-90, 60), t: .4, c: '#fde047', s: rand(3, 5) }); }
+      else if (i.k === 'jet') { p.jet = 2.2; sfx.power(); G.texts.push({ x: ix, y: iy, t: 'Jetpack!', life: 1 }); }
+      else if (i.k === 'balloon') { p.balloon = 3; sfx.power(); G.texts.push({ x: ix, y: iy, t: 'Balloon!', life: 1 }); }
+      else if (i.k === 'shield') { p.shield = 8; sfx.freeze(); G.texts.push({ x: ix, y: iy, t: 'Bubble shield', life: 1 }); } } }
+  for (const i of G.items) if (i.taken && i.m) { scene.remove(i.m); i.m = null; }
+  G.items = G.items.filter(i => !i.taken);
+  for (const f of G.foes) { f.t += dt; if (f.k === 'bird') { f.x += f.vx * dt; if (f.x < 20 || f.x > W - 20) { f.vx *= -1; f.x = clamp(f.x, 20, W - 20); } f.fy = f.y + Math.sin(f.t * 5) * 8; } else f.fy = f.y + Math.sin(f.t * 1.5) * 6;
+    if (f.dead || p.dead) continue; const dx = p.x - f.x, dy = p.y - f.fy, Rr = f.k === 'storm' ? 44 : 26;
+    if (Math.hypot(dx, dy) < Rr) { if (p.jet > 0 || p.shield > 0) { f.dead = true; G.score += 150; sfx.pop(); burst(f.x, f.fy, f.k === 'storm' ? '#94a3b8' : '#f8fafc'); continue; }
+      if (f.k === 'bird' && p.vy > 0 && dy < -6) { f.dead = true; p.vy = -1000; G.score += 150; sfx.pop(); G.texts.push({ x: f.x, y: f.fy, t: 'Stomp +150', life: .9 }); burst(f.x, f.fy, '#f8fafc'); }
+      else die(f.k === 'storm' ? 'Zapped by a storm cloud' : 'Knocked out by a bird'); } }
+  for (const f of G.foes) if ((f.dead || f.y - G.cam > H + 200) && f.m) { scene.remove(f.m); f.m = null; }
+  G.foes = G.foes.filter(f => f.m);
+  const target = p.y - H * .42; if (target < G.cam) G.cam = lerp(G.cam, target, Math.min(1, dt * 10)); G.maxY = Math.max(G.maxY, H - 120 - p.y); G.score = Math.max(G.score, Math.floor(G.maxY / 10) + G.coins * 25);
+  withSeed(() => { let n = 0; while (G.plats.length && n++ < 40) { let lo = Infinity; for (const q of G.plats) lo = Math.min(lo, q.y); if (lo <= G.cam - H) break; const a = G.plats.length, b = G.items.length, c = G.foes.length; addRow(lo);
+      for (let k = a; k < G.plats.length; k++) makeCloud(G.plats[k]); for (let k = b; k < G.items.length; k++) itemMesh(G.items[k]); for (let k = c; k < G.foes.length; k++) foeMesh(G.foes[k]); } });
+  for (const q of G.plats) if (q.y - G.cam >= H + 120 && q.m) { scene.remove(q.m); q.m = null; }
+  G.plats = G.plats.filter(q => q.m);
+  for (const i of G.items) if ((i.p ? i.p.y : i.y) - G.cam >= H + 120 && i.m) { scene.remove(i.m); i.m = null; }
+  G.items = G.items.filter(i => i.m);
+  for (const f of G.fx) { f.t -= dt; f.x += f.vx * dt; f.y += f.vy * dt; } G.fx = G.fx.filter(f => f.t > 0); if (G.fx.length > NP) G.fx.splice(0, G.fx.length - NP);
+  for (const t of G.texts) { t.life -= dt; t.y -= dt * 40; } G.texts = G.texts.filter(t => t.life > 0);
+  if (!p.dead && p.y - G.cam > H + 40) die('Fell out of the sky');
+  if (p.dead) { p.deadT -= dt; if (p.deadT <= 0 && !G.over) { G.over = true; gameOver(); } } }
+function burst(x, y, c) { for (let k = 0; k < 12; k++) G.fx.push({ x, y, vx: rand(-140, 140), vy: rand(-140, 80), t: .6, c, s: rand(3, 7) }); }
+function die(why) { const p = G.p; if (p.dead) return; p.dead = true; p.why = why; p.deadT = 1.1; p.vy = -500; G.shake = .35; sfx.lose(); }
+function gameOver() { const sc = G.score, k = mode === 'daily' ? dailyId() : 'best', prevBest = getBest(), prev = getBest(k), isNew = sc > prev && sc > 0;
+  if (isNew) setBest(k, sc);
+  if (mode === 'daily') { const dk = 'rr_dailydone_' + ymd(); let dd = []; try { dd = JSON.parse(localStorage.getItem(dk) || '[]') || []; } catch (e) { } if (!dd.includes('skyhop')) { dd.push('skyhop'); try { localStorage.setItem(dk, JSON.stringify(dd)); } catch (e) { } } }
+  const h = Math.floor(G.maxY / 10), nextSkin = SKINS.find(s => s.need > prevBest && sc >= s.need && mode !== 'daily');
+  if (sc > 0) post(k, sc, h + ' m'); result('skyhop', { score: sc, height: h, coins: G.coins });
+  $('ovT').textContent = G.p.why || 'Game over'; $('ovNew').textContent = isNew ? 'NEW BEST!' : ''; $('ovS').textContent = sc.toLocaleString();
+  $('ovStats').innerHTML = `<span class="stat"><b>${h} m</b>Height</span><span class="stat"><b>${G.coins}</b>Coins</span><span class="stat"><b>${nextSkin ? nextSkin.n + '!' : G.skin.n}</b>${nextSkin ? 'Unlocked' : 'Hero'}</span><div class="keys" style="margin-top:6px">Best: ${Math.max(prev, sc).toLocaleString()}</div>`;
+  $('main').style.display = 'none'; $('over').style.display = 'block'; menu(true); $('pw').style.display = 'none'; drawHeroes(); }
 
-/* ---------- drawing ---------- */
-function skyCol(h){ const stops=[[0,'#7dd3fc','#e0f2fe'],[3000,'#fca5a5','#fde68a'],[7000,'#818cf8','#f0abfc'],[12000,'#1e1b4b','#4c1d95'],[20000,'#020617','#1e1b4b']]; let a=stops[0],b=stops[stops.length-1];
-  for(let i=0;i<stops.length-1;i++) if(h>=stops[i][0]&&h<stops[i+1][0]){ a=stops[i]; b=stops[i+1]; break; } const k=b[0]===a[0]?0:clamp((h-a[0])/(b[0]-a[0]),0,1); const mix=(x,y)=>{ const p=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)); const A=p(x),B=p(y); return `rgb(${A.map((v,i)=>Math.round(lerp(v,B[i],k))).join(',')})`; }; return [mix(a[1],b[1]),mix(a[2],b[2])]; }
-function hero(g,x,y,p,sk){ g.save(); g.translate(x,y); const sq=p.squash||0; g.scale(1+sq*.25,1-sq*.25); if(p.dead) g.rotate(G.t*8);
-  if(p.balloon>0){ g.strokeStyle='#64748b'; g.lineWidth=1.5; g.beginPath(); g.moveTo(0,-18); g.lineTo(0,-50); g.stroke(); g.fillStyle='#f43f5e'; g.beginPath(); g.ellipse(0,-66,16,20,0,0,7); g.fill(); g.fillStyle='rgba(255,255,255,.4)'; g.beginPath(); g.ellipse(-5,-72,4,7,0,0,7); g.fill(); }
-  if(p.jet>0){ g.fillStyle='#64748b'; rr(-p.face*18-6,-10,12,24,4); g.fill(); }
-  g.fillStyle='rgba(0,0,0,.12)'; g.beginPath(); g.ellipse(0,22,16,4,0,0,7); g.fill();
-  g.fillStyle=sk.body; g.beginPath(); g.ellipse(0,0,21,23,0,0,7); g.fill(); g.fillStyle=sk.belly; g.beginPath(); g.ellipse(p.face*3,6,12,13,0,0,7); g.fill();
-  g.fillStyle=sk.body; for(const s of [-1,1]){ g.beginPath(); g.ellipse(s*10,20,7,5,0,0,7); g.fill(); }
-  g.fillStyle='#fff'; for(const s of [-1,1]){ g.beginPath(); g.ellipse(p.face*6+s*7,-6,6,7,0,0,7); g.fill(); } g.fillStyle='#1e293b'; for(const s of [-1,1]){ g.beginPath(); g.arc(p.face*8+s*7,-5+(p.vy<0?-1:1),3.2,0,7); g.fill(); }
-  g.fillStyle='rgba(244,63,94,.35)'; for(const s of [-1,1]){ g.beginPath(); g.ellipse(p.face*6+s*13,3,4,2.5,0,0,7); g.fill(); }
-  g.strokeStyle='#1e293b'; g.lineWidth=2; g.beginPath(); g.arc(p.face*7,4,4,.2,Math.PI-.2); g.stroke();
-  if(p.shield>0){ g.strokeStyle=`rgba(125,211,252,${.5+.3*Math.sin(G.t*10)})`; g.lineWidth=3; g.beginPath(); g.arc(0,0,32,0,7); g.stroke(); g.fillStyle='rgba(186,230,253,.18)'; g.fill(); }
-  g.restore(); }
-function cloudPlat(g,P,y){ const x=P.x, w=P.w; if(P.gone) return; g.save(); if(P.k==='ghost') g.globalAlpha=.45+.2*Math.sin(G.t*4);
-  const col=P.k==='crumble'?'#d6d3d1':P.k==='move'?'#e0f2fe':'#ffffff', sh=P.k==='crumble'?'#a8a29e':P.k==='move'?'#93c5fd':'#cbd5e1';
-  g.fillStyle=sh; rr(x,y+4,w,16,8); g.fill(); g.fillStyle=col; rr(x,y,w,16,8); g.fill(); for(let i=0;i<Math.floor(w/24);i++){ g.beginPath(); g.arc(x+14+i*24,y+2,11,Math.PI,0); g.fill(); }
-  if(P.k==='crumble'){ g.strokeStyle='#78716c'; g.lineWidth=1.5; g.beginPath(); g.moveTo(x+w*.3,y+2); g.lineTo(x+w*.4,y+12); g.lineTo(x+w*.35,y+16); g.moveTo(x+w*.7,y+3); g.lineTo(x+w*.62,y+14); g.stroke(); }
-  if(P.k==='move'){ g.fillStyle='#60a5fa'; for(const s of [6,w-14]){ g.beginPath(); g.moveTo(x+s,y+8); g.lineTo(x+s+8,y+4); g.lineTo(x+s+8,y+12); g.fill(); } }
-  g.restore(); }
-function draw(g){ const h=G?G.maxY:0, [c1,c2]=skyCol(h), bg=g.createLinearGradient(0,0,0,H); bg.addColorStop(0,c1); bg.addColorStop(1,c2); g.fillStyle=bg; g.fillRect(0,0,W,H);
-  const cam=G?G.cam:0; if(h>9000){ for(let i=0;i<60;i++){ const sx=(i*97)%W, sy=((i*53-cam*.05)%H+H)%H; g.fillStyle=`rgba(255,255,255,${clamp((h-9000)/6000,0,1)*(.3+(i%3)*.2)})`; g.fillRect(sx,sy,2,2); } }
-  for(let i=0;i<7;i++){ const by=((i*170-cam*.25)%(H+200)+H+200)%(H+200)-100, bx=(i*131)%W; g.fillStyle='rgba(255,255,255,.35)'; for(const [dx,r] of [[0,34],[30,26],[-30,24],[14,30]]){ g.beginPath(); g.arc(bx+dx,by,r,0,7); g.fill(); } }
-  if(!G){ hero(g,W/2,H*.6+Math.sin(AK.t*4)*30,{face:1,vy:Math.cos(AK.t*4)},SKINS[0]); return; }
-  g.save(); g.translate(0,-cam);
-  for(const P of G.plats) cloudPlat(g,P,P.y);
-  for(const i of G.items){ const x=i.p?i.p.x+i.ox:i.x, y=i.p?i.p.y-10:i.y;
-    if(i.k==='spring'){ const c=i.used>0?.4:1; g.fillStyle='#94a3b8'; for(let k=0;k<3;k++) g.fillRect(x+2,y+8-k*4*c,12,2); g.fillStyle='#ef4444'; rr(x-2,y-6+(1-c)*8,20,6,3); g.fill(); }
-    else if(i.k==='coin'){ const s=Math.abs(Math.sin(G.t*3+x)); g.fillStyle='#facc15'; g.beginPath(); g.ellipse(x,y,9*s+1,9,0,0,7); g.fill(); g.fillStyle='#fde68a'; g.beginPath(); g.ellipse(x,y,5*s+.5,5,0,0,7); g.fill(); }
-    else { const em={jet:'🚀',balloon:'🎈',shield:'🫧'}[i.k]; g.fillStyle='rgba(255,255,255,.6)'; g.beginPath(); g.arc(x,y,20+Math.sin(G.t*5)*2,0,7); g.fill(); text(em,x,y+1,24,'#000','center',700,false); } }
-  for(const f of G.foes){ if(f.k==='bird'){ g.save(); g.translate(f.x,f.fy); g.scale(f.vx>0?1:-1,1); const fl=Math.sin(f.t*14)*.6; g.fillStyle='#1e293b'; g.beginPath(); g.ellipse(0,0,16,10,0,0,7); g.fill(); g.fillStyle='#334155'; g.beginPath(); g.moveTo(-4,0); g.lineTo(-14,-14*fl-4); g.lineTo(6,-2); g.fill(); g.fillStyle='#f59e0b'; g.beginPath(); g.moveTo(14,-2); g.lineTo(24,1); g.lineTo(14,4); g.fill(); g.fillStyle='#fff'; g.beginPath(); g.arc(8,-3,3,0,7); g.fill(); g.restore(); }
-    else { g.fillStyle='#475569'; for(const [dx,dy,r] of [[0,0,30],[-26,6,22],[26,6,22],[0,-14,22]]){ g.beginPath(); g.arc(f.x+dx,f.fy+dy,r,0,7); g.fill(); } if(Math.sin(f.t*6)>.6){ g.strokeStyle='#fde047'; g.lineWidth=3; g.beginPath(); g.moveTo(f.x-6,f.fy+20); g.lineTo(f.x+4,f.fy+38); g.lineTo(f.x-4,f.fy+40); g.lineTo(f.x+6,f.fy+60); g.stroke(); } g.fillStyle='#fff'; for(const s of [-1,1]){ g.beginPath(); g.arc(f.x+s*10,f.fy-2,4,0,7); g.fill(); } } }
-  for(const f of G.fx){ g.globalAlpha=Math.min(1,f.t*3); g.fillStyle=f.c; g.beginPath(); g.arc(f.x,f.y,f.s,0,7); g.fill(); g.globalAlpha=1; }
-  hero(g,G.p.x,G.p.y,G.p,G.skin);
-  for(const t of G.texts){ g.globalAlpha=Math.min(1,t.life*2); text(t.t,t.x,t.y,18,'#fff','center',700); g.globalAlpha=1; }
-  g.restore();
-  g.fillStyle='rgba(15,23,42,.45)'; rr(10,10,W-20,44,14); g.fill(); text(Math.floor(G.maxY/10)+' m',24,32,24,'#fff','left',800); text('🪙 '+G.coins,W/2,32,20,'#fde047','center',700); text(G.score.toLocaleString(),W-24,32,20,'#fff','right',700);
-  if(G.p.jet>0||G.p.balloon>0||G.p.shield>0){ const v=G.p.jet>0?G.p.jet/2.2:G.p.balloon>0?G.p.balloon/3:G.p.shield/8; g.fillStyle='rgba(255,255,255,.3)'; rr(W/2-60,62,120,8,4); g.fill(); g.fillStyle='#fde047'; rr(W/2-60,62,120*v,8,4); g.fill(); } }
+/* ---------- menu ---------- */
+function drawHeroes() { const b = getBest(); $('who').innerHTML = SKINS.map(s => `<button class="btn ghost hero${b >= s.need ? '' : ' lock'}" data-h="${s.n}" style="border-bottom:4px solid ${s.body}">${b >= s.need ? '' : '🔒 '}${s.n}<small>${b >= s.need ? 'Ready' : s.need.toLocaleString() + ' pts'}</small></button>`).join('');
+  const cur = chosenSkin(); for (const e of document.querySelectorAll('[data-h]')) { e.style.outline = e.dataset.h === cur.n ? '3px solid #fde047' : ''; e.onclick = () => { const s = SKINS.find(x => x.n === e.dataset.h); if (b < s.need) { show(`Score ${s.need.toLocaleString()} to unlock ${s.n}`, 1.4); tone(220, .1, 'square', .03); return; } pickN = s.n; try { localStorage.setItem('skyhopHero', s.n); } catch (x) { } paintHero(s); drawHeroes(); tone(620, .05); }; }
+  $('rec').innerHTML = b ? `Your best: <b>${b.toLocaleString()}</b>` : ''; const db = getBest(dailyId()); $('dailyB').innerHTML = '📅 Daily Challenge' + (db ? ` <small style="display:block;font-size:12px">your best today: ${db.toLocaleString()}</small>` : ''); }
+drawHeroes(); paintHero(chosenSkin());
+for (const b of document.querySelectorAll('[data-m]')) b.onclick = () => newGame(b.dataset.m);
+$('again').onclick = () => newGame(mode); $('toMenu').onclick = () => { $('over').style.display = 'none'; $('main').style.display = ''; clearWorld(); G = null; menu(true); drawHeroes(); };
+$('lb').onclick = $('lb2').onclick = () => showBoards();
+boards('skyhop', [['best', 'Highest score', 'max'], [dailyId(), "Today's challenge", 'max']]);
 
-AK.init({ id:'skyhop', daily:'play', title:'Sky Hopper', icon:'☁️', W, H, sub:'Bounce up through the clouds as high as you can. Grab springs, jetpacks and balloons, stomp birds, dodge storms — and unlock new heroes as your best height grows.', accent:'#7dd3fc', grad:'linear-gradient(90deg,#7dd3fc,#f9a8d4)',
-  modes:[{k:'play',n:'Hop!',d:'Endless · unlock 6 heroes'}],
-  how:'<a href="skyhop3d" style="display:block;text-align:center;margin:0 0 8px;padding:8px;border-radius:12px;background:linear-gradient(135deg,#38bdf8,#6366f1);color:#fff;font-weight:900;text-decoration:none">☁️ NEW: play Sky Hopper 3D!</a><b>Steer:</b> ← → or A D. <b>Touch / mouse:</b> hold where you want to go.<br>You bounce automatically. White clouds are safe, <b>grey ones crumble</b>, <b>faint ones vanish</b>, blue ones move.<br>Land on a bird from above to stomp it. Heroes unlock at 2,000 / 5,000 / 9,000 / 15,000 / 25,000 points.',
-  boards:[{id:'best',name:'Highest score',mode:'max'}], fmt:v=>Number(v).toLocaleString(),
-  onStart:()=>newGame(), onQuit:()=>{ G=null; ptr=null; },
-  onPointer:(type,pt)=>{ if(type==='down'||type==='move'&&ptr) ptr=pt; else if(type==='up') ptr=null; } });
-AK.loop(dt=>{ if(G) update(dt); }, draw);
-if(/[?&]test\b/.test(location.search)) window.__SKY={ get G(){ return G; } };
-})();
+/* steering with a finger or mouse: hold where you want to go (the point under your finger, in the old pixel world) */
+const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit = new THREE.Vector3(), ndc = new THREE.Vector2();
+function toGame(e) { ndc.set(e.clientX / VW() * 2 - 1, -(e.clientY / VH()) * 2 + 1); ray.setFromCamera(ndc, camera); if (!ray.ray.intersectPlane(plane, hit)) return null; return { x: hit.x / S + W / 2, y: -hit.y / S }; }
+const cv = $('gl'); cv.style.touchAction = 'none';
+cv.addEventListener('pointerdown', e => { if (!G || G.over) return; ptr = toGame(e); });
+cv.addEventListener('pointermove', e => { if (ptr) ptr = toGame(e) || ptr; });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) cv.addEventListener(ev, () => { ptr = null; });
+addEventListener('blur', () => { ptr = null; keys.clear && keys.clear(); });
+
+/* ---------- show the old pixel world as 3D ---------- */
+function camFit(centerY) { const t = Math.tan(camera.fov * Math.PI / 360), a = VW() / VH(); const needH = Math.max(H * S * .98, (a < .75 ? W + 10 : W + 70) * S / a); return needH / (2 * t); }
+function sync(dt) { const t = performance.now() / 1000;
+  const g = G, p = g ? g.p : null, cam = g ? g.cam : 0, h = g ? g.maxY : 0; paintSky(h);
+  /* camera: shows the whole 540-wide column like the classic version, a little from below for depth */
+  const cy = wy(cam + H / 2), d = camFit(); let sx = 0, sy = 0; if (g && g.shake > 0) { g.shake -= dt; sx = (Math.random() - .5) * g.shake * .6; sy = (Math.random() - .5) * g.shake * .6; }
+  camera.position.set(sx, cy - .6 + sy, d); camera.lookAt(0, cy, 0);
+  key.position.set(camera.position.x + 5, cy + 8, 9); key.target.position.set(0, cy, 0); key.target.updateMatrixWorld();
+  stars.position.y = cy * .97; edges[0].position.y = edges[1].position.y = cy;
+  for (const c of bgClouds) { c.position.x += c.userData.v * dt; if (c.position.x > 38) c.position.x = -38; if (c.position.x < -38) c.position.x = 38; if (c.position.y < cy - 30) { c.position.y += 58; c.position.x = rand(-30, 30); } if (c.position.y > cy + 30) c.position.y -= 58; }
+  bgM.opacity = lerp(.6, .2, clamp((h - 8000) / 6000, 0, 1));
+  cloudM.ghost.opacity = .42 + .2 * Math.sin(t * 4);
+  ground.visible = cy > wy(H) - 40;
+  if (!g) { // menu: the hero bounces in front of the sky
+    const by = H * .6 + Math.sin(t * 4) * 30; heroG.position.set(wx(W / 2), wy(by), 1.5); heroG.rotation.set(0, Math.sin(t * .7) * .5, 0); inner.rotation.set(0, 0, 0); inner.scale.set(1, 1, 1);
+    wornBalloon.visible = wornJet.visible = wornShield.visible = false; heroShadow.visible = false; for (const pu of pupils) pu.position.y = 5 * S + (Math.cos(t * 4) > 0 ? -1 : 1) * S; parts.geometry.setDrawRange(0, 0); syncTexts(); return; }
+  // clouds
+  for (const P of g.plats) { if (!P.m) continue; P.m.position.set(wx(P.x), wy(P.y), 0); if (P.fall) { P.m.rotation.z += dt * 1.6; P.m.children.forEach((c, i) => c.position.y -= dt * (.3 + i % 3 * .2)); } P.m.visible = !P.gone; }
+  for (const i of g.items) { if (!i.m) continue; const x = i.p ? i.p.x + i.ox + 8 : i.x, y = i.p ? i.p.y - 2 : i.y; i.m.position.set(wx(x), wy(y), i.p ? 0 : .1);
+    if (i.k === 'coin') i.m.rotation.y = t * 3 + x; else if (i.k === 'spring') { const c = i.used > 0 ? .45 : 1; i.m.scale.y = lerp(i.m.scale.y, c, Math.min(1, dt * 20)); } else { i.m.rotation.y = Math.sin(t * 2 + x) * .4; i.m.userData.halo.scale.setScalar(1 + Math.sin(t * 5) * .08); } }
+  let zapOn = false;
+  for (const f of g.foes) { if (!f.m) continue; f.m.position.set(wx(f.x), wy(f.fy ?? f.y), 0);
+    if (f.k === 'bird') { f.m.rotation.y = f.vx > 0 ? -.25 : Math.PI + .25; const fl = Math.sin(f.t * 14) * .7; f.m.userData.wings[0].rotation.x = -fl; f.m.userData.wings[1].rotation.x = fl; }
+    else { const on = Math.sin(f.t * 6) > .6; f.m.userData.bolt.visible = on; if (on && !zapOn) { zapOn = true; zap.position.set(wx(f.x), wy(f.fy + 30), 1); } f.m.rotation.y = Math.sin(f.t) * .2; } }
+  zap.intensity = zapOn ? 6 : 0;
+  // hero
+  const sq = p.squash || 0; heroG.position.set(wx(p.x), wy(p.y), 0); heroG.rotation.set(0, lerp(heroG.rotation.y, p.face * .55, Math.min(1, dt * 10)), 0);
+  inner.scale.set(1 + sq * .25, 1 - sq * .25 + (p.vy < -600 && !sq ? .06 : 0), 1 + sq * .25); inner.rotation.z = p.dead ? inner.rotation.z + dt * 8 : 0;
+  for (const pu of pupils) pu.position.y = 5 * S + (p.vy < 0 ? 1 : -1) * S;
+  feet.forEach((f, i) => { f.position.y = -21 * S + (p.vy < 0 ? -2 * S : 0); f.rotation.x = p.vy < 0 ? -.4 : .2; });
+  wornBalloon.visible = p.balloon > 0; wornBalloon.rotation.z = Math.sin(t * 3) * .12; wornJet.visible = p.jet > 0; wornShield.visible = p.shield > 0; if (p.shield > 0) { bubbleM.opacity = .22 + .12 * Math.sin(t * 10); wornShield.visible = p.shield > 2 || Math.sin(t * 20) > 0; }
+  // the hero's shadow on the cloud just below
+  let below = null; for (const P of g.plats) if (!P.gone && !P.fall && P.y >= p.y + 18 && p.x > P.x - 8 && p.x < P.x + P.w + 8 && (!below || P.y < below.y)) below = P;
+  heroShadow.visible = !!below && !p.dead; if (below) { const dist = (below.y - p.y - 22); heroShadow.position.set(wx(p.x), wy(below.y) + .02, 0); heroShadow.scale.setScalar(clamp(1 - dist / 400, .35, 1)); heroShadow.material.opacity = .22 * clamp(1 - dist / 400, .15, 1); }
+  // particles
+  const n = Math.min(NP, g.fx.length); for (let k = 0; k < n; k++) { const f = g.fx[k]; pPos[k * 3] = wx(f.x); pPos[k * 3 + 1] = wy(f.y); pPos[k * 3 + 2] = .3; pc.set(f.c); pCol[k * 3] = pc.r; pCol[k * 3 + 1] = pc.g; pCol[k * 3 + 2] = pc.b; }
+  pGeo.attributes.position.needsUpdate = pGeo.attributes.color.needsUpdate = true; pGeo.setDrawRange(0, n);
+  // HUD
+  $('ht').textContent = Math.floor(g.maxY / 10); $('cn').textContent = g.coins; $('sc').textContent = g.score.toLocaleString();
+  const pw = p.jet > 0 ? p.jet / 2.2 : p.balloon > 0 ? p.balloon / 3 : p.shield > 0 ? p.shield / 8 : 0; $('pw').style.display = pw > 0 && !g.over ? 'block' : 'none'; $('pwi').style.width = (pw * 100) + '%';
+  syncTexts(); }
+
+G3.ready(); for (const m of Object.values(cloudM).concat([bodyMat, bellyMat, coinM, springCoilM, redM, jetM])) m.envMapIntensity = G3.envI;
+run(G3, dt => { if (G && !G.over) update(dt); else if (G && G.over) { G.t += dt; } sync(dt); });
+if (TEST) window.__SKY = { get G() { return G; }, newGame, update, set ptr(v) { ptr = v; } };
 </script>
 <script src="online.js"></script>
 <script src="site.js"></script>
