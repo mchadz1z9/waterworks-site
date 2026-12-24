@@ -487,7 +487,11 @@ export class Game {
   /* ---------- people ---------- */
   animate(dt) {
     const L = (o, u, f) => [o, u, f];
-    for (const f of this.F) { const A = f.A, k = 'rbf' + A.C._id; let P = { lean: 18, drop: .1, armL: L(.25, -.55, .6), foreL: L(-.1, .2, .9), armR: L(.25, -.6, .55), foreR: L(-.1, .1, .9), thighR: L(.2, -1, .15), thighL: L(.2, -1, .15) }, clip = 'idle', spd = f.mv || 0;
+    const set = this.phase === 'windup' || this.phase === 'pitch' || this.phase === 'post';
+    for (const f of this.F) { const A = f.A, k = 'rbf' + A.C._id, inf = f.k >= 2 && f.k <= 5, cr = inf ? 1 : .7; let clip = 'idle', spd = f.mv || 0;
+      // ready: knees bent, weight forward, glove out in front, eyes on the hitter; before the pitch: hands resting on the knees
+      let P = set ? { hip: 16 * cr, lean: 8 * cr, head: -26 * cr, drop: .22 * cr, armL: L(.22, -.72, .62), foreL: L(.02, -.25, .97), armR: L(.24, -.74, .56), foreR: L(.05, -.38, .92), thighR: L(.38, -.7, .55 * cr), shinR: L(.14, -1, -.22), thighL: L(.38, -.7, .55 * cr), shinL: L(.14, -1, -.22) }
+        : { hip: 22 * cr, lean: 6, head: -30 * cr, drop: .16 * cr, armL: L(.32, -.86, .38), foreL: L(.08, -.9, .35), armR: L(.32, -.86, .38), foreR: L(.08, -.9, .35), thighR: L(.3, -.8, .42 * cr), shinR: L(.1, -1, -.15), thighL: L(.3, -.8, .42 * cr), shinL: L(.1, -1, -.15) };
       if (f.k === 0) P = this.pitcherPose(f, P);
       else if (f.k === 1) P = this.catcherPose(f);
       if (spd > .6 && f.k !== 0) { P = {}; if (this.ball.owner === f) P = { armL: L(.2, -.3, .8) }; }
@@ -526,14 +530,18 @@ export class Game {
     if (this.phase === 'live' || this.phase === 'trot') return { lean: 10 }; if ((this.phase === 'pitch' || this.phase === 'post') && this.pitch) { const dx = this.pitch.px * -1, dy = this.pitch.py - .7; P.armL = L(.25 + dx * .8, dy * 1.2, 1); } return P; }
   batterPose(dt) { const A = this.bA, side = this.side, L = (o, u, f) => [o, u, f]; const k = 'rbb' + A.C._id;
     const sw = this.swing && this.pitch && (this.phase === 'pitch' || this.phase === 'post' || this.phase === 'live') ? (this.pitch.t - (this.swing.ai ? this.swT : this.swing.t)) / .32 : -1; this.swU = sw;
-    let P = { lean: 14, drop: .14, armR: L(.45, -.15, -.15), foreR: L(-.55, .75, .3), armL: L(-.25, -.3, .8), foreL: L(-.65, .6, .3), thighR: L(.28, -1, -.05), thighL: L(.28, -1, .05) }, turn = 0;
-    if (side < 0) { P = { lean: 14, drop: .14, armL: L(.45, -.15, -.15), foreL: L(-.55, .75, .3), armR: L(-.25, -.3, .8), foreR: L(-.65, .6, .3), thighR: L(.28, -1, .05), thighL: L(.28, -1, -.05) }; }
+    const back = side > 0 ? 'R' : 'L', front = side > 0 ? 'L' : 'R', wt = this.phase === 'windup' ? clamp(this.pt / .95, 0, 1) : 0, pt = this.phase === 'pitch' && this.pitch ? clamp(this.pitch.t / Math.max(.2, this.pitch.T), 0, 1) : 0;
+    let P = { hip: 14, lean: 6, head: -10, drop: .2, ['arm' + back]: L(.45, -.15, -.15), ['fore' + back]: L(-.55, .75, .3), ['arm' + front]: L(-.25, -.3, .8), ['fore' + front]: L(-.65, .6, .3),
+      ['thigh' + back]: L(.4, -.82, .3), ['shin' + back]: L(.12, -1, -.16), ['thigh' + front]: L(.4, -.82, .3), ['shin' + front]: L(.12, -1, -.16) }, turn = 0;
+    if (wt > .45 || pt > 0) { const u = pt > 0 ? 1 : (wt - .45) / .55; // load: hands back, weight on the back leg, front knee tucks in
+      P['arm' + back] = L(lerp(.45, .6, u), -.1, lerp(-.15, -.35, u)); P['thigh' + front] = L(lerp(.4, .15, u), lerp(-.82, -.7, u), lerp(.3, .55, u)); P['shin' + front] = L(.05, -1, -.1); }
+    if (pt > .25) { const u = clamp((pt - .25) / .4, 0, 1); P['thigh' + front] = L(lerp(.15, .62, u), lerp(-.7, -.78, u), lerp(.55, .12, u)); P['shin' + front] = L(lerp(.05, .3, u), -1, -.05); } // stride toward the pitcher
     if (sw >= 0) { const u = clamp(sw, 0, 1.2); turn = clamp(u * 1.6, 0, 1.3);
-      const back = side > 0 ? 'R' : 'L', front = side > 0 ? 'L' : 'R';
+      P['thigh' + front] = L(.6, -.8, .1); P['shin' + front] = L(.28, -1, -.05); P['thigh' + back] = L(lerp(.4, -.05, Math.min(1, u)), -.78, lerp(.3, .62, Math.min(1, u))); P['shin' + back] = L(lerp(.12, -.25, Math.min(1, u)), -1, lerp(-.16, -.45, Math.min(1, u))); // back knee drives through
       P['arm' + back] = u < .5 ? L(lerp(.45, -.3, u * 2), lerp(-.15, -.35, u * 2), lerp(-.15, .9, u * 2)) : L(-.6, lerp(-.35, .35, (u - .5) * 2), .6);
-      P['fore' + back] = L(-.2, lerp(.2, .1, u), 1); P['arm' + front] = u < .5 ? L(lerp(-.25, .1, u * 2), -.3, .95) : L(lerp(.1, .7, (u - .5) * 2), lerp(-.3, .4, (u - .5) * 2), lerp(.95, .2, (u - .5) * 2)); P['fore' + front] = L(.1, .3, .9); P.lean = 10; }
+      P['fore' + back] = L(-.2, lerp(.2, .1, u), 1); P['arm' + front] = u < .5 ? L(lerp(-.25, .1, u * 2), -.3, .95) : L(lerp(.1, .7, (u - .5) * 2), lerp(-.3, .4, (u - .5) * 2), lerp(.95, .2, (u - .5) * 2)); P['fore' + front] = L(.1, .3, .9); P.lean = 8; P.hip = 10; }
     const bx = side > 0 ? -.82 : .82; A.g.position.set(bx, 0, -.05); A.g.rotation.y = side > 0 ? Math.PI / 2 + turn : -Math.PI / 2 - turn;
-    AP[k] = P; drive(A.C, dt, 0, k, { clip: 'idle' }); }
+    AP[k] = P; drive(A.C, dt, 0, k, { clip: 'idle', look: sw >= 0 ? 0 : (side > 0 ? -.9 : .9) }); }
   placeBat(A) { const C = A.C, v = this._bv || (this._bv = new THREE.Vector3()), w = this._bw || (this._bw = new THREE.Vector3()); const hr = C.b.handR, hl = C.b.handL; if (!hr || !hl) return; hr.getWorldPosition(v); hl.getWorldPosition(w); v.add(w).multiplyScalar(.5);
     const bat = A.bat; bat.position.copy(v); const isB = A === this.bA && !this.runners.some(r => r.A === A), side = this.side || 1, u = isB ? this.swU ?? -1 : -1;
     // the bat points up and back in the stance, then sweeps flat through the zone and around
