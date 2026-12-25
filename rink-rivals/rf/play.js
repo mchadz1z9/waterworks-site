@@ -56,7 +56,7 @@ export async function boot(o = {}) {
   const tx = (n, r = 1, s = r, srgb = false) => { const t = TL.load('rf/a/tex/' + n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(r, s); t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
   const pbr = (name, r = 1, s = r, extra = {}) => new THREE.MeshStandardMaterial(Object.assign({ map: tx(name + '_Diffuse.jpg', r, s, true), normalMap: tx(name + '_nor_gl.jpg', r, s), roughnessMap: tx(name + '_Rough.jpg', r, s), roughness: 1 }, extra));
   const G = { st, scene, camera, renderer, kit, tx, pbr, hdr, envI: o.envI ?? .6 };
-  G.ready = () => { const l = $('load'); if (l) l.remove(); setEnvI(scene, G.envI); };
+  G.ready = () => { setEnvI(scene, G.envI); st.warm().then(() => { const l = $('load'); if (l) l.remove(); }); };   // shaders are built while the loading screen is still up, so the game never freezes on its first frames
   return G;
 }
 

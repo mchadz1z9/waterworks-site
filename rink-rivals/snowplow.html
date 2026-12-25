@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Snow Plow Rush</title>
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#0c1a2c;--bgc:#0c1a2c;--acc:#f59e0b;--m1:#f59e0b55;--m2:#0c1a2cee;--b1:#f59e0b;--b2:#38bdf8}
+.tg.due{background:#b91c1ccc}.tg.done{background:#15803dcc}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Warming up the plow… ❄️</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script><script>/* show the menu straight away and load the 3D world behind it: taps on the menu wait, then run the moment it's ready */(function(){var l=document.getElementById('load');if(!l)return;l.classList.add('mini');var q=[],ready=false;function hint(){var m=document.getElementById('menu');if(!m)return;var b=m.querySelector('.box')||m,h=document.getElementById('ldHint');if(!h){h=document.createElement('div');h.id='ldHint';b.appendChild(h);}h.textContent='\u23f3 Starting as soon as the 3D world is loaded\u2026';}document.addEventListener('click',function(e){if(ready||!document.getElementById('load'))return;var m=document.getElementById('menu'),t=e.target.closest&&e.target.closest('button,[data-d],[data-m]');if(!m||!t||!m.contains(t))return;e.preventDefault();e.stopImmediatePropagation();q.push(t);hint();},true);var mo=new MutationObserver(function(){if(document.getElementById('load'))return;mo.disconnect();ready=true;var h=document.getElementById('ldHint');if(h)h.remove();setTimeout(function(){q.forEach(function(t){try{t.click()}catch(e){}})},60);});mo.observe(document.body,{childList:true,subtree:true});})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="hud" style="display:none"><span class="pill">⏱ <b id="tm">120</b></span><span class="pill">🏠 <b id="cl">0</b></span><span class="pill">⭐ <b id="sc">0</b></span><span class="pill" id="lv">❤️❤️❤️</span></div>
+<div id="menu"><div class="box">
+  <h1>SNOW PLOW RUSH</h1>
+  <p>The storm hit overnight and everyone is driving home. Plow each driveway <b>before its car pulls in</b>. The faster you clear it, the bigger the tip. Let three cars get stuck and your shift is over!</p>
+  <div class="row"><button class="btn ghost" data-d="easy">Easy</button><button class="btn ghost" data-d="normal">Normal</button><button class="btn ghost" data-d="hard">Hard</button></div>
+  <div class="row"><button class="btn" id="play">❄️ Start plowing</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys"><b>W / ↑</b> gas · <b>S / ↓</b> brake and reverse · <b>A D / ← →</b> steer. On a phone, use the stick.</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { boot, sun, pads, menu, difficulty, run, tags, tune, canvasTex, $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, THREE, hash, clamp, lerp, W, H } from './rf/play.js';
+
+const G = await boot({ people: false, sky: true, skyI: .55, fov: 52, fovTall: 70, exposure: .72, envI: .45, bloom: .3 });
+const { scene, camera } = G;
+scene.fog = new THREE.Fog('#c9d6e6', 45, 120);
+
+/* ---------- the street ---------- */
+const snowTex = canvasTex(256, 256, (x, w, h) => { x.fillStyle = '#dfe7f1'; x.fillRect(0, 0, w, h); for (let i = 0; i < 2600; i++) { const v = 205 + Math.random() * 35 | 0; x.fillStyle = `rgb(${v - 10},${v - 4},${v})`; x.fillRect(Math.random() * w, Math.random() * h, 2, 2); } }, [30, 30]);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ map: snowTex, roughness: .85 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const road = new THREE.Mesh(new THREE.PlaneGeometry(110, 8), new THREE.MeshStandardMaterial({ map: canvasTex(512, 64, (x, w, h) => { x.fillStyle = '#3a3f47'; x.fillRect(0, 0, w, h); for (let i = 0; i < 900; i++) { x.fillStyle = Math.random() < .5 ? '#d9e2ee' : '#2c3036'; x.fillRect(Math.random() * w, Math.random() * h, 2, 1); } x.fillStyle = '#e8c547'; for (let i = 0; i < w; i += 40) x.fillRect(i, h / 2 - 1, 22, 2); }, [8, 1]), roughness: .7 }));
+road.rotation.x = -Math.PI / 2; road.position.y = .01; road.receiveShadow = true; scene.add(road);
+// houses: 4 on each side of the street, each with a snowy driveway
+const HX = [-33, -11, 11, 33], WALLS = ['#b45309', '#64748b', '#9f1239', '#1e3a8a', '#4d7c0f', '#78350f', '#334155', '#7c2d12'];
+const houses = [], solids = [];
+const roofM = new THREE.MeshStandardMaterial({ color: '#f3f6fb', roughness: .8 }), winM = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd27a').multiplyScalar(1.6), toneMapped: false }), doorM = new THREE.MeshStandardMaterial({ color: '#3f2a1d' });
+let hi = 0;
+for (const side of [-1, 1]) for (const hx of HX) { const hz = side * 19, g = new THREE.Group(); g.position.set(hx, 0, hz); if (side < 0) g.rotation.y = Math.PI; scene.add(g);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(10, 5, 8), new THREE.MeshStandardMaterial({ color: WALLS[hi % 8], roughness: .85 })); body.position.y = 2.5; body.castShadow = body.receiveShadow = true; g.add(body);
+  const roofG = new THREE.CylinderGeometry(.01, 7.4, 3, 4, 1); roofG.rotateY(Math.PI / 4); roofG.scale(1, 1, .82); const roof = new THREE.Mesh(roofG, roofM); roof.position.y = 6.5; roof.castShadow = true; g.add(roof);
+  for (const wx of [-3, 3]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.3), winM); w.position.set(wx, 3, -4.01); w.rotation.y = Math.PI; g.add(w); }
+  const door = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 2.2), doorM); door.position.set(-1, 1.1, -4.01); door.rotation.y = Math.PI; g.add(door);
+  // a little garage beside the house, where the driveway ends
+  const gar = new THREE.Mesh(new THREE.BoxGeometry(4.6, 3.2, 5), new THREE.MeshStandardMaterial({ color: '#e5e7eb', roughness: .9 })); gar.position.set(3.2, 1.6, -3.2); gar.castShadow = true; g.add(gar);
+  const gdoor = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2.6), new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: .6 })); gdoor.position.set(3.2, 1.3, -5.71); gdoor.rotation.y = Math.PI; g.add(gdoor);
+  // driveway: from the road edge (|z|=4) to the garage door (|z|=13.3), under the garage
+  const dx = hx + 3.2 * (side > 0 ? 1 : -1);
+  houses.push({ i: hi, side, hx, dx, z0: side * 4.2, z1: side * 13.2, col: WALLS[hi % 8], state: 'snow', timer: 0, car: null });
+  solids.push({ x0: hx - 5.2, x1: hx + 5.2, z0: Math.min(hz - 4.2, hz + 4.2), z1: Math.max(hz - 4.2, hz + 4.2) }, { x0: dx - 2.4, x1: dx + 2.4, z0: Math.min(side * 13.5, side * 15.5), z1: Math.max(side * 13.5, side * 15.5) });
+  // the driveway itself (dark pavement that shows through as you plow)
+  const pave = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 9.4), new THREE.MeshStandardMaterial({ color: '#4b5563', roughness: .75 })); pave.rotation.x = -Math.PI / 2; pave.position.set(dx, .015, side * 8.7); pave.receiveShadow = true; scene.add(pave);
+  hi++; }
+// pine trees and lamp posts between the houses
+const bark = new THREE.MeshStandardMaterial({ color: '#4a3424' }), pine = new THREE.MeshStandardMaterial({ color: '#1f4d33', roughness: .9 }), capM = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: .8 });
+for (let i = 0; i < 22; i++) { const side = i % 2 ? 1 : -1, x = -44 + (i >> 1) * 8.6 + hash(i) * 2, z = side * (26 + hash(i + 9) * 8); const t = new THREE.Group(); t.position.set(x, 0, z); scene.add(t);
+  const tr = new THREE.Mesh(new THREE.CylinderGeometry(.18, .25, 1.4, 8), bark); tr.position.y = .7; t.add(tr);
+  for (let k = 0; k < 3; k++) { const c = new THREE.Mesh(new THREE.ConeGeometry(1.9 - k * .5, 2.2, 10), pine); c.position.y = 2 + k * 1.3; c.castShadow = true; t.add(c); const s = new THREE.Mesh(new THREE.ConeGeometry(1.2 - k * .35, .8, 10), capM); s.position.y = 2.7 + k * 1.3; t.add(s); } }
+for (const x of [-22, 0, 22]) for (const side of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(.08, .1, 5, 8), new THREE.MeshStandardMaterial({ color: '#1f2937', metalness: .6 })); p.position.set(x, 2.5, side * 4.8); scene.add(p);
+  const b = new THREE.Mesh(new THREE.SphereGeometry(.25, 12, 8), winM); b.position.set(x, 5, side * 4.6); scene.add(b); solids.push({ x0: x - .3, x1: x + .3, z0: side * 4.8 - .3, z1: side * 4.8 + .3 }); }
+scene.add(new THREE.HemisphereLight('#dde9ff', '#6b7686', .5));
+const key = sun(G, { color: '#fff1dc', i: 1.7, pos: [10, 22, 12], size: 24 });
+
+/* ---------- snow on the driveways: one small block per half metre ---------- */
+const TS = .5, NX = 8, NZ = 18, PER = NX * NZ, tiles = [];
+const snowM = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .6, emissive: '#2a3550', emissiveIntensity: .25 });
+const snowI = new THREE.InstancedMesh(new THREE.BoxGeometry(TS * 1.04, .34, TS * 1.04), snowM, PER * houses.length); snowI.castShadow = false; snowI.receiveShadow = true; scene.add(snowI);
+const m4 = new THREE.Matrix4(), q0 = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3();
+for (const h of houses) { h.tiles = []; for (let ix = 0; ix < NX; ix++) for (let iz = 0; iz < NZ; iz++) { const t = { h, x: h.dx - 2 + (ix + .5) * TS, z: h.z0 + h.side * (iz + .5) * TS, k: tiles.length, s: 1, hgt: .75 + hash(tiles.length * 1.7) * .5 }; tiles.push(t); h.tiles.push(t); } }
+function setTile(t) { const s = Math.max(0, t.s); sv.set(s > 0 ? 1 : 0, s * t.hgt, s > 0 ? 1 : 0); pv.set(t.x, .17 * s * t.hgt, t.z); m4.compose(pv, q0, sv); snowI.setMatrixAt(t.k, m4); }
+function refill(h, instant) { for (const t of h.tiles) { t.s = instant ? 1 : 0; t.grow = instant ? 0 : Math.random() * .6; setTile(t); } h.left = h.tiles.length; h.growing = !instant; snowI.instanceMatrix.needsUpdate = true; }
+houses.forEach(h => refill(h, true));
+// berm: the snow you push piles up beside the plow blade
+const berm = []; const bermM = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .7 });
+for (let i = 0; i < 40; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(.35, 10, 8), bermM); m.visible = false; scene.add(m); berm.push(m); }
+let bi = 0;
+
+/* ---------- the plow truck ---------- */
+const truck = new THREE.Group(); scene.add(truck);
+{ const orange = new THREE.MeshStandardMaterial({ color: '#f97316', roughness: .45, metalness: .3 }), dark = new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: .6 }), glass = new THREE.MeshStandardMaterial({ color: '#7dd3fc', roughness: .1, metalness: .6 });
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1, 2.4), orange); bed.position.set(0, 1.1, .9); bed.castShadow = true; truck.add(bed);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.5, 1.6), orange); cab.position.set(0, 1.35, -1.1); cab.castShadow = true; truck.add(cab);
+  const ws = new THREE.Mesh(new THREE.PlaneGeometry(1.9, .8), glass); ws.position.set(0, 1.7, -1.91); ws.rotation.y = Math.PI; truck.add(ws);
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(2.1, .7, .9), orange); hood.position.set(0, .95, -2.3); hood.castShadow = true; truck.add(hood);
+  for (const [x, z] of [[-1.05, -1.9], [1.05, -1.9], [-1.05, 1.2], [1.05, 1.2]]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(.48, .48, .4, 16), dark); w.rotation.z = Math.PI / 2; w.position.set(x, .48, z); w.castShadow = true; truck.add(w); }
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(3.1, .8, .14), new THREE.MeshStandardMaterial({ color: '#facc15', roughness: .4, metalness: .5 })); blade.position.set(0, .45, -3.05); blade.rotation.x = -.25; blade.castShadow = true; truck.add(blade);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(.2, .2, .7), dark); arm.position.set(0, .55, -2.75); truck.add(arm);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(1.4, .14, .3), dark); bar.position.set(0, 2.15, -1.1); truck.add(bar);
+  truck.beacon = [-.45, .45].map(x => { const b = new THREE.Mesh(new THREE.BoxGeometry(.32, .2, .24), new THREE.MeshBasicMaterial({ color: '#f59e0b', toneMapped: false })); b.position.set(x, 2.32, -1.1); truck.add(b); return b; });
+  for (const x of [-.75, .75]) { const hl = new THREE.Mesh(new THREE.CircleGeometry(.14, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff7d6').multiplyScalar(2), toneMapped: false })); hl.position.set(x, 1.05, -2.76); hl.rotation.y = Math.PI; truck.add(hl); } }
+const beam = new THREE.SpotLight('#fff3d1', 0, 22, .6, .6, 1.4); scene.add(beam, beam.target);
+
+/* ---------- the cars that come home ---------- */
+const CARC = ['#dc2626', '#2563eb', '#16a34a', '#f5f5f5', '#111827', '#a855f7', '#0ea5e9', '#eab308'];
+function makeCar(c) { const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: c, roughness: .35, metalness: .5 }), d = new THREE.MeshStandardMaterial({ color: '#111827' });
+  const b = new THREE.Mesh(new THREE.BoxGeometry(1.9, .7, 4.2), m); b.position.y = .65; b.castShadow = true; g.add(b);
+  const t = new THREE.Mesh(new THREE.BoxGeometry(1.6, .6, 2.2), new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: .1, metalness: .7 })); t.position.set(0, 1.25, .2); g.add(t);
+  for (const [x, z] of [[-.95, -1.3], [.95, -1.3], [-.95, 1.3], [.95, 1.3]]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(.34, .34, .3, 12), d); w.rotation.z = Math.PI / 2; w.position.set(x, .34, z); g.add(w); }
+  for (const x of [-.6, .6]) { const hl = new THREE.Mesh(new THREE.CircleGeometry(.12, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color('#fffbe6').multiplyScalar(2), toneMapped: false })); hl.position.set(x, .7, -2.11); hl.rotation.y = Math.PI; g.add(hl); }
+  scene.add(g); g.visible = false; return g; }
+const cars = houses.map((h, i) => makeCar(CARC[i % 8]));
+
+/* ---------- falling snow ---------- */
+const NF = 1800, fpos = new Float32Array(NF * 3); for (let i = 0; i < NF; i++) { fpos[i * 3] = (Math.random() - .5) * 60; fpos[i * 3 + 1] = Math.random() * 22; fpos[i * 3 + 2] = (Math.random() - .5) * 60; }
+const flakesG = new THREE.BufferGeometry(); flakesG.setAttribute('position', new THREE.BufferAttribute(fpos, 3));
+const flakes = new THREE.Points(flakesG, new THREE.PointsMaterial({ color: '#ffffff', size: .14, transparent: true, opacity: .85, depthWrite: false })); flakes.frustumCulled = false; scene.add(flakes);
+
+/* ---------- game ---------- */
+const tg = tags(); houses.forEach(h => h.tag = tg.make());
+const diff = difficulty('normal', 'sp'); const D = { easy: { due: 34, gap: [8, 12], time: 150, top: 10 }, normal: { due: 26, gap: [6, 9.5], time: 130, top: 11 }, hard: { due: 19, gap: [4.5, 7.5], time: 120, top: 12 } };
+const music = tune([392, 494, 587, 494, 440, 523, 659, 523, 392, 494, 587, 784, 740, 587, 494, 440], 132, 'triangle', .02);
+const T = { x: 0, z: 0, yaw: Math.PI / 2, v: 0, steer: 0 }; let S = { mode: 'menu', t: 0 };
+const PADS = pads({ stick: true });
+function start() { menu(false); PADS.show(true); const d = D[diff()]; S = { mode: 'play', t: 0, time: d.time, lives: 3, score: 0, cleared: 0, next: 2, streak: 0 };
+  T.x = 0; T.z = 0; T.yaw = Math.PI / 2; T.v = 0; for (const h of houses) { h.state = 'snow'; h.timer = 0; refill(h, true); cars[h.i].visible = false; }
+  hud(); music.play(); show('Plow the driveways! ❄️', 1.4); }
+function hud() { $('tm').textContent = Math.max(0, Math.ceil(S.time)); $('cl').textContent = S.cleared; $('sc').textContent = S.score; $('lv').textContent = '❤️'.repeat(Math.max(0, S.lives)) + '🖤'.repeat(3 - Math.max(0, S.lives)); }
+$('play').onclick = start; $('lb').onclick = () => showBoards(); boards('snowplow', [['spbest', '❄️ Snow Plow Rush · best score', 'max']]);
+{ const b = LS.get('spBest', 0); if (b) $('rec').innerHTML = `Best score: <b>${b}</b>`; }
+function call() { const free = houses.filter(h => h.state === 'snow'); if (!free.length) return; const h = free[Math.floor(Math.random() * free.length)]; h.state = 'due'; h.timer = D[diff()].due; h.total = h.timer; tone(740, .12, 'triangle', .04); setTimeout(() => tone(988, .15, 'triangle', .04), 120); }
+function arrive(h) { const car = cars[h.i]; const ok = h.left / h.tiles.length <= .12;
+  if (ok) { const tip = 50 + Math.round(h.timer / h.total * 100); S.score += tip; S.cleared++; S.streak++; h.state = 'done'; tone(880, .2, 'triangle', .05); setTimeout(() => tone(1318, .3, 'triangle', .05), 140); show(`Cleared! +${tip}${S.streak >= 3 ? `<small>🔥 ${S.streak} in a row</small>` : ''}`, 1.2); }
+  else { S.lives--; S.streak = 0; h.state = 'stuck'; noise(.25, .06); tone(170, .5, 'sawtooth', .04, 90); show('A car got stuck! 😬', 1.3); if (S.lives <= 0) end(); }
+  h.wait = 4.5; car.visible = true; car.position.set(h.dx, 0, ok ? h.z0 + h.side * 7 : h.z0 + h.side * 1.6); car.rotation.y = h.side > 0 ? 0 : Math.PI; car.rotation.z = ok ? 0 : .06; hud(); }
+function end() { if (S.mode !== 'play') return; S.mode = 'over'; S.after = 2.8; music.stop(); PADS.show(false); const d = diff(); const coins = Math.round((S.score / 8) * { easy: .7, normal: 1, hard: 1.5 }[d]); pay(coins, 'Snow Plow Rush');
+  if (S.score > LS.get('spBest', 0)) LS.set('spBest', S.score); post('spbest', S.score, S.score + ' pts'); result('snowplow', { score: S.score, cleared: S.cleared, diff: d });
+  show(S.lives > 0 ? 'Shift over! ⏰' : 'Three cars stuck 🚗', 2); S.endHtml = `<b style="font-size:20px;color:#fde047">${S.score} points</b> · ${S.cleared} driveways cleared · +${coins} coins`; }
+
+/* ---------- driving and plowing ---------- */
+function plow(dt) { const fx = Math.sin(T.yaw), fz = Math.cos(T.yaw);   // forward is -z in the truck's own space, so the blade sits at -3 along its facing
+  const bx = T.x - fx * 3.05, bz = T.z - fz * 3.05; let n = 0;
+  for (const h of houses) { if (Math.abs(bx - h.dx) > 4.5 || bz * h.side < 2 || bz * h.side > 15) continue;
+    for (const t of h.tiles) { if (t.s <= 0) continue; const rx = t.x - bx, rz = t.z - bz, lat = rx * fz - rz * fx, lon = -(rx * fx + rz * fz); if (Math.abs(lat) < 1.6 && Math.abs(lon) < .45) { t.s = 0; setTile(t); h.left--; n++; } } }
+  if (n) { snowI.instanceMatrix.needsUpdate = true; if (Math.random() < .5) { const m = berm[bi++ % berm.length], s = Math.random() < .5 ? -1 : 1; m.visible = true; m.position.set(bx + fz * s * 1.8, .2, bz - fx * s * 1.8); m.scale.setScalar(.7 + Math.random() * .6); m.life = 6; }
+    if (Math.random() < .3) noise(.06, .02); T.v *= Math.pow(.6, dt * n * .3); } }
+function drive(dt) { const m = PADS.move(); const gas = -m.y, steer = m.x, d = D[diff()];
+  if (gas > .05) T.v += gas * (T.v < 0 ? 16 : 7) * dt; else if (gas < -.05) T.v += gas * (T.v > 0 ? 18 : 5) * dt; else T.v *= Math.pow(.35, dt);
+  T.v = clamp(T.v, -4, d.top); T.steer = lerp(T.steer, steer, Math.min(1, dt * 8)); T.yaw -= T.steer * clamp(T.v / 4, -1, 1) * 1.7 * dt;
+  T.x -= Math.sin(T.yaw) * T.v * dt; T.z -= Math.cos(T.yaw) * T.v * dt;
+  // keep out of houses, garages and lamp posts; stay on the block
+  for (const s of solids) { const r = 1.6; if (T.x > s.x0 - r && T.x < s.x1 + r && T.z > s.z0 - r && T.z < s.z1 + r) { const px = Math.min(T.x - (s.x0 - r), (s.x1 + r) - T.x), pz = Math.min(T.z - (s.z0 - r), (s.z1 + r) - T.z);
+      if (px < pz) T.x += T.x < (s.x0 + s.x1) / 2 ? -px : px; else T.z += T.z < (s.z0 + s.z1) / 2 ? -pz : pz; if (Math.abs(T.v) > 3) { tone(120, .12, 'square', .04); } T.v *= .4; } }
+  T.x = clamp(T.x, -48, 48); T.z = clamp(T.z, -22, 22); }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(10, 12, 18), camL = new THREE.Vector3(), v3 = new THREE.Vector3(); let idle = 0;
+function step(dt) { S.t += dt; const tall = H() > W();
+  if (S.mode === 'menu') { idle += dt; T.yaw = Math.PI / 2 + Math.sin(idle * .3) * .4; T.x = Math.sin(idle * .25) * 20; T.z = 0; T.v = 3; }
+  else if (S.mode === 'play') { S.time -= dt; if (S.time <= 0) { S.time = 0; end(); } drive(dt); plow(dt);
+    S.next -= dt; if (S.next <= 0) { const g = D[diff()].gap; S.next = lerp(g[0], g[1], Math.random()) * (S.t > 60 ? .8 : 1); call(); }
+    for (const h of houses) { if (h.state === 'due') { h.timer -= dt; if (h.timer <= 0) arrive(h); }
+      else if (h.state === 'done' || h.state === 'stuck') { h.wait -= dt; if (h.wait <= 0) { cars[h.i].visible = false; h.state = 'snow'; refill(h, false); } } }
+    hud(); }
+  else { S.after -= dt; if (S.after <= 0) { S.mode = 'menu'; menu(true); $('rec').innerHTML = S.endHtml; } }
+  // snow growing back after a car leaves
+  let grew = false; for (const h of houses) if (h.growing) { let busy = false; for (const t of h.tiles) { if (t.s >= 1) continue; busy = true; if ((t.grow -= dt) <= 0) { t.s = Math.min(1, t.s + dt * 1.5); setTile(t); grew = true; } } h.growing = busy; h.left = h.tiles.filter(t => t.s > .5).length; }
+  if (grew) snowI.instanceMatrix.needsUpdate = true;
+  for (const m of berm) if (m.visible && (m.life -= dt) <= 0) m.visible = false;
+  truck.position.set(T.x, 0, T.z); truck.rotation.y = T.yaw; const flash = Math.floor(S.t * 4) % 2; truck.beacon[0].material.color.set(flash ? '#ff9d00' : '#3a2200').multiplyScalar(flash ? 2.5 : 1); truck.beacon[1].material.color.set(flash ? '#3a2200' : '#ff9d00').multiplyScalar(flash ? 1 : 2.5);
+  beam.position.set(T.x - Math.sin(T.yaw) * 2.6, 1.2, T.z - Math.cos(T.yaw) * 2.6); beam.target.position.set(T.x - Math.sin(T.yaw) * 12, 0, T.z - Math.cos(T.yaw) * 12); beam.intensity = 30;
+  for (const h of houses) { const txt = S.mode !== 'play' ? '' : h.state === 'due' ? `🚗 ${Math.ceil(h.timer)}s · ${Math.round(100 - h.left / h.tiles.length * 100)}%` : h.state === 'done' ? '✅ Tip!' : h.state === 'stuck' ? '❌ Stuck' : '';
+    h.tag.className = 'tg' + (h.state === 'due' && h.timer < 8 ? ' due' : h.state === 'done' ? ' done' : ''); tg.place(h.tag, camera, h.dx, 3.2, h.z0 + h.side * 4.5, txt, '#fff', true); }
+  // snow falls around the camera
+  const fp = flakesG.attributes.position.array; for (let i = 0; i < NF; i++) { fp[i * 3 + 1] -= dt * (1.6 + (i % 7) * .15); fp[i * 3] += Math.sin(S.t + i) * dt * .3; if (fp[i * 3 + 1] < 0) fp[i * 3 + 1] += 22; } flakesG.attributes.position.needsUpdate = true; flakes.position.set(camera.position.x, 0, camera.position.z);
+  const back = tall ? 15 : 13, up = tall ? 19 : 12.5; camP.lerp(v3.set(T.x + Math.sin(T.yaw) * back, up, T.z + Math.cos(T.yaw) * back), Math.min(1, dt * 2.5)); camL.lerp(v3.set(T.x - Math.sin(T.yaw) * (tall ? 2 : 5), 0, T.z - Math.cos(T.yaw) * (tall ? 2 : 5)), Math.min(1, dt * 3));
+  camera.position.copy(camP); camera.lookAt(camL); key.follow(T.x, T.z); }
+G.ready(); run(G, step);
+if (TEST) window.__G = { get S() { return S; }, T, houses, start, step, call };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
