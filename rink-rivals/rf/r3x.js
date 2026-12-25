@@ -40,17 +40,26 @@ function primSphere(la, lo) { const p = [], n = [], P = (i, j) => { const t = i 
 /* collects shapes like r3lib's Geo, then becomes one three.js mesh with a colour per vertex */
 class XGeo { constructor(lit = true) { this.p = []; this.n = []; this.c = []; this.ph = []; this.lit = lit; if (lit) this.E = new XGeo(false); }
   /* ph < -0.5 marked unlit, glowing pieces in r3lib (lamps, screens, neon): they go in a separate unlit mesh */
-  add(pr, m, col, ph) { if (this.lit && ph < -.5) return this.E.add(pr, m, col); const c = this.lit ? rgb(col).map(v => Math.min(1, v)) : rgb(col), P = pr.p, Q = pr.n; for (let i = 0; i < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2], a = Q[i], b = Q[i + 1], d = Q[i + 2];
+  add(pr, m, col, ph) { if (this.lit && ph < -.5) return this.E.add(pr, m, col); const c = this.lit ? rgb0(col).map(v => Math.min(1, v)) : rgb0(col), P = pr.p, Q = pr.n; for (let i = 0; i < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2], a = Q[i], b = Q[i + 1], d = Q[i + 2];
       this.p.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
-      const nx = m[0] * a + m[4] * b + m[8] * d, ny = m[1] * a + m[5] * b + m[9] * d, nz = m[2] * a + m[6] * b + m[10] * d, l = Math.hypot(nx, ny, nz) || 1; this.n.push(nx / l, ny / l, nz / l); this.c.push(c[0], c[1], c[2]); } }
-  quad(a, b, c, d, col, ph) { if (this.lit && ph < -.5) return this.E.quad(a, b, c, d, col); const k = rgb(col), u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1;
-    for (const q of [a, b, c, a, c, d]) { this.p.push(...q); this.n.push(n[0] / l, n[1] / l, n[2] / l); this.c.push(...k); } }
+      const nx = m[0] * a + m[4] * b + m[8] * d, ny = m[1] * a + m[5] * b + m[9] * d, nz = m[2] * a + m[6] * b + m[10] * d, l = Math.hypot(nx, ny, nz) || 1; this.n.push(nx / l, ny / l, nz / l); this.c.push(c[0], c[1], c[2]); this.ph.push(0); } }
+  quad(a, b, c, d, col, ph) { if (this.lit && ph < -.5) return this.E.quad(a, b, c, d, col); const k = rgb0(col), u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1;
+    for (const q of [a, b, c, a, c, d]) { this.p.push(...q); this.n.push(n[0] / l, n[1] / l, n[2] / l); this.c.push(k[0], k[1], k[2]); this.ph.push(0); } }
   quadc(a, b, c, d, ca, cb, cc, cd, ph, flip) { const V = flip ? [b, cb, c, cc, d, cd, b, cb, d, cd, a, ca] : [a, ca, b, cb, c, cc, a, ca, c, cc, d, cd]; const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1;
-    for (let i = 0; i < 12; i += 2) { const q = V[i], k = rgb(V[i + 1]); this.p.push(q[0], q[1], q[2]); this.n.push(n[0] / l, n[1] / l, n[2] / l); this.c.push(k[0], k[1], k[2]); } }
+    for (let i = 0; i < 12; i += 2) { const q = V[i], k = rgb0(V[i + 1]); this.p.push(q[0], q[1], q[2]); this.n.push(n[0] / l, n[1] / l, n[2] / l); this.c.push(k[0], k[1], k[2]); this.ph.push(0); } }
   smooth(from, blend) { const P = this.p, N = this.n, C = this.c, m = new Map(), key = i => P[i].toFixed(2) + ',' + P[i + 1].toFixed(2) + ',' + P[i + 2].toFixed(2);
     for (let i = from; i < P.length; i += 3) { const k = key(i); let a = m.get(k); if (!a) { a = [0, 0, 0, 0, 0, 0, 0]; m.set(k, a); } a[0] += N[i]; a[1] += N[i + 1]; a[2] += N[i + 2]; a[3] += C[i]; a[4] += C[i + 1]; a[5] += C[i + 2]; a[6]++; }
     for (let i = from; i < P.length; i += 3) { const a = m.get(key(i)), l = Math.hypot(a[0], a[1], a[2]) || 1; N[i] = a[0] / l; N[i + 1] = a[1] / l; N[i + 2] = a[2] / l; if (blend) { C[i] = a[3] / a[6]; C[i + 1] = a[4] / a[6]; C[i + 2] = a[5] / a[6]; } } }
-  geo() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); return g; } }
+  /* colours are collected as the games write them (some push straight into .c) and turned into light values here, once.
+     Triangles a game pushed itself with ph < -0.5 (its own sky, lamps) are unlit: flat(true) returns those, flat(false) the rest */
+  geo(flat) { let { p, n, c } = this; const N = p.length / 9 | 0, ph = this.ph, split = this.lit && ph.length * 3 === p.length;
+    if (split || flat) { const P = [], Q = [], C = []; for (let t = 0; t < N; t++) { if (!!(split && ph[t * 3] < -.5) !== !!flat) continue; for (let i = t * 9; i < t * 9 + 9; i++) { P.push(p[i]); Q.push(n[i]); C.push(c[i]); } } p = P; n = Q; c = C; }
+    if (!p.length) return null;
+    /* the old renderer drew both sides, so some games wind triangles against their own normals: turn those round or they vanish */
+    if (p === this.p) { p = p.slice(); n = n.slice(); c = c.slice(); } for (let i = 0; i < p.length; i += 9) { const ux = p[i + 3] - p[i], uy = p[i + 4] - p[i + 1], uz = p[i + 5] - p[i + 2], vx = p[i + 6] - p[i], vy = p[i + 7] - p[i + 1], vz = p[i + 8] - p[i + 2];
+      if ((uy * vz - uz * vy) * n[i] + (uz * vx - ux * vz) * n[i + 1] + (ux * vy - uy * vx) * n[i + 2] < 0) for (const A of [p, n, c]) for (let k = 3; k < 6; k++) { const t = A[i + k]; A[i + k] = A[i + k + 3]; A[i + k + 3] = t; } }
+    const L = new Float32Array(c.length); for (let i = 0; i < c.length; i += 3) { const k = rgb([c[i], c[i + 1], c[i + 2]]); L[i] = k[0]; L[i + 1] = k[1]; L[i + 2] = k[2]; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('color', new THREE.BufferAttribute(L, 3)); return g; } }
 
 export async function attach(R3, o = {}) {
   if (!R3 || !R3.ok || !R3.glc) throw new Error('no r3');
@@ -89,12 +98,13 @@ export async function attach(R3, o = {}) {
   if (!weak && o.bloom !== false) try { fx = new EffectComposer(R, new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 4 })); fx.addPass(new RenderPass(scene, cam)); fx.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), .35, .5, 2.2)); fx.addPass(new OutputPass()); } catch (e) { fx = null; }
 
   /* ---------- scenery ---------- */
-  const worldM = grain(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .72, metalness: .05 }), 1.6, .22), glowM = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(2.4, 2.4, 2.4) });
+  const worldM = grain(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .72, metalness: .05, side: THREE.DoubleSide, shadowSide: THREE.BackSide }), 1.6, .22), glowM = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(2.4, 2.4, 2.4) });
+  const flatM = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide });   // unlit pieces a game coloured itself, like its own sky
   let world = null;
   const P = { primBox, primCyl, primSphere, T: R3.T, S: R3.S, RX: R3.RX, RY: R3.RY, RZ: R3.RZ, mm: R3.mm, I: R3.I };
   function buildStatic(build, opt) { if (world) { root.remove(world); world.traverse(x => x.geometry && x.geometry.dispose()); } const g = new XGeo(), c = new XGeo();
     const gw = opt && opt.chunk ? { add: (...a) => g.add(...a), quad: (...a) => g.quad(...a), quadc: (...a) => g.quadc(...a), glob: g } : g;
-    build(gw, c, P); world = new THREE.Group(); for (const x of [g, c]) { if (x.p.length) { const m = new THREE.Mesh(x.geo(), worldM); m.castShadow = m.receiveShadow = true; world.add(m); } if (x.E && x.E.p.length) world.add(new THREE.Mesh(x.E.geo(), glowM)); } root.add(world); }
+    build(gw, c, P); world = new THREE.Group(); for (const x of [g, c]) { if (x.p.length) { const lg = x.geo(false), fg = x.geo(true); if (lg) { const m = new THREE.Mesh(lg, worldM); m.castShadow = m.receiveShadow = true; world.add(m); } if (fg) world.add(new THREE.Mesh(fg, flatM)); } if (x.E && x.E.p.length) world.add(new THREE.Mesh(x.E.geo(), glowM)); } root.add(world); }
   let groundMesh = null;
   function buildGround(canvas, x0, z0, x1, z1) { if (groundMesh) { root.remove(groundMesh); groundMesh.material.map.dispose(); } const t = new THREE.CanvasTexture(canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
     const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0); g.rotateX(-Math.PI / 2); groundMesh = new THREE.Mesh(g, grain(new THREE.MeshStandardMaterial({ map: t, roughness: .8, polygonOffset: true, polygonOffsetFactor: -1 }), .9, .28)); groundMesh.position.set((x0 + x1) / 2, .5, (z0 + z1) / 2); groundMesh.receiveShadow = true; root.add(groundMesh); }
@@ -207,7 +217,7 @@ export async function attach(R3, o = {}) {
       const mx = Math.max(skyU.hor.value.r, skyU.hor.value.g, skyU.hor.value.b); if (mx > .75) skyU.hor.value.multiplyScalar(.75 / mx);
       skyU.sunD.value.set(L0[0], Math.max(.05, L0[1]), L0[2]); skyU.sunC.value.setRGB(1, .93, .8).multiplyScalar(day * (L0[1] > 0 ? 1 : 0)); }
     scene.background = null; scene.fog.color.copy(skyU.hor.value);
-    const fn = c.fog ? c.fog[0] / K : 30, ff = c.fog ? (c.fog[0] + c.fog[1]) / K : 120; scene.fog.near = Math.max(8, fn); scene.fog.far = Math.max(scene.fog.near + 20, ff * 1.4);
+    const fn = c.fog ? c.fog[0] / K : 3000 / K, ff = c.fog ? (c.fog[0] + c.fog[1]) / K : 12000 / K; scene.fog.near = Math.max(8, fn); scene.fog.far = Math.max(scene.fog.near + 20, ff * 1.4);
     cam.fov = c.fov || 50; cam.near = Math.max(.05, (c.near || 6) / K); cam.far = Math.max(60, (c.far || 14000) / K); cam.position.set(c.eye[0] / K, c.eye[1] / K, c.eye[2] / K); cam.lookAt(c.center[0] / K, c.center[1] / K, c.center[2] / K); cam.updateProjectionMatrix(); skyDome.position.copy(cam.position); skyDome.scale.setScalar(Math.min(cam.far * .8, 200));
     const L = c.light || [.35, .85, .4], ll = Math.hypot(...L) || 1, cx = c.center[0] / K, cz = c.center[2] / K; sunL.position.set(cx + L[0] / ll * 25, L[1] / ll * 25, cz + L[2] / ll * 25); sunL.target.position.set(cx, 0, cz); sunL.target.updateMatrixWorld();
     hemi.color.setRGB(.75 + s[0] * .4, .78 + s[1] * .4, .85 + s[2] * .3); fill.position.set(cam.position.x, cam.position.y + 1, cam.position.z); fill.intensity = o.fill ?? 8;
