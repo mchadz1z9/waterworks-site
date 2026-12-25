@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Top Shelf</title>
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#05070d;--bgc:#05070d;--acc:#38bdf8;--m1:#38bdf855;--m2:#05070dee;--b1:#38bdf8;--b2:#ef4444}#gl{touch-action:none}
+#xh{position:fixed;right:max(14px,env(safe-area-inset-right));top:58px;z-index:5;font:900 14px system-ui;color:#fff;background:#0b1220cc;border:2px solid #fff3;border-radius:12px;padding:6px 10px;display:none}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Setting up the targets… 🎯</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script><script>/* show the menu straight away and load the 3D world behind it: taps on the menu wait, then run the moment it's ready */(function(){var l=document.getElementById('load');if(!l)return;l.classList.add('mini');var q=[],ready=false;function hint(){var m=document.getElementById('menu');if(!m)return;var b=m.querySelector('.box')||m,h=document.getElementById('ldHint');if(!h){h=document.createElement('div');h.id='ldHint';b.appendChild(h);}h.textContent='\u23f3 Starting as soon as the 3D world is loaded\u2026';}document.addEventListener('click',function(e){if(ready||!document.getElementById('load'))return;var m=document.getElementById('menu'),t=e.target.closest&&e.target.closest('button,[data-d],[data-m]');if(!m||!t||!m.contains(t))return;e.preventDefault();e.stopImmediatePropagation();q.push(t);hint();},true);var mo=new MutationObserver(function(){if(document.getElementById('load'))return;mo.disconnect();ready=true;var h=document.getElementById('ldHint');if(h)h.remove();setTimeout(function(){q.forEach(function(t){try{t.click()}catch(e){}})},60);});mo.observe(document.body,{childList:true,subtree:true});})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div><div id="xh"></div>
+<div id="hud" style="display:none"><span class="pill">⏱ <b id="tm">60</b></span><span class="pill">🎯 <b id="sc">0</b></span><span class="pill">🔥 <b id="st">0</b></span><span class="pill">🏒 <b id="sh">0</b></span></div>
+<div id="menu"><div class="box">
+  <h1>TOP SHELF</h1>
+  <p>Sixty seconds, a bucket of pucks and a goalie who won't stay still. Hit the <b>glowing targets</b> in the corners of the net for big points, keep a streak going for a multiplier, and don't let the goalie eat your shots.</p>
+  <div class="row"><button class="btn ghost" data-d="easy">Easy</button><button class="btn ghost" data-d="normal">Normal</button><button class="btn ghost" data-d="hard">Hard</button></div>
+  <div class="row"><button class="btn" id="play">🎯 Start shooting</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys">Aim with the <b>mouse</b> or your <b>finger</b> and let go to shoot (tap where you want it to go on a phone). Keys: <b>arrows</b> aim, <b>Space</b> shoots.</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { boot, menu, difficulty, run, $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys, THREE, AP, drive, clamp, lerp, hash, W, H } from './rf/play.js';
+import { buildArena, makePlayer, dressPlayer, placeStick, GLX, GW, GH } from './rf/r27arena.js';
+
+const G = await boot({ night: true, fov: 40, fovTall: 60, exposure: .9, envI: .5, bg: '#05070d', far: 400, bloom: .2 });
+const { scene, camera } = G;
+const A = buildArena(G); A.jumbo('TOP', 'SHELF', 0, 0, '60', '', '#16a34a', '#b91c1c');
+const NX = GLX, SX = GLX - 6.8;   // the net you shoot at, and where you stand
+const L3 = (o, u, f) => [o, u, f], mix = (p, q, t) => [lerp(p[0], q[0], t), lerp(p[1], q[1], t), lerp(p[2], q[2], t)];
+
+/* ---------- people ---------- */
+const ME = makePlayer(G); ME.C._id = 80; dressPlayer(ME, '#15803d', '#f8fafc', 19, 'You');
+const GK = makePlayer(G, true); GK.C._id = 81; dressPlayer(GK, '#b91c1c', '#fde047', 1, 'Wall');
+const PR = .038 * 1.5, PM = new THREE.MeshStandardMaterial({ color: '#050505', roughness: .3 });
+const pucks = Array.from({ length: 6 }, () => { const m = new THREE.Mesh(new THREE.CylinderGeometry(PR, PR, .032, 20), PM); m.castShadow = true; m.visible = false; scene.add(m); return { m, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, on: false, dead: 0 }; });
+// the bucket of pucks beside you
+for (let i = 0; i < 14; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(PR, PR, .032, 16), PM); m.position.set(SX - 1.2 + (hash(i) - .5) * .5, .016 + (i > 9 ? .032 : 0), -1.4 + (hash(i + 4) - .5) * .5); scene.add(m); }
+// targets: four corners, a ring and a glowing disc, lit ones are bright
+const TG = [[-1, 1], [1, 1], [-1, 0], [1, 0]].map(([s, hi]) => { const z = s * (GW - .26), y = hi ? GH - .24 : .24; const g = new THREE.Group(); g.position.set(NX - .03, y, z); g.rotation.y = -Math.PI / 2; scene.add(g);
+  const ringM = new THREE.MeshBasicMaterial({ color: '#fde047', toneMapped: false, transparent: true, opacity: .9, side: THREE.DoubleSide }); const ring = new THREE.Mesh(new THREE.RingGeometry(.17, .21, 32), ringM); g.add(ring);
+  const discM = new THREE.MeshBasicMaterial({ color: '#fde047', toneMapped: false, transparent: true, opacity: .3, side: THREE.DoubleSide }); const disc = new THREE.Mesh(new THREE.CircleGeometry(.17, 32), discM); g.add(disc);
+  return { g, ringM, discM, z, y, lit: false, pop: 0 }; });
+const xh = new THREE.Mesh(new THREE.RingGeometry(.05, .075, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color('#38bdf8').multiplyScalar(2), toneMapped: false, depthTest: false, transparent: true, side: THREE.DoubleSide })); xh.rotation.y = -Math.PI / 2; xh.renderOrder = 6; scene.add(xh);
+
+function sPose(dt) { const k = 'ts_me', P = { hip: 8, lean: 4, head: -36, drop: .26, thighR: L3(.14, -.62, .77), shinR: L3(.04, -1, -.3), thighL: L3(.2, -.66, .7), shinL: L3(.04, -1, -.3), armR: L3(.28, -.72, .62), foreR: L3(.06, -.62, .78), armL: L3(-.08, -.58, .8), foreL: L3(-.32, -.32, .88) };
+  if (S.sw > 0) { const t = 1 - S.sw / .35; if (t < .45) { const u = t / .45; P.armR = mix(P.armR, L3(.55, .35, -.6), u); P.foreR = mix(P.foreR, L3(.4, .6, -.4), u); P.armL = mix(P.armL, L3(.3, .4, -.2), u); }
+    else { const u = (t - .45) / .55; P.armR = L3(-.1, lerp(-.3, .45, u), 1); P.foreR = L3(-.05, lerp(-.2, .45, u), 1); P.armL = L3(-.4, lerp(-.1, .45, u), .8); P.lean += 8; } }
+  AP[k] = P; drive(ME.C, dt, 0, k, { clip: 'idle' }); }
+function gPose(dt) { const k = 'ts_g', w = clamp(S.gs / .1, 0, 1) * clamp(1 - (S.gs - .5) / .3, 0, 1), P = { hip: 2, lean: 6, head: -30, drop: .27, thighR: L3(.45, -.74, .5), shinR: L3(.26, -1, -.05), thighL: L3(.45, -.74, .5), shinL: L3(.26, -1, -.05), armL: L3(.8, .1, .55), foreL: L3(.35, .75, .6), armR: L3(.58, -.5, .62), foreR: L3(.12, -.58, .82) };
+  if (S.gs > 0 && S.gsv) { const r = L3(clamp(.4 + Math.abs(S.gsv.lat) * .9, .4, 1), clamp((S.gsv.y - 1.05) * 1.6, -.75, .9), .38); if (S.gsv.lat > 0) { P.armL = mix(P.armL, r, w); P.foreL = mix(P.foreL, r, w); } else { P.armR = mix(P.armR, r, w); P.foreR = mix(P.foreR, r, w); } }
+  AP[k] = P; drive(GK.C, dt, 0, k, { clip: 'idle' }); }
+
+/* ---------- game ---------- */
+const diff = difficulty('normal', 'ts'); const D = { easy: { gsp: 1.2, cover: .3, spread: .02, lit: 2 }, normal: { gsp: 2, cover: .38, spread: .04, lit: 2 }, hard: { gsp: 2.9, cover: .45, spread: .06, lit: 1 } };
+let S = { mode: 'menu', t: 0, sw: 0, gs: 0 }; const AIM = { z: 0, y: .8 }, GKs = { z: 0, tz: 0, t: 0 };
+function lightUp() { const d = D[diff()]; const off = TG.filter(t => !t.lit); while (TG.filter(t => t.lit).length < d.lit && off.length) { const t = off.splice(Math.floor(Math.random() * off.length), 1)[0]; t.lit = true; t.pop = .4; } }
+function start() { menu(false); S = { mode: 'play', t: 0, time: 60, score: 0, streak: 0, shots: 0, hits: 0, sw: 0, gs: 0, cd: 0, d: D[diff()] }; TG.forEach(t => t.lit = false); lightUp(); hud(); show('Pick your corners! 🎯', 1.2); }
+function hud() { $('tm').textContent = Math.max(0, Math.ceil(S.time)); $('sc').textContent = S.score; $('st').textContent = S.streak; $('sh').textContent = S.shots; }
+$('play').onclick = start; $('lb').onclick = () => showBoards(); boards('topshelf', [['tsbest', '🎯 Top Shelf · best score', 'max']]);
+{ const b = LS.get('tsBest', 0); if (b) $('rec').innerHTML = `Best score: <b>${b}</b>`; }
+function shoot() { if (S.mode !== 'play' || S.cd > 0) return; const p = pucks.find(q => !q.on); if (!p) return; S.cd = .45; S.sw = .35; S.shots++;
+  setTimeout(() => { const sp = S.d.spread, tz = AIM.z + (Math.random() - .5) * sp * 2, ty = AIM.y + (Math.random() - .5) * sp * 2; p.x = SX + .7; p.z = .3; p.y = .03; const t = .28, dx = NX + .4 - p.x; p.vx = dx / t; p.vz = (tz - p.z) / t * (dx / (NX - p.x)); p.vy = ((ty - p.y) / t) * (dx / (NX - p.x)) + 4.9 * t * .9; p.on = true; p.dead = 0; p.checked = false; p.m.visible = true; tone(140, .07, 'square', .05); noise(.05, .05); }, 220); hud(); }
+function finish() { S.mode = 'over'; S.after = 2.6; const d = diff(), coins = Math.round(S.score / 4 * { easy: .7, normal: 1, hard: 1.5 }[d]); pay(coins, 'Top Shelf');
+  if (S.score > LS.get('tsBest', 0)) LS.set('tsBest', S.score); post('tsbest', S.score, S.score + ' pts'); result('topshelf', { score: S.score, hits: S.hits, shots: S.shots, diff: d });
+  S.endHtml = `<b style="font-size:20px;color:#fde047">${S.score} points</b> · ${S.hits} targets on ${S.shots} shots · +${coins} coins`; show(`${S.score} points! 🎯`, 2); }
+
+/* ---------- aiming ---------- */
+const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), NX), hitP = new THREE.Vector3(), nd = new THREE.Vector2(); const cv = $('gl'); let down = false;
+function aimAt(e) { nd.set(e.clientX / W() * 2 - 1, -(e.clientY / H()) * 2 + 1); ray.setFromCamera(nd, camera); if (ray.ray.intersectPlane(plane, hitP)) { AIM.z = clamp(hitP.z, -GW - .4, GW + .4); AIM.y = clamp(hitP.y, .03, GH + .4); } }
+cv.addEventListener('pointerdown', e => { down = true; aimAt(e); try { cv.setPointerCapture(e.pointerId); } catch (x) { } }); cv.addEventListener('pointermove', e => { if (down || e.pointerType === 'mouse') aimAt(e); });
+cv.addEventListener('pointerup', e => { if (!down) return; down = false; aimAt(e); shoot(); });
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); shoot(); } });
+
+/* ---------- loop ---------- */
+let idle = 0;
+function step(dt) { S.t += dt; const tall = H() > W();
+  if (S.mode === 'play') { S.time -= dt; if (S.time <= 0) { S.time = 0; finish(); } S.cd -= dt;
+    const kx = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0), ky = (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0); AIM.z = clamp(AIM.z + kx * dt * 1.8, -GW - .4, GW + .4); AIM.y = clamp(AIM.y + ky * dt * 1.4, .03, GH + .4);
+    hud(); }
+  else if (S.mode === 'over') { S.after -= dt; if (S.after <= 0) { S.mode = 'menu'; menu(true); $('rec').innerHTML = S.endHtml; } }
+  else { idle += dt; AIM.z = Math.sin(idle) * .6; AIM.y = .7 + Math.sin(idle * 1.3) * .3; }
+  // the goalie shuffles across the crease, guessing where you're aiming
+  const d = S.d || D.normal; GKs.t -= dt; if (GKs.t <= 0) { GKs.t = .5 + Math.random() * .9; GKs.tz = Math.random() < .55 ? AIM.z * .7 : (Math.random() - .5) * GW * 1.4; }
+  GKs.z += clamp(GKs.tz - GKs.z, -dt * d.gsp, dt * d.gsp); if (S.gs > 0) { S.gs += dt; if (S.gs > .9) S.gs = 0; }
+  if (S.sw > 0) S.sw = Math.max(0, S.sw - dt);
+  for (const p of pucks) { if (!p.on) continue; const x0 = p.x; p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 9.8 * dt; p.z += p.vz * dt; if (p.y < .02) { p.y = .02; p.vy = Math.abs(p.vy) * .3; }
+    if (p.dead > 0) { p.dead -= dt; p.vx *= .96; p.vz *= .96; if (p.dead <= 0) { p.on = false; p.m.visible = false; } }
+    else if (!p.checked && x0 < NX - .7 && p.x >= NX - .7) { const lat = p.z - GKs.z; if ((Math.abs(lat) < d.cover && p.y < 1.05) || (Math.abs(lat) < d.cover + .25 && p.y < .5 && p.y > .05 && Math.random() < .6)) { p.checked = true; p.vx = -Math.abs(p.vx) * .25; p.vy = 2; p.vz = (Math.random() - .5) * 5; p.dead = 1.2; S.gs = .001; S.gsv = { lat, y: p.y }; S.streak = 0; tone(380, .08, 'square', .05); if (S.mode === 'play') show('Saved! 🧱', .6); hud(); } }
+    else if (!p.checked && p.x >= NX) { p.checked = true; p.dead = 1.1; p.vx *= .1; p.vy = 0; p.vz *= .1;
+      if (Math.abs(p.z) < GW && p.y < GH && S.mode === 'play') { let pts = 1, hitT = null; for (const t of TG) if (Math.hypot(p.z - t.z, p.y - t.y) < .21) hitT = t;
+        if (hitT && hitT.lit) { S.streak++; S.hits++; const mult = 1 + Math.floor(S.streak / 3); pts = 10 * mult; hitT.lit = false; hitT.pop = .5; tone(990, .15, 'triangle', .05); setTimeout(() => tone(1320, .2, 'triangle', .05), 90); A.crowd && A.crowd.cheer(S.streak >= 3 ? 2 : 1); show(`🎯 +${pts}${mult > 1 ? `<small>x${mult} streak</small>` : ''}`, .7); lightUp(); }
+        else { S.streak = 0; show('+1', .4); tone(660, .06, 'triangle', .04); }
+        S.score += pts; hud(); }
+      else if (S.mode === 'play') { S.streak = 0; tone(300, .1, 'square', .04); show(p.y >= GH && Math.abs(p.z) < GW + .1 ? 'Crossbar! 🔔' : 'Wide', .5); hud(); } } }
+  for (const t of TG) { t.pop = Math.max(0, t.pop - dt); const on = t.lit; t.ringM.color.set(on ? '#fde047' : '#475569'); t.discM.opacity = on ? .3 + Math.sin(S.t * 6) * .12 : .05; t.g.scale.setScalar(1 + t.pop * .8); }
+  xh.position.set(NX - .05, AIM.y, AIM.z); xh.visible = S.mode !== 'over';
+  // draw people
+  ME.g.position.set(SX, 0, tall ? .1 : -.45); const ry = Math.atan2(NX - SX, AIM.z - (tall ? .1 : -.45)); ME.g.rotation.y = ry; sPose(dt); const fx = Math.sin(ry), fz = Math.cos(ry), bl = S.sw > 0 ? (S.sw > .2 ? -.3 : .9) : .72; placeStick(ME, SX + fx * bl + fz * .3, .02, (tall ? .1 : -.45) + fz * bl - fx * .3, ry);
+  GK.g.position.set(NX - .6, 0, GKs.z); GK.g.rotation.y = -Math.PI / 2; gPose(dt); placeStick(GK, NX - 1.2, .02, GKs.z + .12, -Math.PI / 2);
+  for (const p of pucks) if (p.on) p.m.position.set(p.x, p.y, p.z);
+  A.crowd && A.crowd.update(S.t, dt);
+  camera.position.set(SX - (tall ? 3.8 : 2.6), tall ? 2.3 : 1.9, tall ? .7 : 1.25); camera.lookAt(NX, tall ? .5 : .62, AIM.z * .12);
+  A.key.position.set(NX - 6, 30, 10); A.key.target.position.set(NX - 6, 0, 0); }
+G.ready(); run(G, step);
+if (TEST) window.__G = { get S() { return S; }, AIM, GKs, TG, pucks, start, shoot };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
