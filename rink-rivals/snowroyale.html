@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Snowball Royale</title>
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#0b1626;--bgc:#0b1626;--acc:#38bdf8;--m1:#e0f2fe55;--m2:#0b1626ee;--b1:#38bdf8;--b2:#6366f1}#gl{touch-action:none}
+.tg.hp{font-size:11px;letter-spacing:-1px}#pw{position:fixed;left:50%;transform:translateX(-50%);top:54px;z-index:4;font:900 14px system-ui;color:#fff;background:#0b1220cc;border:1px solid #fff3;border-radius:12px;padding:4px 12px;display:none;pointer-events:none}
+@media(max-width:560px){#pw{top:92px}}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Packing snowballs… ❄️</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script><script>/* show the menu straight away and load the 3D world behind it: taps on the menu wait, then run the moment it's ready */(function(){var l=document.getElementById('load');if(!l)return;l.classList.add('mini');var q=[],ready=false;function hint(){var m=document.getElementById('menu');if(!m)return;var b=m.querySelector('.box')||m,h=document.getElementById('ldHint');if(!h){h=document.createElement('div');h.id='ldHint';b.appendChild(h);}h.textContent='\u23f3 Starting as soon as the 3D world is loaded\u2026';}document.addEventListener('click',function(e){if(ready||!document.getElementById('load'))return;var m=document.getElementById('menu'),t=e.target.closest&&e.target.closest('button,[data-d],[data-m]');if(!m||!t||!m.contains(t))return;e.preventDefault();e.stopImmediatePropagation();q.push(t);hint();},true);var mo=new MutationObserver(function(){if(document.getElementById('load'))return;mo.disconnect();ready=true;var h=document.getElementById('ldHint');if(h)h.remove();setTimeout(function(){q.forEach(function(t){try{t.click()}catch(e){}})},60);});mo.observe(document.body,{childList:true,subtree:true});})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div><div id="pw"></div>
+<div id="hud" style="display:none"><span class="pill" id="hp">❤️❤️❤️</span><span class="pill">❄️ <b id="am">3</b></span><span class="pill">👥 <b id="left">12</b></span><span class="pill">💥 <b id="ko">0</b></span></div>
+<div id="menu"><div class="box">
+  <h1>SNOWBALL ROYALE</h1>
+  <p>Twelve players drop into a snowy park and only one walks out. Grab snowballs from the <b>snow piles</b>, pick up <b>power-ups</b> and hide behind forts and trees. Three hits and you're out. A <b>blizzard</b> closes in from the edge, so keep moving toward the middle.</p>
+  <div class="row"><button class="btn ghost" data-d="easy">Easy</button><button class="btn ghost" data-d="normal">Normal</button><button class="btn ghost" data-d="hard">Hard</button></div>
+  <div class="row"><button class="btn" id="play">❄️ Drop in</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys">Move with the <b>stick</b>, <b>WASD</b> or <b>arrows</b>. <b>THROW</b> aims at the nearest player in front of you; on a computer you can also aim with the <b>mouse</b> and <b>click</b>, or press <b>Space</b>. Stand on a snow pile to reload.</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { boot, sun, person, drive, pads, menu, difficulty, run, canvasTex, tags, ring, camRel, collide, attach, $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, keys, THREE, hash, clamp, lerp, touch, wrapA, W, H } from './rf/play.js';
+
+const G = await boot({ sky: true, skyI: .7, fov: 46, fovTall: 64, exposure: .72, envI: .5, bloom: .08 });
+const { scene, camera } = G;
+const R0 = 30;   // the park's radius
+
+/* ---------- the park ---------- */
+const snowT = canvasTex(1024, 1024, (x, w, h) => { x.fillStyle = '#eef4fb'; x.fillRect(0, 0, w, h); for (let i = 0; i < 30000; i++) { const g = 220 + hash(i) * 35; x.fillStyle = `rgba(${g - 20},${g - 8},${g},${.15 + hash(i + 3) * .25})`; x.fillRect(hash(i + 1) * w, hash(i + 2) * h, 2 + hash(i + 4) * 4, 2 + hash(i + 5) * 3); }
+  for (let i = 0; i < 60; i++) { x.strokeStyle = 'rgba(180,200,225,.25)'; x.lineWidth = 3; x.beginPath(); const sx = hash(i * 9) * w, sy = hash(i * 7) * h; x.moveTo(sx, sy); for (let k = 0; k < 8; k++) x.lineTo(sx + k * 14, sy + Math.sin(k + i) * 10); x.stroke(); } }, [8, 8]);
+const snowM = new THREE.MeshStandardMaterial({ map: snowT, roughness: .9, color: '#d9e3ee' });
+const groundG = new THREE.CircleGeometry(80, 64); const ground = new THREE.Mesh(groundG, snowM); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+scene.add(new THREE.HemisphereLight('#dbeafe', '#94a3b8', .45));
+const key = sun(G, { color: '#fff8ee', i: 1.5, pos: [10, 24, 8], size: 20 });
+scene.fog = new THREE.Fog('#dbe7f5', 40, 95);
+// cover: pine trees, snow forts, a frozen pond and snow piles to reload from
+const OB = [];   // round obstacles {x,z,r}
+const trunkM = new THREE.MeshStandardMaterial({ color: '#5b3a1e', roughness: .9 }), pineM = new THREE.MeshStandardMaterial({ color: '#1f4d2e', roughness: .8 }), capM = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: .7 });
+function pine(x, z, s = 1, solid = true) { const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(s); scene.add(g); const t = new THREE.Mesh(new THREE.CylinderGeometry(.15, .2, 1.2, 8), trunkM); t.position.y = .6; t.castShadow = true; g.add(t);
+  for (let i = 0; i < 3; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry(1.2 - i * .3, 1.4, 10), pineM); c.position.y = 1.4 + i * .8; c.castShadow = true; g.add(c); const sc = new THREE.Mesh(new THREE.ConeGeometry(.75 - i * .2, .5, 10), capM); sc.position.y = 1.95 + i * .8; g.add(sc); }
+  if (solid) OB.push({ x, z, r: .45 * s }); }
+for (let i = 0; i < 70; i++) { const a = i / 70 * Math.PI * 2 + hash(i) * .1, r = R0 + 2 + hash(i * 3) * 12; pine(Math.cos(a) * r, Math.sin(a) * r, .9 + hash(i * 5) * .7, false); }
+for (let i = 0; i < 16; i++) { const a = hash(i * 11) * Math.PI * 2, r = 6 + hash(i * 13) * (R0 - 9); pine(Math.cos(a) * r, Math.sin(a) * r, .8 + hash(i * 17) * .4); }
+const fortM = new THREE.MeshStandardMaterial({ map: snowT, roughness: .8, color: '#f1f5f9' });
+function fort(x, z, ry, len = 3) { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g); for (let i = 0; i < Math.round(len / .55); i++) for (let row = 0; row < 2; row++) { const b = new THREE.Mesh(new THREE.BoxGeometry(.52, .42, .5), fortM); b.position.set(-len / 2 + .27 + i * .55 + (row ? .27 : 0), .21 + row * .42, 0); if (row && i === Math.round(len / .55) - 1) continue; b.castShadow = b.receiveShadow = true; g.add(b); }
+  for (let t = -len / 2 + .3; t <= len / 2 - .3; t += .5) OB.push({ x: x + Math.cos(ry) * t, z: z - Math.sin(ry) * t, r: .38, wall: 1 }); }
+for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + .3, r = i % 2 ? 9 : 18; fort(Math.cos(a) * r, Math.sin(a) * r, a + Math.PI / 2 + (hash(i) - .5), 2.4 + hash(i * 3) * 1.6); }
+const pond = new THREE.Mesh(new THREE.CircleGeometry(3.2, 40), new THREE.MeshPhysicalMaterial({ color: '#bfe3ff', roughness: .08, metalness: .1, clearcoat: 1 })); pond.rotation.x = -Math.PI / 2; pond.position.set(-4, .01, 3); scene.add(pond);
+const pileG = new THREE.SphereGeometry(.9, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), PILES = [];
+for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2 + 1.1, r = i === 0 ? 0 : 7 + (i % 3) * 7; const m = new THREE.Mesh(pileG, fortM); m.position.set(Math.cos(a) * r + (i ? 0 : 2.5), 0, Math.sin(a) * r); m.scale.set(1, .55, 1); m.receiveShadow = true; scene.add(m); PILES.push({ x: m.position.x, z: m.position.z, m }); }
+// the blizzard wall: a soft ring of blowing snow that shrinks
+const stormT = canvasTex(512, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, 'rgba(230,240,255,0)'); g.addColorStop(.6, 'rgba(230,240,255,.55)'); g.addColorStop(1, 'rgba(230,240,255,.85)'); x.fillStyle = g; x.fillRect(0, 0, w, h); for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(255,255,255,${hash(i) * .8})`; x.fillRect(hash(i + 1) * w, hash(i + 2) * h, 2, 2); } }, [10, 1]);
+const storm = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 9, 64, 1, true), new THREE.MeshBasicMaterial({ map: stormT, transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: false })); storm.position.y = 4.5; scene.add(storm);
+const stormRing = new THREE.Mesh(new THREE.RingGeometry(.985, 1, 96), new THREE.MeshBasicMaterial({ color: '#60a5fa', transparent: true, opacity: .8, depthWrite: false })); stormRing.rotation.x = -Math.PI / 2; stormRing.position.y = .02; scene.add(stormRing);
+
+/* ---------- people in winter gear ---------- */
+const COATS = ['#dc2626', '#2563eb', '#16a34a', '#f59e0b', '#7c3aed', '#db2777', '#0891b2', '#ea580c', '#4b5563', '#65a30d', '#be123c', '#1d4ed8'];
+const SKIN = ['#f1c27d', '#8d5524', '#c68642', '#ffdbac', '#5c3a21', '#e0ac69'];
+const NAMES = ['You', 'Frosty', 'Blizz', 'Pine', 'Sleet', 'Icicle', 'Drift', 'Flurry', 'Glacier', 'Mitten', 'Yeti', 'Cocoa'];
+function winterPerson(i) { const base = i % 3 === 1 ? 'michelle' : 'soldier'; const C = person(G, { base, tint: COATS[i], h: base === 'michelle' ? 1.66 : 1.76 });
+  C.mats.forEach(m => { m.map = null; m.roughness = .85; m.metalness = 0; m.needsUpdate = true; });
+  const M = c => new THREE.MeshStandardMaterial({ color: c, roughness: .85 }), add = (bone, geo, mat, p, s) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; if (s) m.scale.set(...s); attach(C, bone, m, p, [0, 0, 0]); return m; };
+  const skin = M(SKIN[i % SKIN.length]), hat = M(COATS[(i + 5) % 12]), scarf = M('#f8fafc'), mit = M(COATS[(i + 5) % 12]);
+  add('head', new THREE.SphereGeometry(.11, 16, 12), skin, [0, .09, .012], [.95, 1.05, 1]);
+  add('head', new THREE.SphereGeometry(.122, 16, 10, 0, Math.PI * 2, 0, Math.PI * .55), hat, [0, .12, -.005]); add('head', new THREE.SphereGeometry(.04, 10, 8), scarf, [0, .25, -.01]);
+  add('neck', new THREE.TorusGeometry(.075, .035, 8, 16), scarf, [0, .02, 0]).rotation.x = Math.PI / 2;
+  for (const s of ['L', 'R']) add('hand' + s, new THREE.SphereGeometry(.055, 10, 8), mit, [0, .05, 0]);
+  return C; }
+const BODIES = NAMES.map((_, i) => winterPerson(i));
+const ballG = new THREE.SphereGeometry(.12, 12, 10), ballM = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .6 }), iceM = new THREE.MeshStandardMaterial({ color: '#7dd3fc', roughness: .2, emissive: '#38bdf8', emissiveIntensity: .4 });
+const BALLS = Array.from({ length: 40 }, () => { const m = new THREE.Mesh(ballG, ballM); m.castShadow = true; m.visible = false; scene.add(m); return { m, on: false }; });
+const PUFFS = Array.from({ length: 24 }, () => { const m = new THREE.Mesh(new THREE.SphereGeometry(.3, 8, 6), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .8, depthWrite: false })); m.visible = false; scene.add(m); return { m, t: 0 }; });
+function puff(x, y, z, s = 1) { const p = PUFFS.find(q => q.t <= 0); if (!p) return; p.t = .45; p.s = s; p.m.position.set(x, y, z); p.m.visible = true; }
+const POW = { ice: { e: '🧊', n: 'Ice balls', c: '#38bdf8' }, speed: { e: '⚡', n: 'Speed boots', c: '#facc15' }, shield: { e: '🛡️', n: 'Shield', c: '#a78bfa' }, mega: { e: '💥', n: 'Mega balls', c: '#f97316' } };
+const powG = new THREE.OctahedronGeometry(.35, 0), POWS = [];
+const meRing = ring(G, '#fde047', .6), TG = tags(), TAGS = NAMES.map(() => TG.make('hp'));
+const shieldM = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: '#a78bfa', transparent: true, opacity: .25, depthWrite: false })); shieldM.visible = false; scene.add(shieldM);
+
+/* ---------- difficulty ---------- */
+const diff = difficulty('normal', 'sr');
+const D = { easy: { spd: .82, aim: 1.3, rate: 3, react: .8, range: 11, you: 2.2 }, normal: { spd: .92, aim: .9, rate: 2.2, react: .55, range: 12.5, you: 1.6 }, hard: { spd: 1, aim: .55, rate: 1.5, react: .4, range: 14, you: 1.15 } };   // you: how much less the bots pick on you
+
+/* ---------- controls ---------- */
+const P = pads({ stick: true, buttons: [{ id: 'bTh', label: '❄️<br>THROW', color: '#0ea5e9cc', big: true, onDown: () => userThrow() }] });
+const ray = new THREE.Raycaster(), gp = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), nd = new THREE.Vector2(), hit = new THREE.Vector3(); let mouseAim = null;
+$('gl').addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; nd.set(e.clientX / W() * 2 - 1, -(e.clientY / H()) * 2 + 1); ray.setFromCamera(nd, camera); if (ray.ray.intersectPlane(gp, hit)) mouseAim = { x: hit.x, z: hit.z, t: S.t }; });
+$('gl').addEventListener('pointerdown', e => { if (S.mode !== 'play') return; if (e.pointerType === 'mouse') { nd.set(e.clientX / W() * 2 - 1, -(e.clientY / H()) * 2 + 1); ray.setFromCamera(nd, camera); if (ray.ray.intersectPlane(gp, hit)) { mouseAim = { x: hit.x, z: hit.z, t: S.t }; userThrow(mouseAim); } } else userThrow(); });
+addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat) userThrow(); });
+
+/* ---------- state ---------- */
+let S = { mode: 'menu', t: 0 }, PL = [];
+const alive = () => PL.filter(p => p.hp > 0);
+function start() { menu(false); S = { mode: 'play', t: 0, d: D[diff()], ring: R0, ringT: 0, powT: 4, kos: 0, place: 0 }; for (const p of POWS) scene.remove(p.m); POWS.length = 0; for (const b of BALLS) { b.on = false; b.m.visible = false; }
+  PL = BODIES.map((C, i) => { const a = i / 12 * Math.PI * 2 + .2, r = R0 - 3; C.g.visible = true; return { C, i, name: NAMES[i], user: i === 0, x: Math.cos(a) * r, z: Math.sin(a) * r, vx: 0, vz: 0, ry: -a - Math.PI / 2, hp: 3, ammo: i === 0 ? 2 : 0, cd: 0, stun: 0, frz: 0, act: '', actT: 0, pw: {}, ai: { t: 0, goal: null, strafe: 1 }, out: 0, kos: 0, spd: 0 }; });
+  P.show(true); hud(); show('Last one standing wins! ❄️', 1.8); $('hint').textContent = touch ? 'Stand on a snow pile to reload' : 'Mouse to aim · click or Space to throw'; setTimeout(() => { if (S.mode === 'play') $('hint').textContent = ''; }, 5000); }
+function hud() { const u = PL[0]; if (!u) return; $('hp').textContent = u.hp > 0 ? '❤️'.repeat(Math.min(3, u.hp)) + '🖤'.repeat(Math.max(0, 3 - u.hp)) : '👻'; $('am').textContent = u.ammo; $('left').textContent = alive().length; $('ko').textContent = u.kos;
+  const pw = Object.entries(u.pw).filter(([, v]) => v > 0); $('pw').style.display = pw.length ? 'block' : 'none'; $('pw').textContent = pw.map(([k, v]) => `${POW[k].e} ${POW[k].n} ${k === 'speed' ? Math.ceil(v) + 's' : '×' + Math.ceil(v)}`).join(' · '); }
+
+/* throwing */
+function aimTarget(p, cone = .75, range = 17) { let best = null, bs = 1e9; const f = { x: Math.sin(p.ry), z: Math.cos(p.ry) };
+  for (const q of PL) { if (q === p || q.hp <= 0) continue; const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz); if (d > range) continue; const dot = (dx * f.x + dz * f.z) / d; if (dot < cone) continue; const sc = d * (1.6 - dot); if (sc < bs && clearLine(p, q)) { bs = sc; best = q; } } return best; }
+function clearLine(a, b) { for (const o of OB) { const dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz, t = clamp(((o.x - a.x) * dx + (o.z - a.z) * dz) / L2, 0, 1), cx = a.x + dx * t, cz = a.z + dz * t; if (Math.hypot(o.x - cx, o.z - cz) < o.r + .1 && t > .05 && t < .95) return false; } return true; }
+function throwBall(p, tx, tz, err = 0) { if (p.cd > 0 || p.ammo <= 0 || p.hp <= 0 || p.stun > 0) return false; const b = BALLS.find(q => !q.on); if (!b) return false;
+  tx += (Math.random() - .5) * err * 2; tz += (Math.random() - .5) * err * 2; const dx = tx - p.x, dz = tz - p.z, d = Math.max(1, Math.hypot(dx, dz)), sp = 19, t = d / sp;
+  p.ry = Math.atan2(dx, dz); p.ammo--; p.cd = .42; p.act = 'throw'; p.actT = 0; const kind = p.pw.ice > 0 ? 'ice' : p.pw.mega > 0 ? 'mega' : ''; if (kind) { p.pw[kind]--; }
+  Object.assign(b, { on: true, by: p, x: p.x + dx / d * .5, y: 1.55, z: p.z + dz / d * .5, vx: dx / d * sp, vz: dz / d * sp, vy: (.9 - 1.55) / t + 4.9 * t, kind, life: 2.2 }); b.m.visible = true; b.m.material = kind === 'ice' ? iceM : ballM; b.m.scale.setScalar(kind === 'mega' ? 1.8 : 1);
+  if (p.user) { tone(520, .05, 'triangle', .04); hud(); } return true; }
+function userThrow(at) { const u = PL[0]; if (S.mode !== 'play' || !u || u.hp <= 0) return; if (u.ammo <= 0) { show('Out of snowballs! Find a pile ❄️', .9); tone(180, .1, 'square', .03); return; }
+  let tx, tz; if (at) { tx = at.x; tz = at.z; const q = PL.filter(q => q !== u && q.hp > 0).sort((a, b) => Math.hypot(a.x - tx, a.z - tz) - Math.hypot(b.x - tx, b.z - tz))[0]; if (q && Math.hypot(q.x - tx, q.z - tz) < 1.6) { const lt = Math.hypot(q.x - u.x, q.z - u.z) / 19; tx = q.x + q.vx * lt; tz = q.z + q.vz * lt; } }
+  else { const q = aimTarget(u, .45); if (q) { const d = Math.hypot(q.x - u.x, q.z - u.z); tx = q.x + q.vx * d / 19; tz = q.z + q.vz * d / 19; } else { tx = u.x + Math.sin(u.ry) * 12; tz = u.z + Math.cos(u.ry) * 12; } }
+  throwBall(u, tx, tz, .15); }
+function hitPlayer(q, b) { if (q.pw.shield > 0) { q.pw.shield = 0; puff(q.x, 1.2, q.z, 1.4); tone(900, .1, 'triangle', .04); if (q.user) show('Shield blocked it! 🛡️', .8); return; }
+  q.hp--; q.stun = b.kind === 'ice' ? 1.6 : .3; q.frz = b.kind === 'ice' ? 1.6 : 0; const d = Math.hypot(b.vx, b.vz) || 1; q.vx += b.vx / d * 4; q.vz += b.vz / d * 4; puff(q.x, 1.3, q.z, 1.2);
+  if (q.user) { tone(200, .15, 'sawtooth', .05); show(q.hp > 0 ? 'Hit! ❄️' : '', .5); } else if (b.by.user) tone(760, .08, 'triangle', .05);
+  if (q.hp <= 0) out(q, b.by); hud(); }
+function out(q, by) { q.out = 1; q.act = 'down'; q.actT = 0; const left = alive().length; q.place = left + 1; if (by && by !== q) { by.kos++; if (by.user) { S.kos++; show(`💥 ${q.name} is out!<small>${left} left</small>`, 1.1); } }
+  if (q.user) { S.place = q.place; S.endIn = 1.5; show(`You're out! #${q.place} ❄️`, 1.6); }
+  else if (left === 1 && PL[0].hp > 0) { S.place = 1; S.endIn = 1.2; show('🏆 LAST ONE STANDING!', 2); } }
+function finish() { if (S.mode !== 'play') return; S.mode = 'over'; S.after = 3; P.show(false); const place = S.place || 1, win = place === 1, d = diff();
+  const coins = Math.round(({ 1: 110, 2: 60, 3: 45 }[place] || Math.max(5, 40 - place * 3)) * { easy: .6, normal: 1, hard: 1.4 }[d] + S.kos * 8); pay(coins, 'Snowball Royale');
+  const r = LS.get('srRec', { w: 0, g: 0, best: 12 }); r.g++; if (win) { r.w++; post('srwins', r.w, r.w + ' wins'); } r.best = Math.min(r.best, place); LS.set('srRec', r); result('snowroyale', { place, kos: S.kos, diff: d });
+  S.endHtml = `<b style="font-size:20px;color:${win ? '#fde047' : '#e2e8f0'}">${win ? '🏆 Victory Royale!' : 'Placed #' + place}</b> · ${S.kos} knockouts · +${coins} coins<br>${r.w} wins in ${r.g} games · best #${r.best}`; }
+$('play').onclick = start; $('lb').onclick = () => showBoards(); boards('snowroyale', [['srwins', '❄️ Snowball Royale · wins', 'max']]);
+{ const r = LS.get('srRec', null); if (r) $('rec').innerHTML = `<b>${r.w}</b> wins in ${r.g} games · best #${r.best}`; }
+
+/* ---------- bots ---------- */
+function botThink(p, dt) { const A = p.ai, d = S.d; A.t -= dt; let tx = p.x, tz = p.z, run = 1;
+  const rd = Math.hypot(p.x, p.z); if (rd > S.ring - 2.5) { tx = p.x * .5; tz = p.z * .5; return { tx, tz, run: 1 }; }   // get out of the blizzard
+  if (p.ammo === 0 || (p.ammo < 2 && !A.target)) { const pile = PILES.slice().sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)).find(q => Math.hypot(q.x, q.z) < S.ring - 1.5); if (pile) return { tx: pile.x, tz: pile.z, run: 1 }; }
+  const pw = POWS.find(q => Math.hypot(q.x - p.x, q.z - p.z) < 7); if (pw) return { tx: pw.x, tz: pw.z, run: 1 };
+  if (A.t <= 0) { A.t = d.react + Math.random() * .5; const dd = q => Math.hypot(q.x - p.x, q.z - p.z) * (q.user ? d.you : 1); A.target = PL.filter(q => q !== p && q.hp > 0).sort((a, b) => dd(a) - dd(b))[Math.floor(Math.random() * 3)] || null; A.strafe = Math.random() < .5 ? -1 : 1; }
+  const q = A.target; if (q && q.hp > 0) { const dx = q.x - p.x, dz = q.z - p.z, dist = Math.hypot(dx, dz), want = 8 + (p.i % 3) * 1.5;
+    const k = dist > want ? 1 : dist < want - 3 ? -1 : 0; tx = p.x + dx / dist * k * 3 - dz / dist * A.strafe * 2.2; tz = p.z + dz / dist * k * 3 + dx / dist * A.strafe * 2.2; run = .9;
+    if (dist < d.range && p.cd <= 0 && p.ammo > 0 && Math.random() < dt / d.rate && clearLine(p, q)) throwBall(p, q.x + q.vx * dist / 19 * (1 - d.aim * .5), q.z + q.vz * dist / 19 * (1 - d.aim * .5), d.aim * (.4 + dist * .05)); }
+  else { tx = p.x * .7; tz = p.z * .7; }
+  return { tx, tz, run }; }
+
+/* ---------- step ---------- */
+const camP = new THREE.Vector3(0, 14, 22), camL = new THREE.Vector3(), v = new THREE.Vector3(), l = new THREE.Vector3(); let idle = 0, ticking = false;
+function step(dt) { if (TEST && window.__hold && !ticking) return; S.t += dt; const tall = H() > W();
+  if (S.mode === 'menu') { idle += dt; if (!PL.length) BODIES.forEach((C, i) => { const a = i / 12 * Math.PI * 2; C.g.visible = true; C.g.position.set(Math.cos(a) * 4, 0, Math.sin(a) * 4); C.g.rotation.y = -a - Math.PI / 2; });
+    BODIES.forEach((C, i) => drive(C, dt, 0, i % 4 === 0 ? 'cheer' : 'none')); storm.scale.set(R0, 1, R0); stormRing.scale.setScalar(R0); TAGS.forEach(t => TG.place(t, camera, 0, 0, 0, '')); meRing.visible = false;
+    camera.position.set(Math.sin(idle * .1) * 16, 7, Math.cos(idle * .1) * 16); camera.lookAt(0, 1, 0); return; }
+  if (S.endIn > 0) { S.endIn -= dt; if (S.endIn <= 0) finish(); }
+  if (S.mode === 'play') { // the blizzard shrinks in steps
+    S.ringT += dt; const target = S.ringT < 150 ? Math.max(5, R0 - Math.max(0, S.ringT - 12) * .26) : Math.max(0, 5 - (S.ringT - 150) * .25);; S.ring = lerp(S.ring, target, Math.min(1, dt * 1.5));
+    S.powT -= dt; if (S.powT <= 0 && POWS.length < 4) { S.powT = 7 + Math.random() * 5; const kinds = Object.keys(POW), k = kinds[Math.floor(Math.random() * kinds.length)], a = Math.random() * Math.PI * 2, r = Math.random() * (S.ring - 3);
+      const m = new THREE.Mesh(powG, new THREE.MeshStandardMaterial({ color: POW[k].c, emissive: POW[k].c, emissiveIntensity: .8, roughness: .3 })); m.position.set(Math.cos(a) * r, 1, Math.sin(a) * r); scene.add(m); POWS.push({ k, m, x: m.position.x, z: m.position.z }); } }
+  for (const p of PL) { p.actT += dt; p.cd = Math.max(0, p.cd - dt); p.stun = Math.max(0, p.stun - dt); p.frz = Math.max(0, p.frz - dt); if (p.pw.speed > 0) p.pw.speed -= dt;
+    if (p.hp <= 0) { p.vx *= .9; p.vz *= .9; continue; }
+    let ax = 0, az = 0, top = 5.4 * (p.pw.speed > 0 ? 1.45 : 1) * (p.user ? 1 : S.d.spd);
+    if (S.mode === 'play' && p.stun <= 0) { if (p.user) { const m = P.move(), w = camRel(m, camera); ax = w.x; az = w.z; } else { const r = botThink(p, dt), dx = r.tx - p.x, dz = r.tz - p.z, d = Math.hypot(dx, dz); if (d > .3) { const k = clamp(d / 1.2, 0, 1) * r.run; ax = dx / d * k; az = dz / d * k; } } }
+    const acc = 26 * dt; p.vx += clamp(ax * top - p.vx, -acc, acc); p.vz += clamp(az * top - p.vz, -acc, acc); if (p.stun > 0) { p.vx *= Math.pow(.1, dt); p.vz *= Math.pow(.1, dt); }
+    p.x += p.vx * dt; p.z += p.vz * dt; collide(p, OB, .38); const rr = Math.hypot(p.x, p.z); if (rr > R0 + 1) { p.x *= (R0 + 1) / rr; p.z *= (R0 + 1) / rr; }
+    p.spd = Math.hypot(p.vx, p.vz); if (p.spd > .5 && !(p.act === 'throw' && p.actT < .3)) p.ry += wrapA(Math.atan2(p.vx, p.vz) - p.ry) * Math.min(1, dt * 10);
+    if (p.user && mouseAim && S.t - mouseAim.t < 1.5 && p.spd < .5) p.ry += wrapA(Math.atan2(mouseAim.x - p.x, mouseAim.z - p.z) - p.ry) * Math.min(1, dt * 8);
+    // reload on a snow pile, pick up power-ups, the blizzard bites
+    if (S.mode === 'play') { for (const pl of PILES) if (Math.hypot(pl.x - p.x, pl.z - p.z) < 1.2 && p.ammo < 6) { p.reload = (p.reload || 0) + dt; if (p.reload > .35) { p.reload = 0; p.ammo++; if (p.user) { tone(700 + p.ammo * 60, .04, 'sine', .03); hud(); } } }
+      for (let i = POWS.length - 1; i >= 0; i--) { const q = POWS[i]; if (Math.hypot(q.x - p.x, q.z - p.z) < 1) { p.pw[q.k] = q.k === 'speed' ? 8 : q.k === 'shield' ? 1 : 3; scene.remove(q.m); POWS.splice(i, 1); if (p.user) { show(`${POW[q.k].e} ${POW[q.k].n}!`, .9); tone(1046, .12, 'triangle', .05); hud(); } } }
+      if (rr > S.ring) { p.storm = (p.storm || 0) + dt; if (p.storm > 2.5) { p.storm = 0; if (p.user) show('The blizzard hurts! Get inside the ring 🌨️', 1); hitPlayer(p, { vx: -p.x, vz: -p.z, kind: '', by: p }); } } else p.storm = Math.max(0, (p.storm || 0) - dt); } }
+  for (let i = 0; i < PL.length; i++) for (let j = i + 1; j < PL.length; j++) { const a = PL[i], b = PL[j]; if (a.hp <= 0 || b.hp <= 0) continue; const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz); if (d < .7 && d > 1e-4) { const pu = (.7 - d) / 2; a.x -= dx / d * pu; a.z -= dz / d * pu; b.x += dx / d * pu; b.z += dz / d * pu; } }
+  // snowballs in flight
+  for (const b of BALLS) { if (!b.on) continue; b.life -= dt; b.vy -= 9.8 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; let done = b.y < .1 || b.life <= 0;
+    if (!done) for (const o of OB) if (Math.hypot(o.x - b.x, o.z - b.z) < o.r + .12 && b.y < (o.wall ? .9 : 3)) { done = true; break; }
+    if (!done) for (const q of PL) { if (q === b.by || q.hp <= 0 || S.mode !== 'play') continue; if (Math.hypot(q.x - b.x, q.z - b.z) < (b.kind === 'mega' ? .7 : .45) && b.y < 1.9) { hitPlayer(q, b); done = true; break; } }
+    if (done) { b.on = false; b.m.visible = false; puff(b.x, Math.max(.2, b.y), b.z, b.kind === 'mega' ? 2.2 : .8); noise(.03, .02);
+      if (b.kind === 'mega' && S.mode === 'play') for (const q of PL) if (q !== b.by && q.hp > 0 && Math.hypot(q.x - b.x, q.z - b.z) < 2.2 && !(Math.hypot(q.x - b.x, q.z - b.z) < .5)) hitPlayer(q, { vx: q.x - b.x, vz: q.z - b.z, kind: '', by: b.by }); }
+    else b.m.position.set(b.x, b.y, b.z); }
+  for (const p of PUFFS) { if (p.t <= 0) continue; p.t -= dt; const u = 1 - p.t / .45; p.m.scale.setScalar(p.s * (.4 + u)); p.m.material.opacity = .8 * (1 - u); if (p.t <= 0) p.m.visible = false; }
+  for (const q of POWS) { q.m.rotation.y += dt * 2; q.m.position.y = 1 + Math.sin(S.t * 3 + q.x) * .15; }
+  if (S.mode === 'over') { S.after -= dt; if (S.after <= 0 && S.endHtml) { S.mode = 'menu'; menu(true); $('rec').innerHTML = S.endHtml; S.endHtml = null; PL = []; $('pw').style.display = 'none'; return; } }
+  // draw
+  for (const p of PL) { const C = p.C; C.g.visible = !(p.hp <= 0 && p.actT > 2.5); C.g.position.set(p.x, p.hp <= 0 ? -Math.max(0, p.actT - 1.2) * .6 : 0, p.z); C.g.rotation.y = p.ry;
+    const pose = p.hp <= 0 ? 'sit' : p.act === 'throw' && p.actT < .14 ? 'windup' : p.act === 'throw' && p.actT < .4 ? 'punch' : p.frz > 0 ? 'freeze' : p.stun > 0 ? 'dip' : 'none';
+    drive(C, dt, p.hp > 0 && p.frz <= 0 ? p.spd : 0, pose, { rate: p.frz > 0 ? 0 : undefined });
+    TG.place(TAGS[p.i], camera, p.x, 2.15, p.z, p.hp > 0 && !p.user && S.mode === 'play' ? p.name + ' ' + '❤'.repeat(Math.max(0, Math.min(3, p.hp))) : '', p.frz > 0 ? '#7dd3fc' : '#fff'); }
+  const u = PL[0]; meRing.visible = !!u && u.hp > 0; if (u) meRing.position.set(u.x, .015, u.z); shieldM.visible = !!u && u.hp > 0 && u.pw.shield > 0; if (shieldM.visible) shieldM.position.set(u.x, 1, u.z);
+  storm.scale.set(S.ring, 1, S.ring); stormRing.scale.setScalar(S.ring); stormT.offset.x += dt * .03;
+  if (S.mode === 'play') hud();
+  // camera: above and behind you (or the winner after you're out)
+  const f = u && u.hp > 0 ? u : (alive()[0] || u || { x: 0, z: 0 }); v.set(f.x, tall ? 12.5 : 8.6, f.z + (tall ? 9.5 : 8.4)); l.set(f.x, .4, f.z - (tall ? 1.8 : 1.4));
+  camP.lerp(v, Math.min(1, dt * 4)); camL.lerp(l, Math.min(1, dt * 5)); camera.position.copy(camP); camera.lookAt(camL); key.follow(f.x, f.z); }
+G.ready(); run(G, step);
+if (TEST) window.__G = { get S() { return S; }, get PL() { return PL; }, start, userThrow, tick: n => { ticking = true; try { for (let i = 0; i < n; i++) step(1 / 30); } finally { ticking = false; } } };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
