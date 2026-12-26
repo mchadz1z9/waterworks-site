@@ -1,4 +1,19 @@
 /* Arcade Coins: the site-wide currency and shop (coins.js) */
+/* 🔊 one switch for all sound (the 🔊 button from prog.js): every Web Audio sound on the page goes through one master volume,
+   and videos, audio clips and the Rivals 27 commentator voice follow it. Saved on this device only. */
+(function(){ if(window.RRSND) return; let off=false; try{ off=localStorage.getItem('rrSndOff')==='1'; }catch(e){}
+  const gains=[], AN=window.AudioNode, AD=window.AudioDestinationNode;
+  if(AN&&AD&&!AN.prototype.__rrSnd){ AN.prototype.__rrSnd=1; const oc=AN.prototype.connect, od=AN.prototype.disconnect;
+    const master=ctx=>{ let g=ctx.__rrG; if(!g){ g=ctx.createGain(); g.__rrM=1; g.gain.value=off?0:1; oc.call(g,ctx.destination); ctx.__rrG=g; gains.push(g); } return g; };
+    const live=d=>d instanceof AD&&!(window.OfflineAudioContext&&d.context instanceof OfflineAudioContext);
+    AN.prototype.connect=function(d){ if(live(d)&&!this.__rrM){ try{ const g=master(d.context), a=[].slice.call(arguments,1); oc.apply(this,[g].concat(a)); return d; }catch(e){} } return oc.apply(this,arguments); };
+    AN.prototype.disconnect=function(d){ if(live(d)&&!this.__rrM){ try{ const g=d.context.__rrG; if(g) return od.apply(this,[g].concat([].slice.call(arguments,1))); }catch(e){} } return od.apply(this,arguments); }; }
+  const media=()=>{ try{ document.querySelectorAll('audio,video').forEach(m=>{ if(off&&!m.muted){ m.muted=true; m.__rrMuted=1; } else if(!off&&m.__rrMuted){ m.muted=false; m.__rrMuted=0; } }); }catch(e){} };
+  try{ const pl=HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play=function(){ if(off&&!this.muted){ this.muted=true; this.__rrMuted=1; } return pl.apply(this,arguments); }; }catch(e){}
+  try{ const sp=speechSynthesis.speak.bind(speechSynthesis); speechSynthesis.speak=u=>{ if(!off) sp(u); }; }catch(e){}
+  window.RRSND={ get off(){ return off; }, set(v){ off=!v; try{ localStorage.setItem('rrSndOff',off?'1':'0'); }catch(e){} for(const g of gains){ try{ g.gain.cancelScheduledValues(0); g.gain.value=off?0:1; }catch(e){} } media(); if(off) try{ speechSynthesis.cancel(); }catch(e){} try{ dispatchEvent(new CustomEvent('rr-snd',{detail:{off}})); }catch(e){} } };
+  if(off) media(); })();
+(function(){ if(window.RRPROG||document.getElementById('rrProgJs')) return; const s=document.createElement('script'); s.id='rrProgJs'; s.src='prog.js'; (document.head||document.documentElement).appendChild(s); })();
 /* light mode (✨ menu, or Edit my profile): site pages like Profile, Clans and Stocks turn light; the home page and games keep their own colours */
 (function(){ let on=false; try{ on=localStorage.getItem('rrLight')==='1'; }catch(e){} const pg=(location.pathname.split('/').pop()||'index').replace(/\.html$/,'')||'index';
   const SITE=['profile','avatar','clans','trophy','bank','stocks','crates','pass','esports','studio','market','marketday','league','vault','trade','crypto','cardmarket','fantasy','updates','more','free-games','mystuff','scores','packs','premium','lottery','messages','sportsbook','exchange','today'];
@@ -14,7 +29,7 @@ html.rrLight .banner{color:#fff!important}html.rrLight .banner *:not(button):not
 html.rrLight .bk{background:#e2e8f0!important;color:#0f172a!important}`;
   (document.head||document.documentElement).appendChild(st); if(on) document.documentElement.classList.add('rrLight'); })();
 /* floating buttons wait, unseen, until vibe.js docks them in one row (or the ⋯ menu on phones), so they don't jump around while the page loads */
-(function(){ if(window.RR_ADMIN) return; const st=document.createElement('style'); st.textContent='html:not(.rrDockOn) #rrPhotoB,html:not(.rrDockOn) #rrEmoB,html:not(.rrDockOn) #rrSceneB,html:not(.rrDockOn) #rrVibeB,html:not(.rrDockOn) #rrpF,html:not(.rrDockOn) #rrMtB,html:not(.rrDockOn) #rrCoin,html:not(.rrDockOn) #rrAcctB,html:not(.rrDockOn) #rrRpB{opacity:0!important;pointer-events:none!important}'; (document.head||document.documentElement).appendChild(st);
+(function(){ if(window.RR_ADMIN) return; const st=document.createElement('style'); st.textContent='html:not(.rrDockOn) #rrPhotoB,html:not(.rrDockOn) #rrEmoB,html:not(.rrDockOn) #rrSceneB,html:not(.rrDockOn) #rrVibeB,html:not(.rrDockOn) #rrpF,html:not(.rrDockOn) #rrMtB,html:not(.rrDockOn) #rrCoin,html:not(.rrDockOn) #rrAcctB,html:not(.rrDockOn) #rrRpB,html:not(.rrDockOn) #rrSndB,html:not(.rrDockOn) #rrFavB{opacity:0!important;pointer-events:none!important}'; (document.head||document.documentElement).appendChild(st);
   setTimeout(()=>document.documentElement.classList.add('rrDockOn'),6000); })();
 (function(){ if(window.RRCOIN||document.getElementById('rrCoinJs')) return; const s=document.createElement('script'); s.id='rrCoinJs'; s.src='coins.js'; (document.head||document.documentElement).appendChild(s); })();
 (function(){ if(window.RREMOTES||document.getElementById('rrEmoJs')) return; const s=document.createElement('script'); s.id='rrEmoJs'; s.src='emotes.js'; (document.head||document.documentElement).appendChild(s); })();

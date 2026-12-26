@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Leaderboards</title>
+<link rel="stylesheet" href="apps.css">
+<style>
+body{background:radial-gradient(900px 600px at 80% 0,#4c1d9544,transparent),radial-gradient(700px 500px at 0 60%,#1e3a8a33,transparent),#07070c}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.bar input{flex:1;min-width:180px;font:600 16px system-ui;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--p1);color:inherit}
+.lay{display:grid;grid-template-columns:300px 1fr;gap:14px;align-items:start}
+#list{display:flex;flex-direction:column;gap:6px;max-height:70vh;overflow:auto;padding-right:4px}
+#list button{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;border:1px solid var(--line);background:var(--p1);color:inherit;border-radius:12px;padding:9px 12px;font:700 15px system-ui;cursor:pointer}
+#list button.on{border-color:#fbbf24;background:linear-gradient(135deg,rgba(251,191,36,.18),transparent),var(--p1)}
+#list small{color:var(--mut);font-weight:600;font-size:12px;white-space:nowrap}
+.pane{background:var(--p1);border:1px solid var(--line);border-radius:18px;padding:14px 16px;min-height:300px}
+.pane h2{margin:0 0 4px;font:900 24px system-ui;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.pane h2 a{font:800 15px system-ui;text-decoration:none;color:#111;background:linear-gradient(135deg,#fde047,#f59e0b);padding:8px 14px;border-radius:12px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+table{width:100%;border-collapse:collapse;font-size:17px} td{padding:7px 6px;border-bottom:1px solid var(--line)} td:first-child{width:44px;text-align:center} td:last-child{text-align:right;font-weight:800;color:#fbbf24}
+tr.me td{background:rgba(251,191,36,.14)}
+.note{color:var(--mut);font-size:14px;margin:8px 0 0}
+.back{display:none}
+@media(max-width:760px){.lay{grid-template-columns:1fr} #list{max-height:none} .lay.sel #list{display:none} .lay:not(.sel) .pane{display:none} .back{display:inline-block}}
+</style>
+</head>
+<body>
+<script src="apps.js"></script>
+<script>APP.header('Leaderboards','📊'); (function(){ const b=document.querySelector('#hd .bk'); if(b){ b.href='index'; b.setAttribute('aria-label','Back to games'); } })();</script>
+<main>
+  <p class="sub">Top scores for every game. <b>Today</b> starts fresh every night at midnight, so anyone can get on it. <b>All-time</b> is the best ever.</p>
+  <div class="bar"><input id="q" placeholder="🔍 Find a game" autocomplete="off"><button class="chip on" data-s="0">📅 Today</button><button class="chip" data-s="1">🌍 All-time</button></div>
+  <div class="lay" id="lay"><div id="list"></div><div class="pane" id="pane"><p class="note">Pick a game to see its leaderboard.</p></div></div>
+</main>
+<script src="lb-index.js"></script>
+<script>
+const {$,esc,LSg}=APP;
+const SRV=(()=>{ const q=new URLSearchParams(location.search).get('server'); if(q) return q.replace(/^ws/,'http'); try{ if(localStorage.getItem('rrSrv')==='relay') return location.origin+'/rr'; }catch(e){} return 'https://rink-rivals-rooms.mitchellchad2026.workers.dev'; })();
+const pid=(()=>{ try{ return localStorage.getItem('rrPid')||''; }catch(e){ return ''; } })();
+const DAY=()=>Math.floor((Date.now()-5*36e5)/864e5), dayable=b=>b[2]!=='sum'&&!/^(daily|wk\d|td\d)/.test(b[0]);
+const X=(window.RRLBX||[]).filter(x=>x&&x[3]&&x[3].length);
+let pop={}; try{ pop=(JSON.parse(localStorage.getItem('rrPop')||'null')||{}).g||{}; }catch(e){}
+const mine=LSg('rrProg',{}).games||{};
+let scope=0, cur=null, tab=0;
+const score=x=>(mine[x[0]]?1e6:0)+(pop[x[0]]||0);
+function list(){ const q=$('#q').value.trim().toLowerCase(); const L=X.filter(x=>!q||x[2].toLowerCase().includes(q)).sort((a,b)=>score(b)-score(a)||a[2].localeCompare(b[2]));
+  $('#list').innerHTML=L.length?L.map(x=>`<button data-g="${esc(x[0])}" class="${cur&&cur[0]===x[0]?'on':''}"><span>${esc(x[2])}</span><small>${mine[x[0]]?'⭐ played':pop[x[0]]?'🔥 popular':''}</small></button>`).join(''):'<p class="note">No game called that has a leaderboard.</p>';
+  $('#list').querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>pick(b.dataset.g)); }
+function pick(g){ cur=X.find(x=>x[0]===g)||null; tab=0; try{ const u=new URL(location.href); u.searchParams.set('g',g); history.replaceState(null,'',u.pathname+u.search); }catch(e){} $('#lay').classList.toggle('sel',!!cur); list(); show(); if(innerWidth<760) scrollTo({top:0}); }
+async function show(){ const P=$('#pane'); if(!cur){ P.innerHTML='<p class="note">Pick a game to see its leaderboard.</p>'; return; }
+  const bs=cur[3], b=bs[Math.min(tab,bs.length-1)], today=scope===0&&dayable(b), id=today?('td'+DAY()+'_'+b[0]).slice(0,40):b[0];
+  P.innerHTML=`<button class="chip back" id="bk">← All games</button><h2><span>${esc(cur[2])}</span><a href="${esc(cur[0])}">▶ Play</a></h2>
+    ${bs.length>1?`<div class="tabs">${bs.map((x,i)=>`<button class="chip ${i===tab?'on':''}" data-t="${i}">${esc(x[1])}</button>`).join('')}</div>`:''}
+    <p class="note">${today?'📅 Today':scope===0?'This board already resets on its own':'🌍 All-time'} · ${b[2]==='min'?'lowest wins':b[2]==='sum'?'adds up every game':'highest wins'}</p><div id="rows" class="note">Loading…</div>`;
+  const bk=P.querySelector('#bk'); if(bk) bk.onclick=()=>{ cur=null; $('#lay').classList.remove('sel'); list(); show(); };
+  P.querySelectorAll('[data-t]').forEach(x=>x.onclick=()=>{ tab=+x.dataset.t; show(); });
+  try{ const r=await fetch(`${SRV}/lb/${encodeURIComponent(cur[1])}?b=${encodeURIComponent(id)}&dir=${b[2]==='min'?'asc':'desc'}&n=25&pid=${encodeURIComponent(pid)}`); const j=await r.json(); const R=$('#rows'); if(!R) return;
+    R.className=''; R.innerHTML=j.rows&&j.rows.length?`<table>${j.rows.map((x,i)=>`<tr class="${x.me?'me':''}"><td>${['🥇','🥈','🥉'][i]||i+1}</td><td>${esc(x.name)}${x.me?' (you)':''}</td><td>${esc(x.txt||x.score)}</td></tr>`).join('')}</table>
+      <p class="note">${j.total} player${j.total===1?'':'s'} on this board.${j.me&&!j.rows.some(x=>x.me)?` You: #${j.me.rank} · ${esc(j.me.txt||j.me.score)}`:j.me?'':' Play to get on it!'}</p>`
+      :`<p class="note">${today?'Nobody has a score today yet. Be the first!':'No scores yet. Be the first!'}</p>`; }
+  catch(e){ const R=$('#rows'); if(R) R.textContent='Could not reach the leaderboard server. Try again in a moment.'; } }
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{ scope=+b.dataset.s; document.querySelectorAll('[data-s]').forEach(x=>x.classList.toggle('on',x===b)); show(); });
+$('#q').addEventListener('input',list); $('#q').addEventListener('keydown',e=>e.stopPropagation());
+list(); { const g=new URLSearchParams(location.search).get('g'); if(g&&X.some(x=>x[0]===g)) pick(g); else if(innerWidth>=760){ const f=[...X].sort((a,b)=>score(b)-score(a))[0]; if(f) pick(f[0]); } }
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>

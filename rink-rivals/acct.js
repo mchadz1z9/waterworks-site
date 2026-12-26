@@ -9,7 +9,7 @@
   const PAGE=(location.pathname.split('/').pop()||'').replace(/\.html$/,'');
   if(/^hq/.test(PAGE)||window.RR_ADMIN) return;
   /* what follows you between devices: every game save. What doesn't: device settings and anything to do with admin or security */
-  const DENY=new Set(['rrSrv','rrSw','rrGfx','rrAcct','rrOwner','rrOwnerStr','rrMyTag','rrAdmUrl','rrAdmG','rrPid','rrKicked','rrBanned','rrSiteGate','rrSiteCfgCache','rrServerOv','rrSiteEvents','rrSiteAt','rrMute','rrPin','rrParty','rrLast','rrStreakPend','rrMT']);
+  const DENY=new Set(['rrSrv','rrSw','rrGfx','rrAcct','rrOwner','rrOwnerStr','rrMyTag','rrAdmUrl','rrAdmG','rrPid','rrKicked','rrBanned','rrSiteGate','rrSiteCfgCache','rrServerOv','rrSiteEvents','rrSiteAt','rrMute','rrPin','rrParty','rrLast','rrStreakPend','rrMT','rrSndOff','rrClickOff']);
   const syncable=k=>!!k&&!DENY.has(k)&&/^(rr|rinkRivals|sa[A-Z]|pk1$)/.test(k);
   function collect(){ const o={}; try{ for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if(syncable(k)) o[k]=localStorage.getItem(k); } }catch(e){} return o; }
   /* saves made before the Dec 11 economy reset must not bring old coin balances back */

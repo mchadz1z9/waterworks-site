@@ -127,11 +127,14 @@
 })();
 
 /* Arcade Rivals leaderboards: every game keeps world records on the rooms server.
-   A game calls RRL.boards(game,[{id,name,mode:'max'|'min'|'sum'}]) and RRL.post(id,score,text) when a result is final. */
+   A game calls RRL.boards(game,[{id,name,mode:'max'|'min'|'sum'}]) and RRL.post(id,score,text) when a result is final.
+   Every max/min score also goes on that board's "Today" copy (td<day>_<board>), which starts fresh each night. */
 (function(){
   const qs=new URLSearchParams(location.search), API=(qs.get('server')||((()=>{try{if(localStorage.getItem('rrSrv')==='relay')return location.origin.replace(/^http/,'ws')+'/rr'}catch(e){}return 'wss://rink-rivals-rooms.mitchellchad2026.workers.dev'})())).replace(/^ws/,'http')+'/lb/';
   const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  let game=null, defs=[], panel=null, tab=0, toastEl=null;
+  let game=null, defs=[], panel=null, tab=0, scope=0, toastEl=null;
+  /* the day for Today boards: one shared day for every player, starting at midnight Eastern (5 a.m. UTC) */
+  const DAY=()=>Math.floor((Date.now()-5*36e5)/864e5), dayId=id=>('td'+DAY()+'_'+id).slice(0,40), dayable=d=>!!d&&d.mode!=='sum'&&!/^(daily|wk\d|td\d)/.test(d.id);
   /* weekly tournament: one featured game per week (weeks start Monday), its own leaderboard board */
   const WK_GAMES=[['bowling3d','🎳 Bowling 3D','best','max'],['skyhop3d','☁️ Sky Hopper 3D','best','max'],['minigolf3d','⛳ Mini Golf 3D','best','min'],['penguinslide3d','🐧 Penguin Slide 3D','endless','max'],['blockbuilder3d','🏗️ Block Builder 3D','classic','max'],['skymarble','🔮 Sky Marble 3D','smBest','max'],['skyflyer3d','✈️ Sky Flyer 3D','pop','max'],['towerstack3d','🏗️ Tower Stack 3D','classic','max']];
   function weekly(off){ const W=Math.floor((Date.now()/864e5+3)/7)+(off||0), g=WK_GAMES[((W%WK_GAMES.length)+WK_GAMES.length)%WK_GAMES.length]; return {W,game:g[0],name:g[1],base:g[2],mode:g[3],id:'wk'+W,ends:((W+1)*7-3)*864e5}; }
@@ -145,21 +148,24 @@
 #rrlT{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:9450;background:#141c33;color:#fde047;border:2px solid #fbbf24;border-radius:14px;padding:8px 16px;font:800 20px 'Big Shoulders Display','Arial Narrow',sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5);transition:opacity .4s}`;
   function addCss(){ if(document.getElementById('rrlCss')) return; const st=document.createElement('style'); st.id='rrlCss'; st.textContent=css; document.head.appendChild(st); }
   function note(t){ addCss(); if(!toastEl){ toastEl=document.createElement('div'); toastEl.id='rrlT'; document.body.appendChild(toastEl); } toastEl.textContent=t; toastEl.style.opacity=1; clearTimeout(note.t); note.t=setTimeout(()=>{ toastEl.style.opacity=0; },4200); }
-  async function load(d){ const r=await fetch(`${API}${game}?b=${encodeURIComponent(d.id)}&dir=${d.mode==='min'?'asc':'desc'}&n=20&pid=${pid}`); return r.json(); }
+  async function load(d){ const b=scope===0&&dayable(d)?dayId(d.id):d.id; const r=await fetch(`${API}${game}?b=${encodeURIComponent(b)}&dir=${d.mode==='min'?'asc':'desc'}&n=20&pid=${pid}`); return r.json(); }
   async function render(){ if(!panel) return; const d=defs[tab]; if(!d){ panel.innerHTML='<div class="box"><h2>🏆 Records</h2><p>No records for this game yet.</p><button id="rrlX">Close</button></div>'; panel.querySelector('#rrlX').onclick=hide; return; }
-    panel.innerHTML=`<div class="box"><h2>🏆 World records</h2><div class="tabs">${defs.map((x,i)=>`<button data-t="${i}" class="${i===tab?'on':''}">${esc(x.name)}</button>`).join('')}</div><div id="rrlB" class="mute">Loading…</div>
+    panel.innerHTML=`<div class="box"><h2>🏆 Leaderboards</h2><div class="tabs"><button data-s="0" class="${scope===0?'on':''}">📅 Today</button><button data-s="1" class="${scope===1?'on':''}">🌍 All-time</button></div><p class="mute" style="margin:0 0 6px">${scope===0?(dayable(d)?'Today\'s best scores. A new board starts every night at midnight.':'This board already resets on its own, so it looks the same in both views.'):'The best scores ever.'}</p><div class="tabs">${defs.map((x,i)=>`<button data-t="${i}" class="${i===tab?'on':''}">${esc(x.name)}</button>`).join('')}</div><div id="rrlB" class="mute">Loading…</div>
       <p class="mute">Your name on the boards: <input id="rrlN" maxlength="20" value="${esc(name())}" placeholder="Your name"> <button id="rrlS">Save</button></p><button id="rrlX">Close</button></div>`;
-    panel.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{ tab=+b.dataset.t; render(); });
+    panel.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{ tab=+b.dataset.t; render(); }); panel.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{ scope=+b.dataset.s; render(); });
     panel.querySelector('#rrlX').onclick=hide; panel.querySelector('#rrlS').onclick=()=>{ const v=panel.querySelector('#rrlN').value.trim().slice(0,20); try{ localStorage.setItem('rrOnlineName',v); }catch(e){} note('Name saved'); };
     try{ const j=await load(d), B=panel&&panel.querySelector('#rrlB'); if(!B) return;
       B.innerHTML=j.rows.length?`<table>${j.rows.map((r,i)=>`<tr class="${r.me?'me':''}"><td>${i===0?'🥇':i===1?'🥈':i===2?'🥉':i+1}</td><td>${esc(r.name)}${r.me?' (you)':''}</td><td style="text-align:right">${esc(r.txt||String(r.score))}</td></tr>`).join('')}</table>
-        <p class="mute">${j.total} player${j.total===1?'':'s'} on this board.${j.me&&!j.rows.some(r=>r.me)?` You: #${j.me.rank} · ${esc(j.me.txt||j.me.score)}`:j.me?'':' Play to get on the board!'}</p>`:'<p>No records yet. Be the first!</p>'; }
+        <p class="mute">${j.total} player${j.total===1?'':'s'} on this board.${j.me&&!j.rows.some(r=>r.me)?` You: #${j.me.rank} · ${esc(j.me.txt||j.me.score)}`:j.me?'':' Play to get on the board!'}</p>`:(scope===0&&dayable(d)?'<p>Nobody has a score today yet. Be the first!</p>':'<p>No records yet. Be the first!</p>'); }
     catch(e){ const B=panel&&panel.querySelector('#rrlB'); if(B) B.textContent='Could not reach the leaderboard server.'; } }
   function show(){ addCss(); if(panel) return; panel=document.createElement('div'); panel.id='rrlP'; document.body.appendChild(panel); panel.addEventListener('keydown',e=>e.stopPropagation()); panel.addEventListener('click',e=>{ if(e.target===panel) hide(); }); render(); }
   function hide(){ if(panel){ panel.remove(); panel=null; } }
   async function post(id,score,txt){ try{ dispatchEvent(new CustomEvent('rr-result',{detail:{id,score,txt}})); }catch(e){} { const wk=weekly(); if(game===wk.game&&id===wk.base&&isFinite(score)) setTimeout(()=>post(wk.id,score,txt),400); } if(/[?&]test\b/.test(location.search)||location.protocol==='file:') return; const d=defs.find(x=>x.id===id); if(!d||!game||!isFinite(score)) return;
-    try{ const r=await fetch(API+game,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({b:id,pid,name:name()||'Player',score,txt:txt||String(score),mode:d.mode})}); const j=await r.json(); if(!j.ok) return;
+    const rank=(j,daily)=>{ try{ if(j&&j.ok&&j.rank) dispatchEvent(new CustomEvent('rr-rank',{detail:{id,rank:j.rank,daily,improved:!!j.improved}})); }catch(e){} };
+    if(dayable(d)) setTimeout(()=>{ fetch(API+game,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({b:dayId(id),pid,name:name()||'Player',score,txt:txt||String(score),mode:d.mode})}).then(r=>r.json()).then(j=>rank(j,true)).catch(()=>{}); },700);
+    try{ const r=await fetch(API+game,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({b:id,pid,name:name()||'Player',score,txt:txt||String(score),mode:d.mode})}); const j=await r.json(); if(!j.ok) return; rank(j,false);
       if(d.mode==='sum') note(`🏆 ${d.name}: ${j.score} · #${j.rank} in the world`); else if(j.improved) note(`🏆 New personal record! ${txt||score} · #${j.rank} on ${d.name}`); else if(j.rank<=10) note(`🏆 You're #${j.rank} on ${d.name}`); }catch(e){} }
   window.RRL={ boards(g,list){ game=g; for(const x of list) if(!defs.some(d=>d.id===x.id)) defs.push(x); const wk=weekly(); if(g===wk.game&&!defs.some(d=>d.id===wk.id)) defs.push({id:wk.id,name:'🏆 Weekly tournament',mode:wk.mode}); }, post, show, weekly,
+    day:DAY, dayId, dayable,
     async top(gm,b,mode,n){ const r=await fetch(`${API}${gm}?b=${encodeURIComponent(b)}&dir=${mode==='min'?'asc':'desc'}&n=${n||10}&pid=${pid}`); return r.json(); }, get game(){ return game; }, get defs(){ return defs.slice(); } };
 })();
