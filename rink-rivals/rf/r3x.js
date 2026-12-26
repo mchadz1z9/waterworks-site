@@ -56,14 +56,21 @@ class XGeo {
     for (let i = from; i < P.length; i += 3) { const a = m.get(key(i)), l = Math.hypot(a[0], a[1], a[2]) || 1; N[i] = a[0] / l; N[i + 1] = a[1] / l; N[i + 2] = a[2] / l; if (blend) { C[i] = a[3] / a[6]; C[i + 1] = a[4] / a[6]; C[i + 2] = a[5] / a[6]; } } }
   /* colours are collected as the games write them (some push straight into .c) and turned into light values here, once.
      Triangles a game pushed itself with ph < -0.5 (its own sky, lamps) are unlit: flat(true) returns those, flat(false) the rest */
-  geo(flat) { let { p, n, c } = this; for (let i = 0; i < p.length; i++) if (!Number.isFinite(p[i])) { this.dropBad(); ({ p, n, c } = this); break; } const N = p.length / 9 | 0, ph = this.ph, split = this.lit && ph.length * 3 === p.length;
-    if (split || flat) { const P = [], Q = [], C = []; for (let t = 0; t < N; t++) { if (!!(split && ph[t * 3] < -.5) !== !!flat) continue; for (let i = t * 9; i < t * 9 + 9; i++) { P.push(p[i]); Q.push(n[i]); C.push(c[i]); } } p = P; n = Q; c = C; }
-    if (!p.length) return null;
-    /* the old renderer drew both sides, so some games wind triangles against their own normals: turn those round or they vanish */
-    if (p === this.p) { p = p.slice(); n = n.slice(); c = c.slice(); } for (let i = 0; i < p.length; i += 9) { const ux = p[i + 3] - p[i], uy = p[i + 4] - p[i + 1], uz = p[i + 5] - p[i + 2], vx = p[i + 6] - p[i], vy = p[i + 7] - p[i + 1], vz = p[i + 8] - p[i + 2];
-      if ((uy * vz - uz * vy) * n[i] + (uz * vx - ux * vz) * n[i + 1] + (ux * vy - uy * vx) * n[i + 2] < 0) for (const A of [p, n, c]) for (let k = 3; k < 6; k++) { const t = A[i + k]; A[i + k] = A[i + k + 3]; A[i + k + 3] = t; } }
-    const L = new Float32Array(c.length); for (let i = 0; i < c.length; i += 3) { const k = rgb([c[i], c[i + 1], c[i + 2]]); L[i] = k[0]; L[i + 1] = k[1]; L[i + 2] = k[2]; }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('color', new THREE.BufferAttribute(L, 3)); return g; } }
+  geo(flat) { if (!this._ok) { for (let i = 0; i < this.p.length; i++) if (!Number.isFinite(this.p[i])) { this.dropBad(); break; } this._ok = true; }
+    const p = this.p, n = this.n, c = this.c, ph = this.ph, T = p.length / 9 | 0, split = this.lit && ph.length * 3 === p.length;
+    // which triangles go in this mesh (lit ones, or the unlit ones a game marked with ph < -0.5)
+    let sel = null, keep = T; if (split || flat) { sel = new Uint8Array(T); keep = 0; for (let t = 0; t < T; t++) if (!!(split && ph[t * 3] < -.5) === !!flat) { sel[t] = 1; keep++; } }
+    if (!keep) return null;
+    // one pass straight into typed arrays: copy, turn round triangles wound against their normals (the old renderer drew both sides), and convert colours once per distinct colour
+    const P = new Float32Array(keep * 9), N = new Float32Array(keep * 9), L = new Float32Array(keep * 9), cache = new Map(); let o = 0;
+    for (let t = 0; t < T; t++) { if (sel && !sel[t]) continue; const i = t * 9;
+      const ux = p[i + 3] - p[i], uy = p[i + 4] - p[i + 1], uz = p[i + 5] - p[i + 2], vx = p[i + 6] - p[i], vy = p[i + 7] - p[i + 1], vz = p[i + 8] - p[i + 2];
+      const flip = (uy * vz - uz * vy) * n[i] + (uz * vx - ux * vz) * n[i + 1] + (ux * vy - uy * vx) * n[i + 2] < 0;
+      for (let v = 0; v < 3; v++) { const s = i + (flip ? (v === 0 ? 0 : v === 1 ? 6 : 3) : v * 3);
+        P[o] = p[s]; P[o + 1] = p[s + 1]; P[o + 2] = p[s + 2]; N[o] = n[s]; N[o + 1] = n[s + 1]; N[o + 2] = n[s + 2];
+        const r = c[s], g = c[s + 1], b = c[s + 2], key = Math.round(r * 4095) * 16777216 + Math.round(g * 4095) * 4096 + Math.round(b * 4095); let k = cache.get(key); if (!k) { k = rgb([r, g, b]); cache.set(key, k); }
+        L[o] = k[0]; L[o + 1] = k[1]; L[o + 2] = k[2]; o += 3; } }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3)); geo.setAttribute('color', new THREE.BufferAttribute(L, 3)); return geo; } }
 
 export async function attach(R3, o = {}) {
   if (!R3 || !R3.ok || !R3.glc) throw new Error('no r3');
@@ -76,7 +83,8 @@ export async function attach(R3, o = {}) {
   const R = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });   // kept so the neon glow and photo mode can copy the picture
   const touchDev = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches, slowCPU = (navigator.hardwareConcurrency || 8) <= 4;
   R.setPixelRatio(Math.min(touchDev ? 1.25 : 1.6, devicePixelRatio || 1)); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = o.exposure || .9; R.outputColorSpace = THREE.SRGBColorSpace;
-  const scene = new THREE.Scene(); const pm = new THREE.PMREMGenerator(R); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = o.envI ?? .55;
+  const scene = new THREE.Scene(); const pm = new THREE.PMREMGenerator(R); const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));   // let the page breathe between the heavy steps, so the game never freezes in one long block
+  await nextFrame(); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = o.envI ?? .55; await nextFrame();
   scene.fog = new THREE.Fog('#000', 40, 140);
   const cam = new THREE.PerspectiveCamera(50, 16 / 9, .05, 300);
   const root = new THREE.Group(); root.scale.setScalar(1 / K); scene.add(root);   // the game's units (cm) -> metres
@@ -237,7 +245,8 @@ export async function attach(R3, o = {}) {
   function unproject(u, v) { nd.set(u * 2 - 1, 1 - v * 2); ray.setFromCamera(nd, cam); if (!ray.ray.intersectPlane(gp, hit)) return null; return [hit.x * K, hit.z * K]; }
 
   /* ---------- switch over ---------- */
-  const ls = R3.lastStatic && R3.lastStatic(); if (ls) buildStatic(ls[0], ls[1]); const lg = R3.lastGround && R3.lastGround(); if (lg) buildGround(...lg);
+  await nextFrame(); const ls = R3.lastStatic && R3.lastStatic(); if (ls) buildStatic(ls[0], ls[1]); const lg = R3.lastGround && R3.lastGround(); if (lg) buildGround(...lg);
+  await nextFrame(); try { if (R.compileAsync) await Promise.race([R.compileAsync(scene, cam), new Promise(r => setTimeout(r, 4000))]); } catch (e) { } await nextFrame();
   const keep = { frame: R3.frame, part: R3.part, partE: R3.partE, athlete: R3.athlete, ball: R3.ball, setStatic: R3.setStatic, setGround: R3.setGround, proj: R3.proj, unproject: R3.unproject, shadow: R3.shadow, mkMesh: R3.mkMesh };
   Object.assign(R3, { frame, part, partE, ...(R3.athlete && kit ? { athlete } : {}), ...(R3.ball ? { ball: ballF } : {}), setStatic(b, op) { buildStatic(b, op); return keep.setStatic(b, op); }, setGround(...a) { buildGround(...a); return keep.setGround(...a); }, proj, unproject, shadow() { }, mkMesh, three: true });
   old.dataset.noNeon = ''; let shown = 0;   // the neon glow now copies our canvas
