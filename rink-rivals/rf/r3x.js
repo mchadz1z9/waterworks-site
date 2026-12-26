@@ -18,7 +18,7 @@ varying vec3 vGW; float gh(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 7
 float gn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(mix(gh(i), gh(i + vec3(1,0,0)), f.x), mix(gh(i + vec3(0,1,0)), gh(i + vec3(1,1,0)), f.x), f.y), mix(mix(gh(i + vec3(0,0,1)), gh(i + vec3(1,0,1)), f.x), mix(gh(i + vec3(0,1,1)), gh(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
     .replace('#include <color_fragment>', `#include <color_fragment>
-{ vec3 q = vGW * ${sc.toFixed(3)}; float n = gn(q) * .55 + gn(q * 3.7) * .3 + gn(q * 13.) * .15; diffuseColor.rgb *= 1. + (n - .5) * ${amt.toFixed(3)}; }`); };
+{ vec3 q = vGW * ${sc.toFixed(3)}; float n = gn(q) * .55 + gn(q * 3.7) * .3 + gn(q * 13.) * .15; diffuseColor.rgb *= 1. + (n - .5) * ${amt.toFixed(3)}; float lu = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)); diffuseColor.rgb = max(mix(vec3(lu), diffuseColor.rgb, 1.22), 0.); }`); };
   m.customProgramCacheKey = () => 'grain' + sc + amt; return m; }
 
 /* game colours are sRGB; three.js lights in linear space, so convert (otherwise everything looks washed out) */
@@ -38,7 +38,11 @@ function primCyl(seg, rt) { rt = rt === undefined ? 1 : rt; const p = [], n = []
 function primSphere(la, lo) { const p = [], n = [], P = (i, j) => { const t = i / la * Math.PI, f = j / lo * Math.PI * 2; return [Math.sin(t) * Math.cos(f), Math.cos(t), Math.sin(t) * Math.sin(f)]; };
   for (let i = 0; i < la; i++) for (let j = 0; j < lo; j++) { const a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1); for (const q of [a, b, c, a, c, d]) { p.push(...q); n.push(...q); } } return { p, n }; }
 /* collects shapes like r3lib's Geo, then becomes one three.js mesh with a colour per vertex */
-class XGeo { constructor(lit = true) { this.p = []; this.n = []; this.c = []; this.ph = []; this.lit = lit; if (lit) this.E = new XGeo(false); }
+class XGeo {
+  dropBad() { const P = [], Q = [], C = [], H = [], ph = this.ph, hasPh = ph.length * 3 === this.p.length; for (let t = 0; t + 9 <= this.p.length; t += 9) { let ok = true; for (let i = t; i < t + 9; i++) if (!Number.isFinite(this.p[i])) { ok = false; break; } if (!ok) continue;
+      for (let i = t; i < t + 9; i++) { P.push(this.p[i]); Q.push(Number.isFinite(this.n[i]) ? this.n[i] : 0); C.push(this.c[i]); } if (hasPh) H.push(ph[t / 3], ph[t / 3 + 1], ph[t / 3 + 2]); }
+    this.p = P; this.n = Q; this.c = C; if (hasPh) this.ph = H; }
+  constructor(lit = true) { this.p = []; this.n = []; this.c = []; this.ph = []; this.lit = lit; if (lit) this.E = new XGeo(false); }
   /* ph < -0.5 marked unlit, glowing pieces in r3lib (lamps, screens, neon): they go in a separate unlit mesh */
   add(pr, m, col, ph) { if (this.lit && ph < -.5) return this.E.add(pr, m, col); const c = this.lit ? rgb0(col).map(v => Math.min(1, v)) : rgb0(col), P = pr.p, Q = pr.n; for (let i = 0; i < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2], a = Q[i], b = Q[i + 1], d = Q[i + 2];
       this.p.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
@@ -52,14 +56,21 @@ class XGeo { constructor(lit = true) { this.p = []; this.n = []; this.c = []; th
     for (let i = from; i < P.length; i += 3) { const a = m.get(key(i)), l = Math.hypot(a[0], a[1], a[2]) || 1; N[i] = a[0] / l; N[i + 1] = a[1] / l; N[i + 2] = a[2] / l; if (blend) { C[i] = a[3] / a[6]; C[i + 1] = a[4] / a[6]; C[i + 2] = a[5] / a[6]; } } }
   /* colours are collected as the games write them (some push straight into .c) and turned into light values here, once.
      Triangles a game pushed itself with ph < -0.5 (its own sky, lamps) are unlit: flat(true) returns those, flat(false) the rest */
-  geo(flat) { let { p, n, c } = this; const N = p.length / 9 | 0, ph = this.ph, split = this.lit && ph.length * 3 === p.length;
-    if (split || flat) { const P = [], Q = [], C = []; for (let t = 0; t < N; t++) { if (!!(split && ph[t * 3] < -.5) !== !!flat) continue; for (let i = t * 9; i < t * 9 + 9; i++) { P.push(p[i]); Q.push(n[i]); C.push(c[i]); } } p = P; n = Q; c = C; }
-    if (!p.length) return null;
-    /* the old renderer drew both sides, so some games wind triangles against their own normals: turn those round or they vanish */
-    if (p === this.p) { p = p.slice(); n = n.slice(); c = c.slice(); } for (let i = 0; i < p.length; i += 9) { const ux = p[i + 3] - p[i], uy = p[i + 4] - p[i + 1], uz = p[i + 5] - p[i + 2], vx = p[i + 6] - p[i], vy = p[i + 7] - p[i + 1], vz = p[i + 8] - p[i + 2];
-      if ((uy * vz - uz * vy) * n[i] + (uz * vx - ux * vz) * n[i + 1] + (ux * vy - uy * vx) * n[i + 2] < 0) for (const A of [p, n, c]) for (let k = 3; k < 6; k++) { const t = A[i + k]; A[i + k] = A[i + k + 3]; A[i + k + 3] = t; } }
-    const L = new Float32Array(c.length); for (let i = 0; i < c.length; i += 3) { const k = rgb([c[i], c[i + 1], c[i + 2]]); L[i] = k[0]; L[i + 1] = k[1]; L[i + 2] = k[2]; }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('color', new THREE.BufferAttribute(L, 3)); return g; } }
+  geo(flat) { if (!this._ok) { for (let i = 0; i < this.p.length; i++) if (!Number.isFinite(this.p[i])) { this.dropBad(); break; } this._ok = true; }
+    const p = this.p, n = this.n, c = this.c, ph = this.ph, T = p.length / 9 | 0, split = this.lit && ph.length * 3 === p.length;
+    // which triangles go in this mesh (lit ones, or the unlit ones a game marked with ph < -0.5)
+    let sel = null, keep = T; if (split || flat) { sel = new Uint8Array(T); keep = 0; for (let t = 0; t < T; t++) if (!!(split && ph[t * 3] < -.5) === !!flat) { sel[t] = 1; keep++; } }
+    if (!keep) return null;
+    // one pass straight into typed arrays: copy, turn round triangles wound against their normals (the old renderer drew both sides), and convert colours once per distinct colour
+    const P = new Float32Array(keep * 9), N = new Float32Array(keep * 9), L = new Float32Array(keep * 9), cache = new Map(); let o = 0;
+    for (let t = 0; t < T; t++) { if (sel && !sel[t]) continue; const i = t * 9;
+      const ux = p[i + 3] - p[i], uy = p[i + 4] - p[i + 1], uz = p[i + 5] - p[i + 2], vx = p[i + 6] - p[i], vy = p[i + 7] - p[i + 1], vz = p[i + 8] - p[i + 2];
+      const flip = (uy * vz - uz * vy) * n[i] + (uz * vx - ux * vz) * n[i + 1] + (ux * vy - uy * vx) * n[i + 2] < 0;
+      for (let v = 0; v < 3; v++) { const s = i + (flip ? (v === 0 ? 0 : v === 1 ? 6 : 3) : v * 3);
+        P[o] = p[s]; P[o + 1] = p[s + 1]; P[o + 2] = p[s + 2]; N[o] = n[s]; N[o + 1] = n[s + 1]; N[o + 2] = n[s + 2];
+        const r = c[s], g = c[s + 1], b = c[s + 2], key = Math.round(r * 4095) * 16777216 + Math.round(g * 4095) * 4096 + Math.round(b * 4095); let k = cache.get(key); if (!k) { k = rgb([r, g, b]); cache.set(key, k); }
+        L[o] = k[0]; L[o + 1] = k[1]; L[o + 2] = k[2]; o += 3; } }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3)); geo.setAttribute('color', new THREE.BufferAttribute(L, 3)); return geo; } }
 
 export async function attach(R3, o = {}) {
   if (!R3 || !R3.ok || !R3.glc) throw new Error('no r3');
@@ -68,15 +79,17 @@ export async function attach(R3, o = {}) {
   const cv = document.createElement('canvas'); cv.className = old.className; cv.id = 'gl3x';
   const cs = getComputedStyle(old); Object.assign(cv.style, { position: cs.position === 'static' ? 'absolute' : cs.position, left: cs.left, top: cs.top, right: cs.right, bottom: cs.bottom, width: cs.width.endsWith('px') ? '100%' : cs.width, height: '100%', pointerEvents: 'none', display: 'block' });
   if (cs.position === 'absolute' || cs.position === 'fixed') { cv.style.inset = '0'; cv.style.width = '100%'; cv.style.height = '100%'; }
-  old.after(cv);
+  cv.style.opacity = '0'; old.after(cv);   // shown once it has drawn two real frames
   const R = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });   // kept so the neon glow and photo mode can copy the picture
-  R.setPixelRatio(Math.min(1.6, devicePixelRatio || 1)); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = o.exposure || 1.0; R.outputColorSpace = THREE.SRGBColorSpace;
-  const scene = new THREE.Scene(); const pm = new THREE.PMREMGenerator(R); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = o.envI ?? .55;
+  const touchDev = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches, slowCPU = (navigator.hardwareConcurrency || 8) <= 4;
+  R.setPixelRatio(Math.min(touchDev ? 1.25 : 1.6, devicePixelRatio || 1)); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = o.exposure || .9; R.outputColorSpace = THREE.SRGBColorSpace;
+  const scene = new THREE.Scene(); const pm = new THREE.PMREMGenerator(R); const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));   // let the page breathe between the heavy steps, so the game never freezes in one long block
+  await nextFrame(); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = o.envI ?? .55; await nextFrame();
   scene.fog = new THREE.Fog('#000', 40, 140);
   const cam = new THREE.PerspectiveCamera(50, 16 / 9, .05, 300);
   const root = new THREE.Group(); root.scale.setScalar(1 / K); scene.add(root);   // the game's units (cm) -> metres
-  const hemi = new THREE.HemisphereLight('#dbe7ff', '#3a3226', .75); scene.add(hemi);
-  const sunL = new THREE.DirectionalLight('#fff3e0', 2.2); sunL.castShadow = true; sunL.shadow.mapSize.set(2048, 2048); sunL.shadow.bias = -.0003; sunL.shadow.normalBias = .03;
+  const hemi = new THREE.HemisphereLight('#dbe7ff', '#3a3226', .62); scene.add(hemi);
+  const sunL = new THREE.DirectionalLight('#fff3e0', 1.9); sunL.castShadow = true; sunL.shadow.mapSize.set(touchDev || slowCPU ? 1024 : 2048, touchDev || slowCPU ? 1024 : 2048); sunL.shadow.bias = -.0003; sunL.shadow.normalBias = .03;
   Object.assign(sunL.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: .5, far: 80 }); scene.add(sunL, sunL.target);
   const fill = new THREE.PointLight('#ffe6c4', 0, 30, 1.6); scene.add(fill);
   /* a real sky: deeper colour overhead, hazy horizon that the fog fades into, and a sun with a soft glow */
@@ -93,7 +106,7 @@ export async function attach(R3, o = {}) {
       }` }));
   skyDome.frustumCulled = false; skyDome.renderOrder = -10; skyDome.scale.setScalar(40); scene.add(skyDome);
   /* a soft glow on bright lights and neon (skipped on phones, and dropped first if a device can't keep up) */
-  const weak = (typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600) || (navigator.hardwareConcurrency || 8) <= 4;
+  const weak = touchDev || slowCPU;   // the glow costs a full extra pass: computers only
   let fx = null;
   if (!weak && o.bloom !== false) try { fx = new EffectComposer(R, new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 4 })); fx.addPass(new RenderPass(scene, cam)); fx.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), .35, .5, 2.2)); fx.addPass(new OutputPass()); } catch (e) { fx = null; }
 
@@ -107,7 +120,7 @@ export async function attach(R3, o = {}) {
     build(gw, c, P); world = new THREE.Group(); for (const x of [g, c]) { if (x.p.length) { const lg = x.geo(false), fg = x.geo(true); if (lg) { const m = new THREE.Mesh(lg, worldM); m.castShadow = m.receiveShadow = true; world.add(m); } if (fg) world.add(new THREE.Mesh(fg, flatM)); } if (x.E && x.E.p.length) world.add(new THREE.Mesh(x.E.geo(), glowM)); } root.add(world); }
   let groundMesh = null;
   function buildGround(canvas, x0, z0, x1, z1) { if (groundMesh) { root.remove(groundMesh); groundMesh.material.map.dispose(); } const t = new THREE.CanvasTexture(canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-    const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0); g.rotateX(-Math.PI / 2); groundMesh = new THREE.Mesh(g, grain(new THREE.MeshStandardMaterial({ map: t, roughness: .8, polygonOffset: true, polygonOffsetFactor: -1 }), .9, .28)); groundMesh.position.set((x0 + x1) / 2, .5, (z0 + z1) / 2); groundMesh.receiveShadow = true; root.add(groundMesh); }
+    const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0); g.rotateX(-Math.PI / 2); groundMesh = new THREE.Mesh(g, grain(new THREE.MeshStandardMaterial({ map: t, color: new THREE.Color(.84, .84, .84), roughness: .85, envMapIntensity: .35, polygonOffset: true, polygonOffsetFactor: -1 }), .9, .28)); groundMesh.position.set((x0 + x1) / 2, .5, (z0 + z1) / 2); groundMesh.receiveShadow = true; root.add(groundMesh); }
 
   /* ---------- parts drawn each frame: one instanced mesh per shape ---------- */
   const shapeGeo = new Map(); // old handle -> geometry
@@ -213,29 +226,30 @@ export async function attach(R3, o = {}) {
   function frame(c, draw, dt) { fit(); used = 0; for (const p of pools.values()) p.n = 0;
     const s = c.sky || [.04, .06, .12]; sky.setRGB(lin(s[0]), lin(s[1]), lin(s[2]));
     { const Lu = s[0] * .3 + s[1] * .59 + s[2] * .11, day = Math.min(1, Math.max(0, (Lu - .18) / .25)), L0 = c.light || [.35, .85, .4];
-      skyU.top.value.copy(sky).multiplyScalar(.62 + .1 * (1 - day)); const hz = .08 + .22 * day; skyU.hor.value.setRGB(lin(s[0] + (1 - s[0]) * hz), lin(s[1] + (1 - s[1]) * hz), lin(s[2] + (1 - s[2]) * hz));
+      skyU.top.value.copy(sky).multiplyScalar(.85 + .1 * (1 - day)); const hz = .05 + .12 * day; skyU.hor.value.setRGB(lin(s[0] + (1 - s[0]) * hz), lin(s[1] + (1 - s[1]) * hz), lin(s[2] + (1 - s[2]) * hz));
       const mx = Math.max(skyU.hor.value.r, skyU.hor.value.g, skyU.hor.value.b); if (mx > .75) skyU.hor.value.multiplyScalar(.75 / mx);
       skyU.sunD.value.set(L0[0], Math.max(.05, L0[1]), L0[2]); skyU.sunC.value.setRGB(1, .93, .8).multiplyScalar(day * (L0[1] > 0 ? 1 : 0)); }
-    scene.background = null; scene.fog.color.copy(skyU.hor.value);
+    scene.background = null; scene.fog.color.copy(skyU.hor.value).lerp(sky, .45);
     const fn = c.fog ? c.fog[0] / K : 3000 / K, ff = c.fog ? (c.fog[0] + c.fog[1]) / K : 12000 / K; scene.fog.near = Math.max(8, fn); scene.fog.far = Math.max(scene.fog.near + 20, ff * 1.4);
     cam.fov = c.fov || 50; cam.near = Math.max(.05, (c.near || 6) / K); cam.far = Math.max(60, (c.far || 14000) / K); cam.position.set(c.eye[0] / K, c.eye[1] / K, c.eye[2] / K); cam.lookAt(c.center[0] / K, c.center[1] / K, c.center[2] / K); cam.updateProjectionMatrix(); skyDome.position.copy(cam.position); skyDome.scale.setScalar(Math.min(cam.far * .8, 200));
     const L = c.light || [.35, .85, .4], ll = Math.hypot(...L) || 1, cx = c.center[0] / K, cz = c.center[2] / K; sunL.position.set(cx + L[0] / ll * 25, L[1] / ll * 25, cz + L[2] / ll * 25); sunL.target.position.set(cx, 0, cz); sunL.target.updateMatrixWorld();
-    hemi.color.setRGB(.75 + s[0] * .4, .78 + s[1] * .4, .85 + s[2] * .3); fill.position.set(cam.position.x, cam.position.y + 1, cam.position.z); fill.intensity = o.fill ?? 8;
+    hemi.color.setRGB(.75 + s[0] * .4, .78 + s[1] * .4, .85 + s[2] * .3); fill.position.set(cam.position.x, cam.position.y + 1, cam.position.z); fill.intensity = o.fill ?? 3;
     try { draw && draw(); } catch (e) { console.error(e); if (window.__errs && !frame._e) { frame._e = 1; __errs.push('r3x draw: ' + e.message); } }
     for (const p of pools.values()) if (p.mesh) { p.mesh.count = p.n; p.mesh.instanceMatrix.needsUpdate = true; if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true; }
     for (let i = used; i < actors.length; i++) if (actors[i]) actors[i].C.g.visible = false;
-    if (fx) fx.render(); else R.render(scene, cam); cam.updateMatrixWorld(); if (window.RRSNAPREQ) { const cb = window.RRSNAPREQ; window.RRSNAPREQ = null; try { cb(cv); } catch (e) { } } VP = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-    const now = performance.now(), ft = now - lastT; lastT = now; if (ft > 34 && ft < 300) { if (++slow > 90) { if (fx) { fx = null; slow = 0; } else if (R.getPixelRatio() > .8) { R.setPixelRatio(R.getPixelRatio() - .2); cv._w = 0; slow = 0; } } } else slow = Math.max(0, slow - 1); }
+    if (fx) fx.render(); else R.render(scene, cam); if (shown < 2 && ++shown === 2) { old.style.opacity = '0'; cv.style.opacity = ''; } cam.updateMatrixWorld(); if (window.RRSNAPREQ) { const cb = window.RRSNAPREQ; window.RRSNAPREQ = null; try { cb(cv); } catch (e) { } } VP = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    const now = performance.now(), ft = now - lastT; lastT = now; if (ft > 30 && ft < 300) { if (++slow > 40) { slow = 0; if (fx) fx = null; else if (R.shadowMap.type !== THREE.PCFShadowMap) { R.shadowMap.type = THREE.PCFShadowMap; sunL.shadow.mapSize.set(1024, 1024); if (sunL.shadow.map) { sunL.shadow.map.dispose(); sunL.shadow.map = null; } } else if (R.getPixelRatio() > .75) { R.setPixelRatio(Math.max(.75, R.getPixelRatio() - .2)); cv._w = 0; } } } else slow = Math.max(0, slow - 1); }
   const pv = new THREE.Vector4();
   function proj(x, y, z) { if (!VP) return null; pv.set(x / K, y / K, z / K, 1).applyMatrix4(VP); if (pv.w <= .01) return null; return [pv.x / pv.w * .5 + .5, 1 - (pv.y / pv.w * .5 + .5), pv.w * K]; }
   const ray = new THREE.Raycaster(), gp = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3(), nd = new THREE.Vector2();
   function unproject(u, v) { nd.set(u * 2 - 1, 1 - v * 2); ray.setFromCamera(nd, cam); if (!ray.ray.intersectPlane(gp, hit)) return null; return [hit.x * K, hit.z * K]; }
 
   /* ---------- switch over ---------- */
-  const ls = R3.lastStatic && R3.lastStatic(); if (ls) buildStatic(ls[0], ls[1]); const lg = R3.lastGround && R3.lastGround(); if (lg) buildGround(...lg);
+  await nextFrame(); const ls = R3.lastStatic && R3.lastStatic(); if (ls) buildStatic(ls[0], ls[1]); const lg = R3.lastGround && R3.lastGround(); if (lg) buildGround(...lg);
+  await nextFrame(); try { if (R.compileAsync) await Promise.race([R.compileAsync(scene, cam), new Promise(r => setTimeout(r, 4000))]); } catch (e) { } await nextFrame();
   const keep = { frame: R3.frame, part: R3.part, partE: R3.partE, athlete: R3.athlete, ball: R3.ball, setStatic: R3.setStatic, setGround: R3.setGround, proj: R3.proj, unproject: R3.unproject, shadow: R3.shadow, mkMesh: R3.mkMesh };
   Object.assign(R3, { frame, part, partE, ...(R3.athlete && kit ? { athlete } : {}), ...(R3.ball ? { ball: ballF } : {}), setStatic(b, op) { buildStatic(b, op); return keep.setStatic(b, op); }, setGround(...a) { buildGround(...a); return keep.setGround(...a); }, proj, unproject, shadow() { }, mkMesh, three: true });
-  old.style.opacity = '0'; old.dataset.noNeon = '';   // the neon glow now copies our canvas
+  old.dataset.noNeon = ''; let shown = 0;   // the neon glow now copies our canvas
   if (kit) window.RRBODY = body; on = true;
   return { ok: true, off() { on = false; Object.assign(R3, keep); if (!keep.partE) delete R3.partE; delete R3.three; old.style.opacity = ''; delete old.dataset.noNeon; cv.remove(); window.RRBODY = null; } };
 }
