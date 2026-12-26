@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Arcade Rivals - Tower Topple 3D</title>
+<link rel="stylesheet" href="g3d.css"><link rel="stylesheet" href="play3d.css">
+<style>body{background:#7aa7d8;--bgc:#0b1220;--acc:#f59e0b;--m1:#fde68a55;--m2:#0b1220ee;--b1:#f59e0b;--b2:#ea580c}#gl{touch-action:none}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="load" data-p="0%">Pouring the foundation… 🏗️</div><script>/* if the game fails to load, say so with a Try again button instead of loading forever */(function(){var done=0,last="",same=0;function fail(){var l=document.getElementById("load");if(!l||done)return;done=1;l.setAttribute("data-p","");l.innerHTML='<div>This game didn\u2019t load.</div><button onclick="location.reload()" style="margin-top:14px;font:800 18px system-ui;border:0;border-radius:12px;padding:10px 22px;background:#22c55e;color:#052e16;cursor:pointer">Try again</button>'}addEventListener("error",function(e){if(!(e.target&&e.target.tagName))fail()});addEventListener("unhandledrejection",fail);var iv=setInterval(function(){var l=document.getElementById("load");if(!l){clearInterval(iv);return}var p=l.getAttribute("data-p")||"";if(p===last){if(++same>=60)fail()}else{last=p;same=0}},1000)})();</script><script>/* show the menu straight away and load the 3D world behind it: taps on the menu wait, then run the moment it's ready */(function(){var l=document.getElementById('load');if(!l)return;l.classList.add('mini');var q=[],ready=false;function hint(){var m=document.getElementById('menu');if(!m)return;var b=m.querySelector('.box')||m,h=document.getElementById('ldHint');if(!h){h=document.createElement('div');h.id='ldHint';b.appendChild(h);}h.textContent='\u23f3 Starting as soon as the 3D world is loaded\u2026';}document.addEventListener('click',function(e){if(ready||!document.getElementById('load'))return;var m=document.getElementById('menu'),t=e.target.closest&&e.target.closest('button,[data-d],[data-m]');if(!m||!t||!m.contains(t))return;e.preventDefault();e.stopImmediatePropagation();q.push(t);hint();},true);var mo=new MutationObserver(function(){if(document.getElementById('load'))return;mo.disconnect();ready=true;var h=document.getElementById('ldHint');if(h)h.remove();setTimeout(function(){q.forEach(function(t){try{t.click()}catch(e){}})},60);});mo.observe(document.body,{childList:true,subtree:true});})();</script>
+<a class="bk" href="./" title="Back">←</a>
+<div id="tags"></div><div id="msg"></div><div id="hint"></div>
+<div id="hud" style="display:none"><span class="pill">📏 <b id="ht">0.0</b> m</span><span class="pill">🧱 <b id="bk">0</b></span><span class="pill" id="lv">❤️❤️❤️</span><span class="pill" id="wd" style="display:none">💨 <b id="wdv">0</b></span></div>
+<div id="menu"><div class="box">
+  <h1>TOWER TOPPLE</h1>
+  <p>The crane swings a block over your tower. <b>Tap to drop it.</b> Blocks can hang over the edge, but if the weight on top drifts past the edge below, the whole thing <b>tips over</b>. Land it dead centre for a <b>Perfect</b> bonus. Three dropped blocks and you're out.</p>
+  <div class="row"><button class="btn ghost" data-d="easy">Easy</button><button class="btn ghost" data-d="normal">Normal</button><button class="btn ghost" data-d="hard">Hard <small>wind</small></button></div>
+  <div class="row"><button class="btn" id="play">🏗️ Start building</button></div>
+  <div class="row"><button class="btn ghost" id="lb">🏆 Leaderboard</button></div>
+  <p class="keys"><b>Tap</b>, <b>click</b> or press <b>Space</b> to drop.</p>
+  <p class="keys" id="rec"></p>
+</div></div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import { boot, sun, menu, difficulty, run, canvasTex, woodTex, $, LS, TEST, tone, noise, show, pay, boards, post, result, showBoards, THREE, hash, clamp, lerp, W, H } from './rf/play.js';
+
+const G = await boot({ people: false, sky: true, skyI: .9, fov: 42, fovTall: 60, exposure: 1, envI: .7, bloom: .12 });
+const { scene, camera } = G;
+
+/* ---------- the site ---------- */
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), G.pbr('brown_mud_02', 30, 30)); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const slab = new THREE.Mesh(new THREE.BoxGeometry(3.4, .5, 3.4), G.pbr('concrete_pavement', 1, 1)); slab.position.y = .25; slab.castShadow = slab.receiveShadow = true; scene.add(slab);
+const pad = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), G.pbr('asphalt_02', 3, 3)); pad.rotation.x = -Math.PI / 2; pad.position.y = .01; pad.receiveShadow = true; scene.add(pad);
+scene.add(new THREE.HemisphereLight('#dbeafe', '#6b4f2a', .55));
+const key = sun(G, { color: '#fff2d6', i: 2.2, pos: [9, 22, 12], size: 12 });
+// tower crane: lattice mast, jib, counterweight, trolley and cable
+const latT = canvasTex(128, 512, (x, w, h) => { x.clearRect(0, 0, w, h); x.strokeStyle = '#f59e0b'; x.lineWidth = 10; x.strokeRect(5, 0, w - 10, h); x.lineWidth = 7; for (let y = 0; y < h; y += 128) { x.beginPath(); x.moveTo(5, y); x.lineTo(w - 5, y + 128); x.moveTo(w - 5, y); x.lineTo(5, y + 128); x.stroke(); x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke(); } });
+latT.wrapS = latT.wrapT = THREE.RepeatWrapping;
+const latM = (rx, ry) => { const t = latT.clone(); t.needsUpdate = true; t.repeat.set(rx, ry); return new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: .4, side: THREE.DoubleSide, metalness: .4, roughness: .5 }); };
+const CR = new THREE.Group(); scene.add(CR); const MX = -6.5, MZ = -4.5;
+const mastM = latM(1, 1), mast = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1, 1.2), mastM); mast.castShadow = true; CR.add(mast);
+const jib = new THREE.Mesh(new THREE.BoxGeometry(17, 1, 1), latM(17, 1)); jib.castShadow = true; CR.add(jib);
+const cw = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.4, 1.4), new THREE.MeshStandardMaterial({ color: '#6b7280', roughness: .8 })); CR.add(cw);
+const cab = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.1, 1.3), new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: .4, metalness: .3 })); CR.add(cab);
+const trolley = new THREE.Mesh(new THREE.BoxGeometry(.8, .35, 1.1), new THREE.MeshStandardMaterial({ color: '#374151', metalness: .7, roughness: .4 })); scene.add(trolley);
+const cable = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, 1, 6), new THREE.MeshStandardMaterial({ color: '#111827', metalness: .8, roughness: .3 })); scene.add(cable);
+const hook = new THREE.Mesh(new THREE.TorusGeometry(.12, .035, 8, 16, Math.PI * 1.4), new THREE.MeshStandardMaterial({ color: '#facc15', metalness: .6, roughness: .3 })); scene.add(hook);
+function placeCrane(topY) { const jy = topY + 7.5; mast.scale.y = jy; mast.position.set(MX, jy / 2, MZ); mastM.map.repeat.set(1, jy / 1.2); jib.position.set(MX + 4.5, jy + .5, MZ); cw.position.set(MX - 3.2, jy + .3, MZ); cab.position.set(MX + .9, jy - .4, MZ); return jy; }
+// a few neighbours: half-built frames, a site fence and a skyline far off
+const siteFence = canvasTex(512, 64, (x, w, h) => { x.fillStyle = '#1e3a8a'; x.fillRect(0, 0, w, h); x.fillStyle = '#fbbf24'; x.font = '900 34px system-ui'; x.textAlign = 'center'; x.fillText('RIVAL BUILD CO. · SITE 27', w / 2, 44); }, [4, 1]);
+for (const [x, z, r] of [[0, -14, 0], [-14, 0, Math.PI / 2], [14, 0, Math.PI / 2]]) { const f = new THREE.Mesh(new THREE.BoxGeometry(28, 1.8, .1), new THREE.MeshStandardMaterial({ map: siteFence, roughness: .8 })); f.position.set(x, .9, z); f.rotation.y = r; f.receiveShadow = true; scene.add(f); }
+const winT = canvasTex(256, 512, (x, w, h) => { x.fillStyle = '#9ca3af'; x.fillRect(0, 0, w, h); for (let r = 0; r < 20; r++) for (let c = 0; c < 6; c++) { x.fillStyle = hash(r * 7 + c * 3) < .3 ? '#cbd5e1' : '#64748b'; x.fillRect(c * 42 + 6, r * 25 + 5, 30, 16); } });
+for (let i = 0; i < 22; i++) { const a = -Math.PI * .95 + i / 21 * Math.PI * .9, r = 88 + hash(i) * 30, h = 18 + hash(i * 3) * 55, w = 8 + hash(i * 5) * 9; const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), new THREE.MeshStandardMaterial({ map: winT, roughness: .8 })); b.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r); scene.add(b); }
+const beamM = new THREE.MeshStandardMaterial({ color: '#b45309', metalness: .5, roughness: .5 });
+for (const [x, z] of [[11, -16], [-12, -17]]) for (let f = 0; f < 4; f++) for (const [dx, dz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) { const c = new THREE.Mesh(new THREE.BoxGeometry(.22, 3, .22), beamM); c.position.set(x + dx, f * 3 + 1.5, z + dz); c.castShadow = true; scene.add(c); if (dx < 0) { const b = new THREE.Mesh(new THREE.BoxGeometry(3.2, .22, .22), beamM); b.position.set(x, f * 3 + 3, z + dz); scene.add(b); } }
+
+/* ---------- blocks ---------- */
+const woodM = new THREE.MeshStandardMaterial({ map: woodTex([1, 1], 28), roughness: .75 });
+const crateT = canvasTex(256, 256, (x, w, h) => { x.fillStyle = '#b7833f'; x.fillRect(0, 0, w, h); for (let i = 0; i < 8; i++) { x.fillStyle = `hsl(32,${45 + hash(i) * 10}%,${42 + hash(i * 3) * 10}%)`; x.fillRect(0, i * 32, w, 30); } x.strokeStyle = '#7c4a17'; x.lineWidth = 18; x.strokeRect(9, 9, w - 18, h - 18); x.beginPath(); x.moveTo(12, 12); x.lineTo(w - 12, h - 12); x.stroke(); });
+const KINDS = [
+  { n: 'crate', w: 1.5, h: .9, d: 1.5, mat: new THREE.MeshStandardMaterial({ map: crateT, roughness: .8 }), mass: 1 },
+  { n: 'concrete', w: 1.3, h: 1.0, d: 1.3, mat: G.pbr('concrete_pavement', .5, .5), mass: 1.6 },
+  { n: 'beam', w: 2.4, h: .45, d: .7, mat: new THREE.MeshStandardMaterial({ color: '#c2410c', metalness: .6, roughness: .4 }), mass: 1.2 },
+  { n: 'brick', w: 1.2, h: .8, d: 1.2, mat: G.pbr('brick_wall_09', .6, .4), mass: 1.4 },
+  { n: 'planks', w: 2.0, h: .55, d: 1.1, mat: woodM, mass: .8 },
+  { n: 'glass', w: 1.1, h: 1.1, d: 1.1, mat: new THREE.MeshPhysicalMaterial({ color: '#7dd3fc', roughness: .05, metalness: .1, transmission: .6, transparent: true, opacity: .75, thickness: .5 }), mass: .7 } ];
+const geoC = {}; const geoFor = k => geoC[k.n] || (geoC[k.n] = new THREE.BoxGeometry(k.w, k.h, k.d));
+function makeBlock(k) { const m = new THREE.Mesh(geoFor(k), k.mat); m.castShadow = m.receiveShadow = true; scene.add(m); return { m, k, x: 0, y: 0, z: 0, w: k.w, h: k.h, mass: k.mass }; }
+const tower = new THREE.Group(); scene.add(tower);   // placed blocks live here so the whole tower can sway
+
+/* ---------- state ---------- */
+const diff = difficulty('normal', 'tt');
+const D = { easy: { amp: 1.6, spd: 1.3, grow: .02, wind: 0 }, normal: { amp: 2.1, spd: 1.7, grow: .035, wind: 0 }, hard: { amp: 2.4, spd: 2.0, grow: .045, wind: 1 } };
+let S = { mode: 'menu', t: 0 }, stack = [], debris = [];
+const BASE = { x: 0, y: .5, w: 3.4 };   // the foundation slab's top
+function topY() { return stack.length ? stack[stack.length - 1].y + stack[stack.length - 1].h / 2 : BASE.y; }
+function start() { menu(false); for (const b of stack) tower.remove(b.m); for (const d of debris) scene.remove(d.m); stack = []; debris = []; tower.rotation.set(0, 0, 0); tower.position.set(0, 0, 0);
+  S = { mode: 'play', t: 0, lives: 3, perf: 0, streak: 0, d: D[diff()], ph: Math.random() * 6, hang: null, fall: null, tip: null, sway: 0, swayV: 0, wind: 0, windT: 4, best: 0 }; nextBlock(); hud(); show('Drop the first block 🏗️', 1.2); }
+function nextBlock() { S.hangT = 0; const pool = stack.length < 3 ? KINDS.filter(k => k.n !== 'beam' && k.n !== 'glass') : KINDS; const k = pool[Math.floor(Math.random() * pool.length)]; S.hang = makeBlock(k); S.hang.swing = 0; }
+function hud() { $('ht').textContent = (topY() - BASE.y).toFixed(1); $('bk').textContent = stack.length; $('lv').textContent = '❤️'.repeat(S.lives) + '🖤'.repeat(3 - S.lives); $('wd').style.display = S.d && S.d.wind ? '' : 'none'; if (S.d && S.d.wind) $('wdv').textContent = (S.wind > 0 ? '→ ' : '← ') + Math.abs(S.wind).toFixed(1); }
+function drop() { if (S.mode !== 'play' || !S.hang || S.fall || S.tip || S.hangT < .15) return; const b = S.hang; S.hang = null; S.fall = { b, vy: 0, vx: S.wind * .25 }; tone(330, .06, 'sine', .04); }
+$('play').onclick = start; $('lb').onclick = () => showBoards(); boards('towertopple', [['ttheight', '🏗️ Tower Topple · tallest tower (cm)', 'max']]);
+{ const b = LS.get('ttBest', 0); if (b) $('rec').innerHTML = `Tallest tower: <b>${(b / 100).toFixed(1)} m</b>`; }
+$('gl').addEventListener('pointerdown', e => { if (S.mode === 'play') { e.preventDefault(); drop(); } });
+addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat) drop(); });
+
+/* landing and balance: a block can hang over, but the weight above each block has to stay over it */
+function land(b) { const top = stack.length ? stack[stack.length - 1] : BASE, dx = b.x - top.x, half = top.w / 2, ty = topY();
+  if (Math.abs(dx) > half + b.w / 2 - .05) { return miss(b, 'Missed! 😬'); }                  // no contact at all
+  if (Math.abs(dx) > half) { return miss(b, 'It slid off! 😬', Math.sign(dx)); }            // its middle is past the edge
+  let perfect = false; if (Math.abs(dx) < .07 * (1 + (S.d === D.easy ? .5 : 0))) { b.x = top.x; perfect = true; }
+  b.y = ty + b.h / 2; stack.push(b); tower.attach(b.m); b.m.position.set(b.x, b.y, 0); b.m.rotation.set(0, 0, 0);
+  noise(.08, .06); tone(perfect ? 990 : 180, perfect ? .15 : .08, perfect ? 'triangle' : 'sine', .06);
+  S.sway += clamp(dx, -.6, .6) * .03;   // an off-centre landing shakes the tower
+  if (perfect) { S.perf++; S.streak++; show(S.streak > 1 ? `Perfect! ✨<small>x${S.streak} streak</small>` : 'Perfect! ✨', .8); } else S.streak = 0;
+  const lvl = unstable(); if (lvl >= 0) return topple(lvl);
+  hud(); nextBlock(); }
+function unstable() { // from the top down: weight of everything above level i, centre of mass against level i's top face
+  for (let i = stack.length - 2; i >= -1; i--) { const below = i >= 0 ? stack[i] : BASE; let m = 0, mx = 0; for (let j = i + 1; j < stack.length; j++) { m += stack[j].mass; mx += stack[j].mass * stack[j].x; } const cx = mx / m;
+    if (Math.abs(cx - below.x) > below.w / 2 - .02) return i + 1; }   // the blocks from i+1 up tip over
+  return -1; }
+function imbalance() { let worst = 0; for (let i = stack.length - 2; i >= -1; i--) { const below = i >= 0 ? stack[i] : BASE; let m = 0, mx = 0; for (let j = i + 1; j < stack.length; j++) { m += stack[j].mass; mx += stack[j].mass * stack[j].x; } worst = Math.max(worst, Math.abs(mx / m - below.x) / (below.w / 2)); } return worst; }
+function miss(b, txt, side) { S.lives--; S.streak = 0; debris.push({ m: b.m, x: b.x, y: b.y, vx: (side || Math.sign(b.x || 1)) * 1.5, vy: 0, rz: 0, vr: -(side || 1) * 2.5, h: b.h, rest: false }); show(txt, 1); tone(200, .25, 'sawtooth', .04, 90); hud();
+  if (S.lives <= 0) { S.endIn = .9; return; } nextBlock(); }
+function topple(lvl) { const top = lvl > 0 ? stack[lvl - 1] : BASE, moving = stack.slice(lvl); let m = 0, mx = 0; for (const b of moving) { m += b.mass; mx += b.mass * b.x; } const side = Math.sign(mx / m - top.x) || 1;
+  const pivot = new THREE.Group(); pivot.position.set(top.x + side * top.w / 2, lvl > 0 ? top.y + top.h / 2 : BASE.y, 0); tower.add(pivot); for (const b of moving) pivot.attach(b.m);
+  S.tip = { pivot, side, a: 0, va: .2, moving, lvl }; show('TIMBER! 💥', 1.4); tone(120, .8, 'sawtooth', .05, 40); }
+function finish(why) { if (S.mode !== 'play') return; hud(); S.mode = 'over'; S.after = 2.6; const h = Math.round((topY() - BASE.y) * 100) / 100, d = diff();
+  const coins = Math.min(260, Math.round(stack.length * 3 + S.perf * 4) * { easy: .7, normal: 1, hard: 1.4 }[d] | 0); pay(coins, 'Tower Topple 3D');
+  const cm = Math.round(h * 100); if (cm > LS.get('ttBest', 0)) LS.set('ttBest', cm); post('ttheight', cm, h.toFixed(1) + ' m'); result('towertopple', { height: h, blocks: stack.length, perfect: S.perf, diff: d });
+  S.endHtml = `<b style="font-size:20px;color:#fde047">${h.toFixed(1)} m</b> · ${stack.length} blocks · ${S.perf} perfect · +${coins} coins<br>Tallest tower: ${(LS.get('ttBest', 0) / 100).toFixed(1)} m`; show(`${why} · ${h.toFixed(1)} m 🏗️`, 2.2); }
+
+/* ---------- loop ---------- */
+const camP = new THREE.Vector3(0, 6, 16), camL = new THREE.Vector3(0, 3, 0), v = new THREE.Vector3(), l = new THREE.Vector3(); let idle = 0, ticking = false;
+function step(dt) { if (TEST && window.__hold && !ticking) return; S.t += dt; const tall = H() > W(), ty = topY(), jy = placeCrane(ty);
+  if (S.mode === 'play' || S.mode === 'over') {
+    // the hanging block swings under the trolley; faster and wider as the tower grows
+    const d = S.d, n = Math.min(40, stack.length); S.ph += dt * d.spd * (1 + n * d.grow); if (d.wind) { S.windT -= dt; if (S.windT <= 0) { S.windT = 4 + Math.random() * 4; S.wind = n > 3 ? (Math.random() - .5) * (1 + n * .06) : 0; hud(); } }
+    const amp = d.amp * (1 + Math.min(.35, n * .012)), hx = Math.sin(S.ph) * amp + S.wind * .35, hy = ty + 3.2;
+    trolley.position.set(Math.sin(S.ph - .25) * amp * .8, jy, 0);
+    if (S.hang) { S.hangT += dt; const b = S.hang; b.vx = (Math.cos(S.ph) * amp * d.spd * (1 + n * d.grow)); b.x = hx; b.y = hy; b.m.position.set(b.x, b.y, 0); b.m.rotation.z = -Math.cos(S.ph) * .06; }
+    const hb = S.hang || (S.fall && S.fall.b); const hp = hb && S.hang ? new THREE.Vector3(hb.x, hb.y + hb.h / 2, 0) : new THREE.Vector3(trolley.position.x, ty + 4.2, 0);
+    { const a = trolley.position, len = a.y - hp.y; cable.scale.y = Math.max(.1, len); cable.position.set((a.x + hp.x) / 2, (a.y + hp.y) / 2, 0); cable.rotation.z = Math.atan2(a.x - hp.x, len) * -1; hook.position.set(hp.x, hp.y + .08, 0); }
+    if (S.fall) { const f = S.fall, b = f.b; f.vy -= 18 * dt; b.y += f.vy * dt; b.x += f.vx * dt; b.m.position.set(b.x, b.y, 0); b.m.rotation.z *= .9; if (b.y - b.h / 2 <= ty) { S.fall = null; b.y = ty + b.h / 2; land(b); } }
+    if (S.tip) { const T = S.tip; T.va += Math.sin(T.a + .12) * 3.2 * dt; T.a += T.va * dt; T.pivot.rotation.z = -T.side * T.a;
+      if (T.a > 1.35) { for (const b of T.moving) { const wp = new THREE.Vector3(); b.m.getWorldPosition(wp); scene.attach(b.m); debris.push({ m: b.m, x: wp.x, y: wp.y, vx: T.side * (2 + Math.random() * 2), vy: -1, rz: b.m.rotation.z, vr: -T.side * (1 + Math.random() * 2), h: b.h, rest: false, world: true }); }
+        stack.splice(T.lvl); tower.remove(T.pivot); S.tip = null; noise(.4, .08); finish('It tipped over'); } }
+    // sway: a spring that grows with height and how far off-balance the stack is
+    const imb = imbalance(), k = 14 / (1 + n * .08); S.swayV += (-k * S.sway) * dt + (Math.random() - .5) * imb * .05 * dt * 60 * .016 + S.wind * .0006; S.swayV *= Math.pow(.25, dt); S.sway += S.swayV * dt; tower.rotation.z = -S.sway * Math.min(1, n / 6);
+    if (S.endIn > 0) { S.endIn -= dt; if (S.endIn <= 0) finish('Out of blocks'); }
+    if (S.mode === 'over') { S.after -= dt; if (S.after <= 0 && S.endHtml) { S.mode = 'menu'; menu(true); $('rec').innerHTML = S.endHtml; S.endHtml = null; } } }
+  else { idle += dt; trolley.position.set(Math.sin(idle) * 1.6, jy, 0); hook.position.set(Math.sin(idle * 1.1) * 1.6, ty + 4, 0); cable.position.set(trolley.position.x, (jy + ty + 4) / 2, 0); cable.scale.y = jy - ty - 4; cable.rotation.z = 0; }
+  for (const d of debris) { if (d.rest) continue; d.vy -= 14 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.rz += d.vr * dt; if (d.y < d.h / 2 + .01) { d.y = d.h / 2; d.vy = -d.vy * .25; d.vx *= .5; d.vr *= .4; if (Math.abs(d.vy) < .6) { d.rest = true; d.rz = Math.round(d.rz / (Math.PI / 2)) * Math.PI / 2; noise(.05, .04); } }
+    d.m.position.set(d.x, d.y, d.world ? d.m.position.z : 0); d.m.rotation.z = d.rz; }
+  if (S.mode === 'play') hud();
+  // camera keeps the top of the tower and the swinging block in view
+  const fy = ty + 1.2, dist = tall ? 17 : 15; v.set(1.5, fy + (tall ? 2.2 : 1.6), dist); l.set(0, fy + (tall ? .6 : .4), 0);
+  if (S.mode === 'menu') { v.set(Math.sin(idle * .2) * 10, 5 + ty * .6, Math.cos(idle * .2) * 14); l.set(0, ty * .6 + 1.5, 0); }
+  camP.lerp(v, Math.min(1, dt * 2.5)); camL.lerp(l, Math.min(1, dt * 3)); camera.position.copy(camP); camera.lookAt(camL); key.follow(0, 0); key.position.y = 22 + ty; key.target.position.y = ty * .5; }
+G.ready(); run(G, step);
+if (TEST) window.__G = { get S() { return S; }, get stack() { return stack; }, start, drop, tick: n => { ticking = true; try { for (let i = 0; i < n; i++) step(1 / 30); } finally { ticking = false; } } };
+</script>
+<script src="online.js"></script>
+<script src="site.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
